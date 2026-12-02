@@ -45,6 +45,10 @@ class JSONState {
 
     private _isGoing = false;
 
+    private _changeFlushMode: 'animation-frame' | 'microtask' = 'animation-frame';
+
+    private _changeFrame: number | null = null;
+
     private _state: TState[] = [];
 
     constructor(private _muya: Muya, stateOrMarkdown: TState[] | string) {
@@ -221,39 +225,47 @@ class JSONState {
         return mdGenerator.generate(state);
     }
 
+    // Collaboration must publish a completed input task before another task
+    // can replace the editor from a remote document. Keep operations batched
+    // within the task; standalone editors retain the usual frame batching.
+    setChangeFlushMode(mode: 'animation-frame' | 'microtask') {
+        this._changeFlushMode = mode;
+    }
+
+    flushPendingChanges() {
+        if (this._changeFrame !== null) {
+            cancelAnimationFrame(this._changeFrame);
+            this._changeFrame = null;
+        }
+        this._isGoing = false;
+        const operations = this._operationCache.splice(0);
+        if (!operations.length)
+            return;
+
+        const op = operations.reduce(
+            (acc, curr) => json1.type.compose(acc, curr) as JSONOpList,
+        );
+        const prevDoc = this.getState();
+        this._apply(op);
+        const doc = this.getState();
+        this._muya.eventCenter.emit('json-change', {
+            op,
+            source: 'user',
+            prevDoc,
+            doc,
+        });
+    }
+
     private _emitStateChange() {
         if (this._isGoing)
             return;
 
         this._isGoing = true;
 
-        requestAnimationFrame(() => {
-            // Wrap compose in a lambda — `Array.prototype.reduce` passes
-            // (acc, current, index, array) to the callback, but
-            // `json1.type.compose` only accepts (op1, op2). Without the
-            // wrapper TS rejects the signature mismatch.
-            // `compose` returns JSONOp (= null | JSONOpList); when the cache
-            // contains at least one op the result is the composed list,
-            // never null. The reduce above runs only when _operationCache is
-            // non-empty (guarded by the requestAnimationFrame in
-            // `_emitStateChange`), and a non-empty cache always composes to
-            // a non-null op.
-            const op = this._operationCache.reduce(
-                (acc, curr) => json1.type.compose(acc, curr) as JSONOpList,
-            );
-            const prevDoc = this.getState();
-            this._apply(op);
-            // TODO: remove doc in future
-            const doc = this.getState();
-            this._muya.eventCenter.emit('json-change', {
-                op,
-                source: 'user',
-                prevDoc,
-                doc,
-            });
-            this._operationCache = [];
-            this._isGoing = false;
-        });
+        if (this._changeFlushMode === 'microtask')
+            queueMicrotask(() => this.flushPendingChanges());
+        else
+            this._changeFrame = requestAnimationFrame(() => this.flushPendingChanges());
     }
 }
 

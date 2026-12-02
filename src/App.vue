@@ -14,10 +14,18 @@
         @update:show="showToast = $event"
     />
     <ToastManager ref="toastManagerRef" />
+    <UpdateNotice
+        :model-value="Boolean(updateNotice)"
+        :update="updateNotice || emptyUpdateNotice"
+        :locale="currentLocale"
+        @dismiss="handleUpdateDismiss"
+        @open-release="handleUpdateOpenRelease"
+    />
 </template>
 
 <script setup>
 import { computed, ref, onMounted, onUnmounted } from 'vue'
+import { useI18n } from 'vue-i18n'
 import HomeView from './views/HomeView.vue'
 import LoginView from './views/LoginView.vue'
 import RoomWorkspaceView from './views/RoomWorkspaceView.vue'
@@ -25,11 +33,20 @@ import CanvasView from './views/CanvasView.vue'
 import AboutView from './views/AboutView.vue'
 import Toast from './components/base/Toast.vue'
 import ToastManager from './components/base/ToastManager.vue'
+import UpdateNotice from './components/base/UpdateNotice.vue'
 import { setToastInstance } from './utils/useToast'
 import { apiService } from './services/api'
-import { clearAuthStorage, getAccessToken, getRefreshToken, setAuthTokens } from './utils/storage'
+import { imageCacheService } from './services/imageCache'
+import { clearAuthStorage, getAccessToken, getRefreshToken, getUserId, setAuthTokens } from './utils/storage'
+import { clearCanvasSession, readCanvasSession, saveCanvasSession } from './utils/canvasSession'
 import { applyStoredTheme } from './utils/theme'
 import { scheduleMarkdownEditorWarmup } from './utils/markdownEditorWarmup'
+import {
+    getLocalCalendarDate,
+    readUpdateReminderPreferences,
+    saveUpdateReminderPreferences,
+    shouldShowAutomaticUpdateNotice
+} from './utils/releaseUpdates'
 
 const hasPlayedStartupIntro = ref(false)
 const currentView = ref('home')
@@ -38,7 +55,11 @@ const showToast = ref(false)
 const toastMessage = ref('')
 const toastType = ref('info')
 const toastManagerRef = ref(null)
+const updateNotice = ref(null)
+const { locale } = useI18n()
 const isRoomWorkspace = computed(() => ['rooms', 'recent', 'favorites'].includes(currentView.value))
+const currentLocale = computed(() => locale.value === 'en-US' ? 'en-US' : 'zh-CN')
+const emptyUpdateNotice = { currentVersion: '', latestVersion: '', publishedAt: null, summary: [], releaseTag: '', releaseUrl: '' }
 
 let tokenRefreshInterval = null
 const TOKEN_REFRESH_INTERVAL = 15 * 60 * 1000
@@ -84,6 +105,8 @@ function stopTokenRefresh() {
 
 function handleTokenExpired() {
     stopTokenRefresh()
+    clearCanvasSession()
+    void imageCacheService.clearCurrentUser().catch(() => undefined)
     clearAuthStorage()
     toastMessage.value = '登录状态已过期，请重新登录'
     toastType.value = 'warning'
@@ -92,6 +115,62 @@ function handleTokenExpired() {
     window.setTimeout(() => {
         currentView.value = 'login'
     }, 1500)
+}
+
+async function checkForUpdates({ manual = false } = {}) {
+    if (!window.electron?.checkForUpdates) return
+    try {
+        const result = await window.electron.checkForUpdates(currentLocale.value)
+        if (result.status !== 'update-available' || !result.update) return result
+
+        if (manual || shouldShowAutomaticUpdateNotice(
+            readUpdateReminderPreferences(),
+            result.update.latestVersion
+        )) {
+            updateNotice.value = result.update
+        }
+        return result
+    } catch (error) {
+        console.warn('[Updates] Update check failed:', error)
+        return { status: 'unavailable', update: null }
+    }
+}
+
+function applyUpdateReminderChoices(payload) {
+    if (!payload?.remindTomorrow && !payload?.ignoreVersion) return
+    const preferences = readUpdateReminderPreferences()
+    if (payload.remindTomorrow) preferences.remindAfterDate = getLocalCalendarDate()
+    if (payload.ignoreVersion && payload.version) preferences.ignoredVersion = payload.version
+    saveUpdateReminderPreferences(preferences)
+}
+
+function handleUpdateDismiss(payload) {
+    applyUpdateReminderChoices(payload)
+    updateNotice.value = null
+}
+
+async function handleUpdateOpenRelease(payload) {
+    applyUpdateReminderChoices(payload)
+    const releaseTag = updateNotice.value?.releaseTag
+    updateNotice.value = null
+    if (releaseTag && window.electron?.openRelease) {
+        try {
+            await window.electron.openRelease(releaseTag)
+        } catch (error) {
+            console.error('[Updates] Failed to open release page:', error)
+        }
+    }
+}
+
+function handleManualUpdateCheck() {
+    void checkForUpdates({ manual: true })
+}
+
+function handleManualUpdateAvailable(event) {
+    const update = event?.detail
+    if (update && typeof update.releaseTag === 'string') {
+        updateNotice.value = update
+    }
 }
 
 function handleNavigate(view, params) {
@@ -112,6 +191,9 @@ function handleNavigate(view, params) {
 
     if (view === 'canvas' && params?.roomId) {
         currentRoomId.value = params.roomId
+        saveCanvasSession({ serverUrl: apiService.getBaseUrl(), userId: getUserId() || '' }, params.roomId)
+    } else {
+        clearCanvasSession()
     }
 
     if (view === 'login' || view === 'home') {
@@ -123,6 +205,19 @@ function handleNavigate(view, params) {
 
 onMounted(() => {
     applyStoredTheme()
+    // ApiService is recreated on renderer reload. Restore its scope before
+    // looking up the remembered room or making authenticated requests.
+    try {
+        const savedServerUrl = localStorage.getItem('serverUrl')
+        if (!apiService.getBaseUrl() && savedServerUrl) apiService.setBaseUrl(savedServerUrl)
+    } catch { /* Storage may be unavailable; keep the normal home flow. */ }
+    if (getAccessToken() && getUserId()) {
+        const lastRoomId = readCanvasSession({ serverUrl: apiService.getBaseUrl(), userId: getUserId() })
+        if (lastRoomId) {
+            currentRoomId.value = lastRoomId
+            currentView.value = 'canvas'
+        }
+    }
 
     try {
         const savedSettings = JSON.parse(localStorage.getItem('settings') || '{}')
@@ -145,10 +240,15 @@ onMounted(() => {
     }
     startTokenRefresh()
     scheduleMarkdownEditorWarmup({ delayMs: 1800, timeoutMs: 2200 })
+    window.addEventListener('constella-check-updates', handleManualUpdateCheck)
+    window.addEventListener('constella-update-available', handleManualUpdateAvailable)
+    void checkForUpdates()
 })
 
 onUnmounted(() => {
     stopTokenRefresh()
+    window.removeEventListener('constella-check-updates', handleManualUpdateCheck)
+    window.removeEventListener('constella-update-available', handleManualUpdateAvailable)
 })
 </script>
 

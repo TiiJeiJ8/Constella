@@ -1,6 +1,12 @@
 ﻿<template>
     <div class="canvas-view" :data-room-id="roomId">
         <WindowControls />
+        <LocalCollaborationConflictDialog
+            :conflict="localConflict"
+            @cancel="decideLocalConflict('cancel')"
+            @discard="decideLocalConflict('discard')"
+            @export="exportLocalConflict"
+        />
 
         <div v-if="isRoomLoading" class="canvas-state">
             <div class="canvas-state-card">
@@ -24,12 +30,13 @@
 
         <CanvasTopBar
             v-if="isRoomReady"
-            :room-id="roomId"
+            :room-id="props.roomId"
             :room-name="roomName"
             :room-role="roomRole"
             :is-syncing="isSyncing"
             :online-count="currentUsers.length"
             :current-users="currentUsers"
+            :show-presence="appPreferences.showPresence"
             :can-edit-canvas="canEditCanvas"
             :can-manage-snapshots="canManageSnapshots"
             :can-manage-room="roomCapabilities.can_manage_room"
@@ -68,10 +75,13 @@
                 :grid-size="20"
                 :grid-color="isDark ? '#333333' : '#e0e0e0'"
                 :background-color="isDark ? '#1a1a1a' : '#ffffff'"
+                :image-node-background-color="isDark ? '#24272b' : '#f3f5f8'"
+                :image-node-border-color="isDark ? '#3e4248' : '#e0e0e0'"
                 :yjs-nodes="canvasNodes"
                 :yjs-edges="canvasEdges"
                 :remote-cursors="remoteCursors"
-                :is-editor-open="!!editingNode"
+                :show-remote-cursors="appPreferences.showCursors"
+                :is-editor-open="!!editingNode || !!editingCustomNode || !!activeImage || isEdgeLabelDialogOpen"
                 :is-read-only="!canEditCanvas"
                 @zoom-change="handleZoomChange"
                 @position-change="handlePositionChange"
@@ -80,6 +90,12 @@
                 @node-delete="handleNodeDelete"
                 @node-create="handleNodeCreate"
                 @node-dblclick="handleNodeDblClick"
+                @nodes-copy="handleNodesCopy"
+                @nodes-duplicate="handleNodesDuplicate"
+                @objects-copy="handleObjectsCopy"
+                @objects-duplicate="handleObjectsDuplicate"
+                @objects-delete="handleObjectsDelete"
+                @canvas-paste="handleCanvasPaste"
                 @edge-select="handleEdgeSelect"
                 @edge-create="handleEdgeCreate"
                 @edge-delete="handleEdgeDelete"
@@ -107,6 +123,8 @@
                 :fill="node.rectConfig.fill"
                 :stroke="node.rectConfig.stroke"
                 :corner-radius="node.rectConfig.cornerRadius"
+                :shape="node.shape"
+                :occluding-nodes="overlayOcclusionIndex.get(node.id) || []"
                 :stage-scale="stageScale"
                 :stage-position="stagePosition"
                 :markdown-lod-scale-threshold="markdownLodScaleThreshold"
@@ -131,9 +149,12 @@
             :content="editingNode.content"
             :all-nodes="canvasNodes"
             :read-only="!canEditCanvas"
+            :spell-check="appPreferences.spellCheck"
+            :show-remote-cursors="appPreferences.showCursors"
             :can-upload-assets="canUploadAssets"
             :upload-asset="uploadMarkdownAsset"
             @update="handleContentUpdate"
+            @selection-change="handleTextSelectionChange"
             @jump-to-node="handleJumpToNode"
             @close="handleCloseEditor"
         />
@@ -143,7 +164,10 @@
             :node-id="editingNode.id"
             :content="editingNode.content"
             :read-only="!canEditCanvas"
+            :spell-check="appPreferences.spellCheck"
+            :show-remote-cursors="appPreferences.showCursors"
             @update="handleContentUpdate"
+            @selection-change="handleTextSelectionChange"
             @close="handleCloseEditor"
         />
 
@@ -166,6 +190,7 @@
             :can-manage-members="roomCapabilities.can_manage_members"
             :can-edit-canvas="canEditCanvas"
             :can-manage-snapshots="canManageSnapshots"
+            :show-presence="appPreferences.showPresence"
         />
 
         <RoomSettingsPanel
@@ -200,6 +225,9 @@
             :all-edges="canvasEdges"
             :assets="roomAssets"
             :snapshots="roomSnapshots"
+            :snapshot-busy="isSnapshotBusy"
+            :snapshots-loading="snapshotsLoading"
+            :snapshots-error="snapshotsError"
             @panel-change="handlePanelChange"
             @toggle-collapse="togglePanel"
             @node-kind-change="handleNodeKindChange"
@@ -217,6 +245,7 @@
             @snapshot-create="handleSnapshotCreate"
             @snapshot-restore="handleSnapshotRestore"
             @snapshot-delete="handleSnapshotDelete"
+            @snapshot-retry="loadSnapshots"
         />
 
         <StatusBar
@@ -239,6 +268,12 @@
         />
 
         <ChatBubbleContainer v-if="isRoomReady" ref="bubbleContainerRef" />
+        <ImageViewer
+            v-if="activeImage"
+            :room-id="roomId"
+            :asset="activeImage"
+            @close="activeImage = null"
+        />
     </div>
 </template>
 
@@ -246,7 +281,7 @@
 import { computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { pluginCatalogVersion, pluginRegistry } from '@/plugins'
-import { useCanvasAssets } from '@/composables/useCanvasAssets'
+import { useCanvasAssets, withCurrentImageAsset } from '@/composables/useCanvasAssets'
 import { useCanvasImportExport } from '@/composables/useCanvasImportExport'
 import { useCanvasPerformance } from '@/composables/useCanvasPerformance'
 import { useCanvasRoom } from '@/composables/useCanvasRoom'
@@ -259,6 +294,8 @@ import Toolbox from '@/components/canvas/Toolbox.vue'
 import RightPanel from '@/components/canvas/RightPanel.vue'
 import StatusBar from '@/components/canvas/StatusBar.vue'
 import CanvasStage from '@/components/canvas/CanvasStage.vue'
+import LocalCollaborationConflictDialog from '@/components/canvas/LocalCollaborationConflictDialog.vue'
+import ImageViewer, { resolveImageViewerAsset, type ImageViewerAsset } from '@/components/canvas/ImageViewer.vue'
 import NodeContentOverlay from '@/components/canvas/NodeContentOverlay.vue'
 import PerformancePanel from '@/components/canvas/PerformancePanel.vue'
 import TextNodeEditorModalNext from '@/components/canvas/TextNodeEditorModalNext.vue'
@@ -268,6 +305,8 @@ import InputDialog from '@/components/base/InputDialog.vue'
 import ChatPanel from '@/components/canvas/ChatPanel.vue'
 import ChatBubbleContainer from '@/components/canvas/ChatBubbleContainer.vue'
 import { loadMarkdownEditorNext, scheduleMarkdownEditorWarmup } from '@/utils/markdownEditorWarmup'
+import { getSelectionObjects, remapSelectionEdges, type CanvasObjectSelection } from '@/utils/canvasClipboard'
+import { buildNodeOcclusionIndex } from '@/utils/nodeOcclusionMask'
 
 const props = defineProps({
     roomId: {
@@ -289,6 +328,7 @@ const isPanelCollapsed = ref(false)
 const isEdgeLabelDialogOpen = ref(false)
 const editingEdgeId = ref<string | null>(null)
 const editingEdgeLabel = ref('')
+const activeImage = ref<ImageViewerAsset | null>(null)
 const stageScale = ref(1)
 const stagePosition = ref({ x: 0, y: 0 })
 const canvasStageRef = ref<any>(null)
@@ -298,6 +338,30 @@ const bubbleContainerRef = ref<{ addBubble?: (message: unknown) => void } | null
 const editingNodeId = ref<string | null>(null)
 const editingCustomNodeId = ref<string | null>(null)
 const isRoomSettingsPanelOpen = ref(false)
+
+function readCanvasAppPreferences(source?: unknown) {
+    let raw = source
+    if (!raw) {
+        try {
+            raw = JSON.parse(localStorage.getItem('settings') || '{}')
+        } catch {
+            raw = {}
+        }
+    }
+    const settings = raw && typeof raw === 'object' ? raw as Record<string, unknown> : {}
+    return {
+        defaultFormat: settings.defaultFormat === 'text' ? 'text' : 'markdown',
+        spellCheck: settings.spellCheck !== false,
+        showCursors: settings.showCursors !== false,
+        showPresence: settings.showPresence !== false
+    }
+}
+
+const appPreferences = ref(readCanvasAppPreferences())
+
+function handleSettingsUpdated(event: Event) {
+    appPreferences.value = readCanvasAppPreferences((event as CustomEvent).detail)
+}
 
 const {
     roomName,
@@ -321,7 +385,10 @@ const {
     refreshRoomPermissions,
     handleExit,
     handleSendMessage,
-    retryRoomLoad
+    retryRoomLoad,
+    localConflict,
+    decideLocalConflict,
+    exportLocalConflict
 } = useCanvasRoom({
     roomId: props.roomId,
     t,
@@ -330,7 +397,7 @@ const {
     emitNavigate: (view) => emit('navigate', view)
 })
 
-const canEditCanvas = computed(() => roomCapabilities.value.can_edit)
+const canEditCanvas = computed(() => roomCapabilities.value.can_edit && yjs.writeEnabled.value)
 const canUploadAssets = computed(() => roomCapabilities.value.can_upload_assets)
 const canManageSnapshots = computed(() => roomCapabilities.value.can_manage_snapshots)
 
@@ -404,6 +471,10 @@ async function uploadMarkdownAsset(file: File) {
 
 const {
     roomSnapshots,
+    isSnapshotBusy,
+    snapshotsLoading,
+    snapshotsError,
+    loadSnapshots,
     handleSnapshotCreate,
     handleSnapshotRestore,
     handleSnapshotDelete,
@@ -411,6 +482,8 @@ const {
     handleExport,
     handleImport
 } = useCanvasImportExport({
+    roomId: props.roomId,
+    isRoomReady,
     roomName,
     canvasNodes,
     canvasEdges,
@@ -426,10 +499,8 @@ const {
     toast
 })
 
-function handleTopBarSnapshot() {
-    const previousCount = roomSnapshots.value.length
-    handleTopBarSnapshotInternal()
-    if (roomSnapshots.value.length > previousCount) {
+async function handleTopBarSnapshot() {
+    if (await handleTopBarSnapshotInternal()) {
         toast.success(t('canvas.toast.snapshotCreated'))
     }
 }
@@ -455,7 +526,10 @@ const {
     yjsEdges
 })
 
-const OVERLAY_VIEWPORT_BUFFER = 240
+// Keep the content layer's culling margin aligned with CanvasStage so a
+// higher-z node that is still rendered by Konva can also contribute its
+// occlusion mask to an overlapping lower HTML overlay.
+const OVERLAY_VIEWPORT_BUFFER = 300
 
 const overlayViewportRect = computed(() => {
     const width = canvasAreaSize.value.width
@@ -484,7 +558,7 @@ function isNodeInOverlayViewport(node: any, viewport: { left: number; top: numbe
 }
 
 const visibleOverlayNodes = computed(() => {
-    const nodes = canvasNodes.value
+    const nodes = canvasNodes.value.map(node => withCurrentImageAsset(node, roomAssets.value))
     if (!canvasAreaSize.value.width || !canvasAreaSize.value.height) {
         return [...nodes].sort((a, b) => (a.zIndex || 0) - (b.zIndex || 0))
     }
@@ -493,6 +567,18 @@ const visibleOverlayNodes = computed(() => {
         .filter(node => isNodeInOverlayViewport(node, overlayViewportRect.value))
         .sort((a, b) => (a.zIndex || 0) - (b.zIndex || 0))
 })
+
+function sortOverlayOcclusionNodes(nodes: any[]) {
+    return [...nodes].sort((a, b) => (a.zIndex || 0) - (b.zIndex || 0))
+}
+
+// The mask index depends only on collaborative node geometry and draw order.
+// Keep it separate from visibleOverlayNodes: that list is intentionally rebuilt
+// as the camera moves for DOM culling, but pan must not rebuild spatial buckets
+// or re-encode node-local SVG masks.
+const overlayOcclusionIndex = computed(() =>
+    buildNodeOcclusionIndex(sortOverlayOcclusionNodes(canvasNodes.value))
+)
 
 const editingNode = computed(() => {
     if (!editingNodeId.value) return null
@@ -572,7 +658,7 @@ function handleNodeCreate(createData: { x: number; y: number }) {
         height: 120,
         fill: color.fill,
         stroke: color.stroke,
-        content: { kind: 'markdown', data: t('canvas.node.defaultContent') }
+        content: { kind: appPreferences.value.defaultFormat, data: t('canvas.node.defaultContent') }
     })
 }
 
@@ -650,6 +736,104 @@ function handleContentUpdate(nodeId: string, data: string) {
     yjsNodes.updateNodeContent(nodeId, data)
 }
 
+function handleTextSelectionChange(nodeId: string, position: number, selectionEnd: number) {
+    const text = yjsNodes.getNodeText(nodeId)
+    if (!text) return
+    awareness.updateRelativeTextCursor(nodeId, text, position, selectionEnd)
+}
+
+function cloneNodeForClipboard(node: any) {
+    return {
+        id: node.id,
+        x: node.x,
+        y: node.y,
+        width: node.width,
+        height: node.height,
+        fill: node.rectConfig?.fill || '#667eea',
+        stroke: node.rectConfig?.stroke || '#5568d3',
+        shape: node.shape || 'rect',
+        rotation: node.rotation || 0,
+        zIndex: node.zIndex || 0,
+        content: JSON.parse(JSON.stringify(node.content || { kind: 'blank', data: '' }))
+    }
+}
+
+async function handleNodesCopy(nodeIds: string[]) {
+    return handleObjectsCopy({ nodeIds, edgeIds: [] })
+}
+
+async function handleObjectsCopy(selection: CanvasObjectSelection) {
+    const selected = getSelectionObjects(canvasNodes.value, canvasEdges.value, selection)
+    const nodes = selected.nodes.map(cloneNodeForClipboard)
+    const edges = selected.edges.map(edge => ({ ...edge, points: undefined, controlPoints: undefined }))
+    if (!nodes.length && !edges.length) return
+    const payload = JSON.stringify({ version: 1, nodes, edges })
+    try {
+        await navigator.clipboard.writeText(payload)
+        toast.success(t('canvas.toast.copied'))
+    } catch (error) {
+        console.warn('[Canvas] Clipboard copy failed:', error)
+        toast.error(t('canvas.toast.copyFailed'))
+    }
+}
+
+function createDuplicatedNodes(nodes: any[], edges: any[] = [], offset = 24) {
+    const idMap = new Map<string, string>()
+    nodes.forEach(node => idMap.set(node.id, `node-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`))
+    nodes.forEach(node => {
+        const id = idMap.get(node.id)
+        if (!id) return
+        yjsNodes.createNode({
+            id,
+            x: (Number(node.x) || 0) + offset,
+            y: (Number(node.y) || 0) + offset,
+            width: Number(node.width) || 180,
+            height: Number(node.height) || 120,
+            fill: node.fill || '#667eea',
+            stroke: node.stroke || '#5568d3',
+            shape: node.shape || 'rect',
+            rotation: Number(node.rotation) || 0,
+            zIndex: Number(node.zIndex) || 0,
+            content: JSON.parse(JSON.stringify(node.content || { kind: 'blank', data: '' }))
+        })
+    })
+    const availableNodeIds = new Set([...canvasNodes.value.map(node => node.id), ...idMap.values()])
+    remapSelectionEdges(edges, idMap, availableNodeIds).forEach(edge => {
+        const { id: _id, points: _points, controlPoints: _controlPoints, ...edgeData } = edge
+        yjsEdges.createEdge(edgeData)
+    })
+}
+
+function handleNodesDuplicate(nodeIds: string[]) {
+    return handleObjectsDuplicate({ nodeIds, edgeIds: [] })
+}
+
+function handleObjectsDuplicate(selection: CanvasObjectSelection) {
+    if (!canEditCanvas.value) return
+    const selected = getSelectionObjects(canvasNodes.value, canvasEdges.value, selection)
+    yjs.doc.transact(() => createDuplicatedNodes(selected.nodes.map(cloneNodeForClipboard), selected.edges))
+}
+
+function handleObjectsDelete(selection: CanvasObjectSelection) {
+    if (!canEditCanvas.value) return
+    yjs.doc.transact(() => {
+        handleEdgeDelete(selection.edgeIds)
+        handleNodeDelete(selection.nodeIds)
+    })
+}
+
+async function handleCanvasPaste() {
+    if (!canEditCanvas.value) return
+    try {
+        const raw = await navigator.clipboard.readText()
+        const parsed = JSON.parse(raw)
+        if (!Array.isArray(parsed?.nodes) || (!parsed.nodes.length && !Array.isArray(parsed.edges))) return
+        yjs.doc.transact(() => createDuplicatedNodes(parsed.nodes, Array.isArray(parsed.edges) ? parsed.edges : [], 0))
+    } catch (error) {
+        console.warn('[Canvas] Clipboard paste ignored:', error)
+    }
+}
+
 function openNodeEditor(nodeId: string) {
     const node = canvasNodes.value.find(item => item.id === nodeId)
     if (!node) return false
@@ -675,8 +859,33 @@ function openNodeEditor(nodeId: string) {
     return true
 }
 
+function getNodeImageAssetId(node: any) {
+    const metadata = node.content?.metadata || {}
+    const explicitId = typeof metadata.assetId === 'string' ? metadata.assetId : ''
+    if (explicitId) return explicitId
+
+    const path = String(node.content?.data || '').replace(/^constella:\/?/, '/')
+    const match = path.match(/\/rooms\/([^/]+)\/assets\/([^/?#]+)/)
+        || path.match(/\/uploads\/assets\/([^/]+)\/([^/?#]+)/)
+    if (match?.[1] !== props.roomId) return ''
+    return (match[2] || '').replace(/\.[a-z0-9]+$/i, '')
+}
+
 function handleNodeDblClick(nodeId: string) {
-    openNodeEditor(nodeId)
+    const node = canvasNodes.value.find(item => item.id === nodeId)
+    if (!node) return false
+    if (node?.content?.kind === 'image') {
+        const metadata = node.content.metadata || {}
+        const assetId = getNodeImageAssetId(node)
+        if (assetId) {
+            // The room catalogue already refreshes in the background. Prefer
+            // its current revision without an additional request on open.
+            activeImage.value = resolveImageViewerAsset(assetId, metadata, roomAssets.value)
+            return true
+        }
+        return false
+    }
+    return openNodeEditor(nodeId)
 }
 
 function handleJumpToNode(nodeId: string) {
@@ -808,6 +1017,8 @@ let canvasAreaResizeObserver: ResizeObserver | null = null
 let themeObserver: MutationObserver | null = null
 
 onMounted(() => {
+    window.addEventListener('settings-updated', handleSettingsUpdated)
+    appPreferences.value = readCanvasAppPreferences()
     scheduleMarkdownEditorWarmup({ delayMs: 250, timeoutMs: 1400 })
 
     updateTheme()
@@ -830,6 +1041,7 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
+    window.removeEventListener('settings-updated', handleSettingsUpdated)
     if (canvasAreaResizeObserver) {
         canvasAreaResizeObserver.disconnect()
         canvasAreaResizeObserver = null

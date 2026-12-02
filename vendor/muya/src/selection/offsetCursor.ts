@@ -158,6 +158,40 @@ export function resolveSentinelCursor(scrollPage: ScrollPage): IPathCursor | nul
     };
 }
 
+/** Resolve a throwaway parsed state, without ever rendering its sentinels. */
+export function resolveStateSentinelCursor(state: TState[]): IPathCursor | null {
+    type Hit = { path: (string | number)[]; text: string; offset: number };
+    let anchor: Hit | null = null;
+    let focus: Hit | null = null;
+    const visit = (nodes: TState[], path: (string | number)[]) => {
+        nodes.forEach((node, index) => {
+            const nodePath = [...path, index];
+            if ('text' in node) {
+                const anchorOffset = node.text.indexOf(ANCHOR_SENTINEL);
+                const focusOffset = node.text.indexOf(FOCUS_SENTINEL);
+                if (anchorOffset >= 0) anchor = { path: [...nodePath, 'text'], text: node.text, offset: anchorOffset };
+                if (focusOffset >= 0) focus = { path: [...nodePath, 'text'], text: node.text, offset: focusOffset };
+            }
+            if ('children' in node) visit(node.children, [...nodePath, 'children']);
+        });
+    };
+    visit(state, []);
+    const first = anchor as Hit | null;
+    const second = focus as Hit | null;
+    if (!first || !second) return null;
+    let anchorOffset = first.offset;
+    let focusOffset = second.offset;
+    if (first.path.join('/') === second.path.join('/')) {
+        if (anchorOffset <= focusOffset) focusOffset -= ANCHOR_SENTINEL.length;
+        else anchorOffset -= FOCUS_SENTINEL.length;
+    }
+    return { anchor: { offset: anchorOffset }, anchorPath: first.path, focus: { offset: focusOffset }, focusPath: second.path };
+}
+
+export function stripCursorSentinels(text: string): string {
+    return text.replace(ANCHOR_SENTINEL, '').replace(FOCUS_SENTINEL, '');
+}
+
 // INVERSE direction: WYSIWYG block-key selection -> source `{ line, ch }` index
 // cursor, reusing the same sentinel/serialize path as the forward conversion.
 

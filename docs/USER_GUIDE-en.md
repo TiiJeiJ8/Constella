@@ -33,7 +33,7 @@
 ## 4. Canvas Basics
 
 - Pan, zoom, and select nodes
-- Double-click nodes to edit
+- Double-click text or Markdown nodes to edit; double-click image nodes to open the viewer
 - Create edges between nodes
 
 ## 5. Plugin Panel
@@ -130,3 +130,41 @@ Do not treat the built-in `src/plugins/` directory as the general install locati
 ### 12.2 Plugin Still Exists After Restart
 
 This is expected. Installed plugins are persisted in Electron user data.
+
+## 14. Update checks, image viewing, and canvas menus (1.4.2)
+
+### 14.1 Checking for updates
+
+- Settings now opens as a centered window inside the current app window. The home page, room workspace, and canvas top bar share the same settings entry. Categories stay in a fixed navigation area while settings content scrolls independently; narrow screens switch to a full-screen layout with horizontally scrollable categories.
+- In the Electron desktop app (both installer and portable ZIP), use Settings -> About to check for a formal release manually. This entry is not shown in the browser version.
+- The desktop app performs one quiet check at each startup and shows a notice when a newer version is available.
+- The notice displays the version, publication date, a Release Note summary, and a fixed GitHub Release link. It does not download or install packages in the app.
+- “Do not remind me again today” and “Do not remind me about this version” only suppress startup notices; manual checks remain available.
+
+### 14.2 Image nodes and the viewer
+
+- JPEG, PNG, and WebP nodes prefer the proportional server preview; the original file is preserved.
+- Double-click an image node to open the image viewer. It supports wheel zoom, panning, zoom in/out, fit to window, copy to clipboard, and Escape to close. Its toolbar uses compact icons, its panel has a translucent frosted surface, and its backdrop blur matches the other editor dialogs.
+- The first original-image view is cached locally by server, user, room, and asset version. A changed asset version automatically uses the new content.
+- Settings -> Advanced shows and clears the current user's image cache. Clearing it does not affect login state or other settings. If storage quota is unavailable, the viewer falls back to the downloaded original.
+
+### 14.3 Context menus and node shapes
+
+- Room cards, empty canvas space, nodes, edges, and multi-selection each have a scenario-specific context menu.
+- Read-only members can still view, copy, and operate the viewport, but write actions are filtered.
+- The node menu supports rectangle, ellipse, and diamond shapes. Markdown, formulas, and plugin content continue to use the HTML overlay renderer.
+- Bringing a node forward or sending it back also changes the stacking of its HTML text content with the card shape.
+
+With the selection tool, hold and drag the right mouse button to pan the canvas. A right-click without dragging still opens the context menu at that position. Panning is available to read-only members too.
+
+### 14.4 Offline collaboration
+
+- An opened room keeps a local collaboration document so short network interruptions can be edited through; changes are synchronized after reconnection.
+- If the server restored a snapshot and the local collaboration generation is stale, the app asks whether to export, discard the old cache, or cancel instead of silently overwriting the server state.
+
+### 14.5 Zoom and distant-node rendering
+
+- Zooming out switches the grid to progressively larger scales, reducing dense fine lines in the overview.
+- Text, spacing, and padding inside text nodes scale with the canvas; Markdown also uses a lighter rendering mode at distant zoom.
+- Distant nodes have limited screen space, so some content may not fit. Zoom in or double-click an openable node to view its full content.
+- The empty area around image nodes follows the light or dark theme. The image file's colors and transparency are preserved.

@@ -1,6 +1,7 @@
 <template>
     <div
         class="hyperlink-renderer"
+        :style="rendererStyle"
         :class="{
             compact: isCompact,
             empty: !hasUrl,
@@ -60,6 +61,7 @@ const props = withDefaults(defineProps<{
     width?: number
     height?: number
     displayMode?: DisplayMode
+    scale?: number
 }>(), {
     width: 200,
     height: 120,
@@ -70,6 +72,13 @@ const { t } = useI18n()
 
 const faviconFailed = ref(false)
 const rawUrl = computed(() => (props.content?.data || '').trim())
+const renderScale = computed(() => {
+    const value = Number(props.scale)
+    return Number.isFinite(value) && value > 0 ? value : 1
+})
+const rendererStyle = computed(() => ({
+    '--node-render-scale': String(renderScale.value)
+}))
 const customTitle = computed(() => {
     const value = props.content?.metadata?.title
     return typeof value === 'string' ? value.trim() : ''
@@ -161,7 +170,7 @@ function handleFaviconError() {
     display: flex;
     align-items: stretch;
     justify-content: stretch;
-    padding: 10px 12px;
+    padding: calc(10px * var(--node-render-scale)) calc(12px * var(--node-render-scale));
     box-sizing: border-box;
     overflow: hidden;
     color: var(--link-text);
@@ -175,7 +184,7 @@ function handleFaviconError() {
     display: flex;
     flex-direction: column;
     justify-content: center;
-    gap: 10px;
+    gap: calc(10px * var(--node-render-scale));
     padding: 0;
     border: 0;
     border-radius: 0;
@@ -191,31 +200,31 @@ function handleFaviconError() {
     min-width: 0;
     display: flex;
     align-items: center;
-    gap: 10px;
+    gap: calc(10px * var(--node-render-scale));
 }
 
 .site-mark {
-    width: 36px;
-    height: 36px;
-    flex: 0 0 36px;
+    width: calc(36px * var(--node-render-scale));
+    height: calc(36px * var(--node-render-scale));
+    flex: 0 0 calc(36px * var(--node-render-scale));
     display: inline-flex;
     align-items: center;
     justify-content: center;
     border: 1px solid color-mix(in srgb, var(--link-accent) 20%, var(--link-border));
-    border-radius: 8px;
+    border-radius: calc(8px * var(--node-render-scale));
     background: var(--link-surface-soft);
     color: var(--link-accent);
     overflow: hidden;
 }
 
 .site-mark svg {
-    width: 18px;
-    height: 18px;
+    width: calc(18px * var(--node-render-scale));
+    height: calc(18px * var(--node-render-scale));
 }
 
 .favicon {
-    width: 22px;
-    height: 22px;
+    width: calc(22px * var(--node-render-scale));
+    height: calc(22px * var(--node-render-scale));
     object-fit: contain;
 }
 
@@ -225,21 +234,21 @@ function handleFaviconError() {
     flex: 1 1 auto;
     display: flex;
     flex-direction: column;
-    gap: 4px;
+    gap: calc(4px * var(--node-render-scale));
 }
 
 .title-row {
     min-width: 0;
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: calc(8px * var(--node-render-scale));
 }
 
 .link-title,
 .empty-title {
     min-width: 0;
     color: var(--link-text);
-    font-size: 14px;
+    font-size: calc(14px * var(--node-render-scale));
     font-weight: 760;
     letter-spacing: 0;
     line-height: 1.25;
@@ -250,12 +259,12 @@ function handleFaviconError() {
 
 .scheme-pill {
     flex: 0 0 auto;
-    max-width: 58px;
-    padding: 2px 6px;
+    max-width: calc(58px * var(--node-render-scale));
+    padding: calc(2px * var(--node-render-scale)) calc(6px * var(--node-render-scale));
     border-radius: 999px;
     background: var(--link-accent-soft);
     color: var(--link-accent);
-    font-size: 10px;
+    font-size: calc(10px * var(--node-render-scale));
     font-weight: 760;
     line-height: 1.2;
     text-transform: uppercase;
@@ -274,7 +283,7 @@ function handleFaviconError() {
 .empty-hint {
     min-width: 0;
     color: var(--link-muted);
-    font-size: 12px;
+    font-size: calc(12px * var(--node-render-scale));
     line-height: 1.3;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -282,21 +291,21 @@ function handleFaviconError() {
 }
 
 .open-mark {
-    width: 17px;
-    height: 17px;
+    width: calc(17px * var(--node-render-scale));
+    height: calc(17px * var(--node-render-scale));
     flex: 0 0 auto;
     color: var(--link-faint);
 }
 
 .link-url {
     min-width: 0;
-    padding: 5px 8px;
+    padding: calc(5px * var(--node-render-scale)) calc(8px * var(--node-render-scale));
     border: 1px solid color-mix(in srgb, var(--link-border) 72%, transparent);
-    border-radius: 6px;
+    border-radius: calc(6px * var(--node-render-scale));
     background: var(--link-url-bg);
     color: var(--link-faint);
     font-family: 'Cascadia Mono', Consolas, 'SFMono-Regular', Menlo, monospace;
-    font-size: 11px;
+    font-size: calc(11px * var(--node-render-scale));
     font-weight: 400;
     line-height: 1.3;
     overflow: hidden;
@@ -319,23 +328,23 @@ function handleFaviconError() {
 }
 
 .hyperlink-renderer.compact .site-mark {
-    width: 30px;
-    height: 30px;
-    flex-basis: 30px;
-    border-radius: 7px;
+    width: calc(30px * var(--node-render-scale));
+    height: calc(30px * var(--node-render-scale));
+    flex-basis: calc(30px * var(--node-render-scale));
+    border-radius: calc(7px * var(--node-render-scale));
 }
 
 .hyperlink-renderer.compact .favicon {
-    width: 18px;
-    height: 18px;
+    width: calc(18px * var(--node-render-scale));
+    height: calc(18px * var(--node-render-scale));
 }
 
 .hyperlink-renderer.compact .link-title {
-    font-size: 13px;
+    font-size: calc(13px * var(--node-render-scale));
 }
 
 .hyperlink-renderer.compact .link-domain {
-    font-size: 11px;
+    font-size: calc(11px * var(--node-render-scale));
 }
 
 .hyperlink-renderer.invalid .site-mark {

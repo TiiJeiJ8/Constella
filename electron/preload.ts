@@ -1,5 +1,6 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import type { DevelopmentPluginRecord, InstalledPluginRecord, PluginDiagnosticRecord } from '../src/plugins/package'
+import type { ReleaseLocale, UpdateCheckResult } from '../src/utils/releaseUpdates'
 
 interface LanServerDescriptor {
     id: string
@@ -24,6 +25,11 @@ interface ExportPdfPayload {
 interface ExportPdfResult {
     canceled?: boolean
     filePath?: string
+}
+
+interface CopyImagePayload {
+    bytes: Uint8Array
+    mimeType: 'image/png'
 }
 
 interface DevelopmentPluginWatchEventPayload {
@@ -63,6 +69,12 @@ contextBridge.exposeInMainWorld('electron', {
     }> => ipcRenderer.invoke('window-set-size', { width, height }),
     discoverLanServers: (timeoutMs?: number): Promise<LanServerDescriptor[]> =>
         ipcRenderer.invoke('discover-lan-servers', timeoutMs),
+    checkForUpdates: (locale: ReleaseLocale): Promise<UpdateCheckResult> =>
+        ipcRenderer.invoke('updates-check', locale),
+    openRelease: (releaseTag: string): Promise<void> =>
+        ipcRenderer.invoke('updates-open-release', releaseTag),
+    copyImage: (payload: CopyImagePayload): Promise<boolean> =>
+        ipcRenderer.invoke('clipboard-copy-image', payload),
     exportDocumentPdf: (payload: ExportPdfPayload): Promise<ExportPdfResult> =>
         ipcRenderer.invoke('export-document-pdf', payload),
     installPluginPackage: (sourcePath?: string): Promise<InstalledPluginRecord> =>
@@ -120,6 +132,9 @@ declare global {
                 isMaximized: boolean
             }>
             discoverLanServers: (timeoutMs?: number) => Promise<LanServerDescriptor[]>
+            checkForUpdates: (locale: ReleaseLocale) => Promise<UpdateCheckResult>
+            openRelease: (releaseTag: string) => Promise<void>
+            copyImage: (payload: CopyImagePayload) => Promise<boolean>
             exportDocumentPdf: (payload: ExportPdfPayload) => Promise<ExportPdfResult>
             installPluginPackage: (sourcePath?: string) => Promise<InstalledPluginRecord>
             addDevelopmentPlugin: (sourcePath?: string) => Promise<DevelopmentPluginRecord>

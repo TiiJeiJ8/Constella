@@ -90,8 +90,8 @@ function handleOverlayClick() {
     align-items: center;
     justify-content: center;
     z-index: 11000;
-    backdrop-filter: blur(8px);
-    -webkit-backdrop-filter: blur(8px);
+    backdrop-filter: blur(var(--modal-backdrop-blur, 8px));
+    -webkit-backdrop-filter: blur(var(--modal-backdrop-blur, 8px));
 }
 
 .dialog-container {

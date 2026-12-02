@@ -1,5 +1,6 @@
 <template>
     <Teleport to="body">
+        <Transition name="md-next" @after-leave="emit('close')">
         <div
             v-if="isOpen"
             class="md-next-layer"
@@ -12,6 +13,18 @@
                     <div>
                         <div class="md-next-title">{{ t('canvas.markdownEditor.title') }}</div>
                         <div class="md-next-meta">{{ t('canvas.markdownEditor.stats', { words: wordCount, chars: charCount }) }}</div>
+                        <div v-if="remoteTextCursors.length" class="md-next-remote-cursors" aria-live="polite">
+                            <span
+                                v-for="cursor in remoteTextCursors"
+                                :key="cursor.clientId"
+                                class="md-next-remote-cursor"
+                                :style="{ '--remote-cursor-color': cursor.user.color }"
+                                :title="cursor.positionLabel"
+                            >
+                                <span class="md-next-remote-dot" aria-hidden="true" />
+                                {{ cursor.user.name }} · {{ cursor.positionLabel }}
+                            </span>
+                        </div>
                     </div>
                     <div class="md-next-actions">
                         <div class="md-next-action-group">
@@ -139,6 +152,7 @@
                 <div class="md-next-body">
                     <main class="md-next-editor-wrap">
                         <div ref="editorRef" class="md-next-editor" />
+                        <RemoteTextCursorLayer :cursors="remoteTextCursors" :text="localText" :target="caretEditorHost" :measure="measureRemoteSelection" />
                         <div v-if="editorError" class="md-next-error">
                             <strong>{{ t('canvas.markdownEditor.prepareFailed') }}</strong>
                             <span>{{ editorError }}</span>
@@ -169,11 +183,12 @@
                 @confirm="handleExportConfirm"
             />
         </div>
+        </Transition>
     </Teleport>
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, watch, type Ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
     CodeBlockLanguageSelector,
@@ -208,6 +223,9 @@ import {
 } from '@/utils/markdownExport'
 import { deriveDocumentTitle, sanitizeFilename } from '@/utils/markdownRender'
 import { useToast } from '@/utils/useToast'
+import type { ResolvedTextCursor, TextCursor, UserState } from '@/composables/useAwareness'
+import RemoteTextCursorLayer from '@/components/canvas/RemoteTextCursorLayer.vue'
+import { mapTextOffset, markdownIndexToOffset, markdownOffsetToIndex, measureTextRange } from '@/utils/remoteTextGeometry'
 
 const { t } = useI18n()
 const toast = useToast()
@@ -217,12 +235,24 @@ const props = defineProps<{
     content: NodeContent
     allNodes?: unknown[]
     readOnly?: boolean
+    spellCheck?: boolean
+    showRemoteCursors?: boolean
     canUploadAssets?: boolean
     uploadAsset?: (file: File) => Promise<string>
 }>()
 
+interface CollaborationContext {
+    otherUsers: Ref<UserState[]>
+    getNodeText?: (nodeId: string) => import('yjs').Text | null
+    resolveTextCursor?: (cursor: TextCursor | null | undefined, text: import('yjs').Text | null | undefined) => ResolvedTextCursor | null
+    textHistory?: { undo: () => void; redo: () => void; canUndo: Ref<boolean>; canRedo: Ref<boolean> }
+}
+
+const collaboration = inject<CollaborationContext | null>('awareness', null)
+
 const emit = defineEmits<{
     (e: 'update', nodeId: string, data: string): void
+    (e: 'selection-change', nodeId: string, position: number, selectionEnd: number): void
     (e: 'close'): void
     (e: 'jump-to-node', nodeId: string): void
 }>()
@@ -246,6 +276,7 @@ const DEFAULT_EDITOR_PREFERENCES: EditorPreferences = {
 }
 
 const editorRef = ref<HTMLElement | null>(null)
+const caretEditorHost = ref<HTMLElement | null>(null)
 const outlineRef = ref<HTMLElement | null>(null)
 const searchInputRef = ref<HTMLInputElement | null>(null)
 const importInputRef = ref<HTMLInputElement | null>(null)
@@ -308,6 +339,28 @@ const editorPreferenceStyle = computed(() => ({
     '--md-editor-user-font-size': `${editorPreferences.value.fontSize}px`,
     '--md-editor-user-line-height': String(editorPreferences.value.lineHeight)
 }))
+const remoteTextCursors = computed(() => {
+    if (props.showRemoteCursors === false) return []
+    const context = collaboration
+    if (!context) return []
+    const text = context.getNodeText?.(props.nodeId)
+    if (!text) return []
+
+    return (context.otherUsers.value || []).flatMap(user => {
+        if (user.textCursor?.nodeId !== props.nodeId) return []
+        const resolved = context.resolveTextCursor?.(user.textCursor, text)
+        if (!resolved) return []
+        const position = resolved.absolutePosition
+        const before = localText.value.slice(0, position)
+        const line = before.split(/\r\n|\r|\n/).length
+        const column = position - Math.max(before.lastIndexOf('\n'), before.lastIndexOf('\r')) - 1
+        return [{
+            ...user,
+            cursor: resolved,
+            positionLabel: `L${line}:${Math.max(1, column + 1)}`
+        }]
+    })
+})
 
 onMounted(async () => {
     window.addEventListener('keydown', handleWindowKeydown, true)
@@ -331,12 +384,36 @@ onBeforeUnmount(() => {
 watch(() => props.content.data, value => {
     const nextText = value || ''
     if (nextText === localText.value) return
+    const host = getEditorHost()
+    const nativeSelection = window.getSelection()
+    const cursor = host?.contains(nativeSelection?.anchorNode || null) ? muya?.getCursorOffset?.() : null
+    const previousMarkdown = cursor ? readEditorMarkdown() : ''
+    const savedSelection = cursor?.anchor && cursor.focus ? {
+        anchor: mapTextOffset(previousMarkdown, nextText, markdownIndexToOffset(previousMarkdown, cursor.anchor)),
+        head: mapTextOffset(previousMarkdown, nextText, markdownIndexToOffset(previousMarkdown, cursor.focus)),
+        scrollTop: host?.scrollTop || 0,
+        scrollLeft: host?.scrollLeft || 0
+    } : null
     localText.value = nextText
     committedText.value = nextText
     if (!muya) return
     applyingExternalText = true
     try {
         writeEditorContent(nextText, { preserveUndo: false, autoFocus: false })
+        if (savedSelection) {
+            const range = muya?.getRangeByOffset?.({
+                anchor: markdownOffsetToIndex(nextText, savedSelection.anchor),
+                focus: markdownOffsetToIndex(nextText, savedSelection.head)
+            }) as Range | null
+            if (range && nativeSelection) {
+                const backwards = savedSelection.head < savedSelection.anchor
+                nativeSelection.setBaseAndExtent(
+                    backwards ? range.endContainer : range.startContainer, backwards ? range.endOffset : range.startOffset,
+                    backwards ? range.startContainer : range.endContainer, backwards ? range.startOffset : range.endOffset
+                )
+            }
+            if (host) { host.scrollTop = savedSelection.scrollTop; host.scrollLeft = savedSelection.scrollLeft }
+        }
     } finally {
         applyingExternalText = false
     }
@@ -361,6 +438,11 @@ watch(() => editorPreferences.value.showOutline, visible => {
 
 watch(readOnlyMode, () => {
     applyReadonly()
+})
+
+watch(() => props.spellCheck, enabled => {
+    const editorRoot = muya?.domNode as HTMLElement | undefined
+    editorRoot?.setAttribute('spellcheck', enabled === false ? 'false' : 'true')
 })
 
 function loadEditorPreferences(): EditorPreferences {
@@ -417,13 +499,18 @@ function createEditor() {
             autoPairBracket: !readOnlyMode.value,
             autoPairMarkdownSyntax: !readOnlyMode.value,
             autoPairQuote: !readOnlyMode.value,
+            spellcheckEnabled: props.spellCheck !== false,
             mermaidTheme: currentMermaidTheme,
             imageAction: persistEditorImage
         })
         muya.locale(zhCN)
         muya.on('json-change', handleEditorChange)
         muya.on('selection-change', handleSelectionChange)
+        if (collaboration?.getNodeText?.(props.nodeId)) {
+            muya.editor.jsonState.setChangeFlushMode('microtask')
+        }
         muya.init()
+        caretEditorHost.value = getEditorHost()
         // Plugins mount their tools during init(), outside the scoped editor theme.
         for (const element of Array.from(document.body.children)) {
             if (!existingTools.has(element) && element.matches('.mu-float-wrapper, .mu-front-button-wrapper')) {
@@ -445,6 +532,7 @@ function createEditor() {
 }
 
 function destroyEditor() {
+    caretEditorHost.value = null
     muya?.off?.('selection-change', handleSelectionChange)
     detachReadonlyGuards()
     cancelScheduledOutlineRefresh()
@@ -487,6 +575,11 @@ function handleEditorChange() {
 }
 
 function scheduleSave() {
+    if (collaboration?.getNodeText?.(props.nodeId)) {
+        clearScheduledSave()
+        flushChanges()
+        return
+    }
     if (saveTimer != null) window.clearTimeout(saveTimer)
     saveTimer = window.setTimeout(() => {
         saveTimer = null
@@ -502,6 +595,10 @@ function clearScheduledSave() {
 
 function flushChanges() {
     if (readOnlyMode.value) return
+    muya?.editor?.jsonState?.flushPendingChanges?.()
+    // setContent may normalize a remote document's terminal newline. That
+    // normalization is not a local edit and must not enter shared history.
+    if (localText.value === committedText.value) return
     const nextText = readEditorMarkdown()
     localText.value = nextText
     if (nextText === committedText.value) return
@@ -657,7 +754,6 @@ function closeEditor() {
     clearScheduledSave()
     flushChanges()
     isOpen.value = false
-    window.setTimeout(() => emit('close'), 100)
 }
 
 function handleWindowKeydown(event: KeyboardEvent) {
@@ -864,6 +960,12 @@ function waitForAnimationFrame() {
 
 async function runHistoryCommand(action: 'undo' | 'redo') {
     if (readOnlyMode.value || !muya) return
+    if (collaboration?.textHistory) {
+        clearScheduledSave()
+        flushChanges()
+        collaboration.textHistory[action]()
+        return
+    }
 
     const token = ++historyCommandToken
     clearScheduledSave()
@@ -1093,7 +1195,25 @@ function getHeadingCursorOffset(block: any, content: any) {
 }
 
 function handleSelectionChange(payload?: any) {
+    emitDomSelection()
     scheduleActiveOutlineRefresh(payload)
+}
+
+function emitDomSelection() {
+    const host = getEditorHost()
+    const selection = window.getSelection?.()
+    if (!host || !selection || selection.rangeCount === 0 || !host.contains(selection.anchorNode)) return
+    const cursor = muya?.getCursorOffset?.()
+    if (!cursor?.anchor || !cursor.focus) return
+    const markdown = readEditorMarkdown()
+    emit('selection-change', props.nodeId, markdownIndexToOffset(markdown, cursor.anchor), markdownIndexToOffset(markdown, cursor.focus))
+}
+
+function measureRemoteSelection(anchor: number, head: number) {
+    if (!muya?.getRangeByOffset) return null
+    const markdown = readEditorMarkdown()
+    const range = muya.getRangeByOffset({ anchor: markdownOffsetToIndex(markdown, anchor), focus: markdownOffsetToIndex(markdown, head) })
+    return range ? measureTextRange(range, head < anchor) : null
 }
 
 function scheduleActiveOutlineRefresh(payload?: any) {

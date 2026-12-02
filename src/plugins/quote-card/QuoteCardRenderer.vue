@@ -1,5 +1,5 @@
 <template>
-    <div class="quote-card" :class="{ compact: displayMode === 'card' }">
+    <div class="quote-card" :style="rendererStyle" :class="{ compact: displayMode === 'card' }">
         <div class="quote-text">“{{ quoteText }}”</div>
         <div class="quote-author">- {{ author }}</div>
     </div>
@@ -13,6 +13,13 @@ import type { RendererProps } from '../index'
 const props = defineProps<RendererProps>()
 const { t } = useI18n()
 
+const renderScale = computed(() => {
+    const value = Number(props.scale)
+    return Number.isFinite(value) && value > 0 ? value : 1
+})
+const rendererStyle = computed(() => ({
+    '--node-render-scale': String(renderScale.value)
+}))
 const quoteText = computed(() => String(props.content?.data || '').trim() || t('plugins.quoteCard.renderer.emptyQuote'))
 const author = computed(() => String(props.content?.metadata?.author || '').trim() || t('plugins.quoteCard.renderer.anonymous'))
 </script>
@@ -33,7 +40,7 @@ const author = computed(() => String(props.content?.metadata?.author || '').trim
     display: flex;
     flex-direction: column;
     justify-content: space-between;
-    padding: 18px 20px;
+    padding: calc(18px * var(--node-render-scale)) calc(20px * var(--node-render-scale));
     box-sizing: border-box;
     background: var(--quote-card-surface);
     color: var(--quote-card-text);
@@ -43,25 +50,25 @@ const author = computed(() => String(props.content?.metadata?.author || '').trim
     content: '';
     position: absolute;
     left: 0;
-    top: 14px;
-    bottom: 14px;
-    width: 3px;
-    border-radius: 0 3px 3px 0;
+    top: calc(14px * var(--node-render-scale));
+    bottom: calc(14px * var(--node-render-scale));
+    width: calc(3px * var(--node-render-scale));
+    border-radius: 0 calc(3px * var(--node-render-scale)) calc(3px * var(--node-render-scale)) 0;
     background: var(--quote-card-accent);
 }
 
 .quote-card.compact {
-    padding: 10px 12px;
+    padding: calc(10px * var(--node-render-scale)) calc(12px * var(--node-render-scale));
 }
 
 .quote-card.compact::before {
-    top: 10px;
-    bottom: 10px;
+    top: calc(10px * var(--node-render-scale));
+    bottom: calc(10px * var(--node-render-scale));
 }
 
 .quote-text {
     position: relative;
-    font-size: 18px;
+    font-size: calc(18px * var(--node-render-scale));
     line-height: 1.6;
     font-weight: 600;
     color: var(--quote-card-text);
@@ -71,20 +78,20 @@ const author = computed(() => String(props.content?.metadata?.author || '').trim
 }
 
 .quote-card.compact .quote-text {
-    font-size: 13px;
+    font-size: calc(13px * var(--node-render-scale));
 }
 
 .quote-author {
     position: relative;
-    margin-top: 12px;
-    font-size: 13px;
+    margin-top: calc(12px * var(--node-render-scale));
+    font-size: calc(13px * var(--node-render-scale));
     color: var(--quote-card-muted);
     letter-spacing: 0.08em;
     text-transform: uppercase;
 }
 
 .quote-card.compact .quote-author {
-    font-size: 11px;
+    font-size: calc(11px * var(--node-render-scale));
 }
 
 html[data-theme='dark'] .quote-card {

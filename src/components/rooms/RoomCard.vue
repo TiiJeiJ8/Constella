@@ -1,5 +1,14 @@
 ﻿<template>
-    <div class="room-card">
+    <div class="room-card" @contextmenu="handleContextMenu">
+        <ContextMenu
+            v-if="contextMenuOpen"
+            :open="contextMenuOpen"
+            :x="contextMenuPosition.x"
+            :y="contextMenuPosition.y"
+            :items="contextMenuItems"
+            @select="handleContextMenuSelect"
+            @dismiss="contextMenuOpen = false"
+        />
         <div class="card-body" @click="handleClick">
             <div class="card-header">
                 <div v-if="roomIcon" class="room-icon">{{ roomIcon }}</div>
@@ -57,6 +66,7 @@
 <script setup>
 import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import ContextMenu from '@/components/base/ContextMenu.vue'
 import { getFavoriteRooms, toggleFavoriteRoom } from '@/utils/storage'
 
 const { t, locale } = useI18n()
@@ -69,6 +79,30 @@ const props = defineProps({
 
 const emit = defineEmits(['click', 'delete', 'favoriteChange'])
 const isFavorited = ref(false)
+const contextMenuOpen = ref(false)
+const contextMenuPosition = ref({ x: 0, y: 0 })
+const isChinese = computed(() => locale.value.startsWith('zh'))
+const contextMenuItems = computed(() => [
+    {
+        id: 'room-open',
+        label: isChinese.value ? '打开房间' : 'Open room'
+    },
+    {
+        id: 'room-favorite',
+        label: isChinese.value
+            ? (isFavorited.value ? '取消收藏' : '添加到收藏')
+            : (isFavorited.value ? 'Remove from favorites' : 'Add to favorites'),
+        separatorBefore: true
+    },
+    ...(showDeleteButton.value
+        ? [{
+            id: 'room-delete',
+            label: isChinese.value ? '删除房间' : 'Delete room',
+            danger: true,
+            separatorBefore: true
+        }]
+        : [])
+])
 
 function checkFavoriteStatus() {
     if (typeof props.isFavorite === 'boolean') {
@@ -111,6 +145,30 @@ function handleClick() {
 
 function handleDelete() {
     emit('delete', props.room)
+}
+
+function handleContextMenu(event) {
+    const target = event.target instanceof Element ? event.target : null
+    const selection = window.getSelection()
+    const hasSelectedText = target && selection && !selection.isCollapsed && selection.containsNode(target, true)
+    if (target?.closest('input, textarea, [contenteditable="true"], [role="textbox"]') || hasSelectedText) {
+        contextMenuOpen.value = false
+        return
+    }
+    event.preventDefault()
+    event.stopPropagation()
+    contextMenuPosition.value = { x: event.clientX, y: event.clientY }
+    contextMenuOpen.value = true
+}
+
+function handleContextMenuSelect(action) {
+    if (action === 'room-open') {
+        handleClick()
+    } else if (action === 'room-favorite') {
+        toggleFavorite()
+    } else if (action === 'room-delete' && showDeleteButton.value) {
+        handleDelete()
+    }
 }
 
 function formatTime(timestamp) {

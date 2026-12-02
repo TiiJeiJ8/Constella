@@ -1,29 +1,52 @@
 /* ==================== 遮罩层 ==================== */
 .settings-overlay {
     position: fixed;
-    top: 0;
-    left: 0;
-    right: 0;
-    bottom: 0;
+    inset: 0;
     background: var(--modal-backdrop);
     z-index: 2000;
-    backdrop-filter: blur(2px);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 32px;
+    box-sizing: border-box;
+    backdrop-filter: blur(var(--modal-backdrop-blur, 8px));
+    -webkit-backdrop-filter: blur(var(--modal-backdrop-blur, 8px));
 }
 
-/* ==================== 设置面板 ==================== */
+/* ==================== 设置窗口 ==================== */
 .settings-panel {
-    position: fixed;
-    top: 0;
-    right: 0;
-    bottom: 0;
-    width: min(720px, calc(100vw - 24px));
-    max-width: 100vw;
+    --settings-text-xs: 0.75rem;
+    --settings-text-sm: 0.8125rem;
+    --settings-text-base: 0.875rem;
+    --settings-text-lg: 1rem;
+    --settings-text-title: 1.125rem;
+    --settings-text-dialog-title: 1.25rem;
+    position: relative;
+    width: min(1040px, calc(100vw - 64px));
+    height: min(800px, 88vh);
+    max-height: calc(100dvh - 64px);
+    box-sizing: border-box;
     background: var(--bg-primary);
-    box-shadow: -4px 0 24px rgba(0, 0, 0, 0.15);
-    z-index: 2001;
+    border: 1px solid var(--border-color);
+    border-radius: 20px;
+    box-shadow: 0 24px 80px rgba(0, 0, 0, 0.3);
     display: flex;
     flex-direction: column;
-    border-radius: 12px 0 0 12px;
+    min-height: 0;
+    overflow: hidden;
+    outline: none;
+    font-family: inherit;
+    font-size: var(--settings-text-base);
+    line-height: 1.5;
+}
+
+.settings-panel button,
+.settings-panel input,
+.settings-panel select,
+.settings-panel :deep(button),
+.settings-panel :deep(input),
+.settings-panel :deep(select) {
+    font-family: inherit;
 }
 
 /* ==================== 顶部标题栏 ==================== */
@@ -37,10 +60,22 @@
 }
 
 .settings-title {
-    font-size: 1.25rem;
+    font-size: var(--settings-text-dialog-title);
     font-weight: 600;
     color: var(--text-primary);
     margin: 0;
+}
+
+.settings-heading {
+    display: grid;
+    gap: 3px;
+    min-width: 0;
+}
+
+.settings-active-category {
+    color: var(--text-secondary);
+    font-size: var(--settings-text-sm);
+    line-height: 1.35;
 }
 
 .close-btn {
@@ -90,7 +125,7 @@
     border: none;
     border-radius: 8px;
     color: var(--text-secondary);
-    font-size: 0.875rem;
+    font-size: var(--settings-text-base);
     transition: all 0.2s ease;
     cursor: pointer;
     text-align: left;
@@ -144,7 +179,7 @@
 }
 
 .section-title {
-    font-size: clamp(1rem, 1vw + 0.75rem, 1.125rem);
+    font-size: var(--settings-text-title);
     font-weight: 600;
     color: var(--text-primary);
     margin: 0 0 20px 0;
@@ -160,13 +195,6 @@
     margin-bottom: 20px;
 }
 
-.about-section-subtitle {
-    margin: 8px 0 0;
-    color: var(--text-secondary);
-    line-height: 1.6;
-    font-size: 0.92rem;
-}
-
 .about-overview-card,
 .about-feature-block,
 .about-meta-card {
@@ -176,8 +204,24 @@
 }
 
 .about-overview-card {
+    display: flex;
+    align-items: center;
+    gap: 16px;
     padding: 18px;
     margin-bottom: 18px;
+}
+
+.about-app-icon {
+    width: 64px;
+    height: 64px;
+    flex: 0 0 auto;
+    object-fit: contain;
+    border-radius: 15px;
+    background: var(--bg-primary);
+}
+
+.about-overview-copy {
+    min-width: 0;
 }
 
 .about-badge {
@@ -188,7 +232,7 @@
     background: color-mix(in srgb, var(--accent-primary) 12%, var(--bg-primary) 88%);
     color: var(--accent-primary);
     font-weight: 700;
-    font-size: 0.8rem;
+    font-size: var(--settings-text-sm);
     margin-bottom: 12px;
 }
 
@@ -212,7 +256,7 @@
 }
 
 .about-meta-label {
-    font-size: 0.75rem;
+    font-size: var(--settings-text-xs);
     text-transform: uppercase;
     letter-spacing: 0.06em;
     color: var(--text-secondary);
@@ -231,7 +275,7 @@
 
 .about-block-title {
     margin: 0 0 14px;
-    font-size: 0.95rem;
+    font-size: var(--settings-text-lg);
     color: var(--text-primary);
 }
 
@@ -290,7 +334,7 @@
 
 .secondary-btn {
     padding: 10px 16px;
-    font-size: 13px;
+    font-size: var(--settings-text-base);
     font-weight: 600;
 }
 
@@ -350,7 +394,7 @@
     border: 1px solid var(--border-color);
     background: var(--bg-secondary);
     color: var(--text-primary);
-    font-size: 0.8rem;
+    font-size: var(--settings-text-sm);
     font-weight: 600;
     transition: all 0.2s ease;
 }
@@ -380,14 +424,14 @@
 
 .scale-value {
     min-width: 48px;
-    font-size: 0.82rem;
+    font-size: var(--settings-text-sm);
     font-weight: 700;
     color: var(--text-secondary);
     text-align: right;
 }
 
 .setting-hint {
-    font-size: 0.75rem;
+    font-size: var(--settings-text-xs);
     color: var(--text-tertiary);
     margin: 0;
 }
@@ -397,7 +441,7 @@
 }
 
 .setting-label {
-    font-size: 0.875rem;
+    font-size: var(--settings-text-base);
     font-weight: 500;
     color: var(--text-primary);
     flex: 1;
@@ -407,7 +451,7 @@
 }
 
 .setting-subtext {
-    font-size: 0.75rem;
+    font-size: var(--settings-text-xs);
     font-weight: 400;
     color: var(--text-secondary);
     line-height: 1.5;
@@ -424,6 +468,17 @@
     display: flex;
     align-items: center;
     cursor: help;
+}
+
+.settings-info-note {
+    margin: 0 0 12px;
+    padding: 12px 14px;
+    border: 1px solid var(--border-light);
+    border-radius: 10px;
+    background: var(--bg-secondary);
+    color: var(--text-secondary);
+    font-size: var(--settings-text-sm);
+    line-height: 1.6;
 }
 
 .help-icon {
@@ -446,7 +501,7 @@
     border: 1px solid var(--border-color);
     border-radius: 8px;
     color: var(--text-primary);
-    font-size: 0.875rem;
+    font-size: var(--settings-text-base);
     transition: all 0.2s ease;
 }
 
@@ -490,7 +545,7 @@
     border: 1px solid var(--border-color);
     border-radius: 8px;
     color: var(--text-primary);
-    font-size: 0.875rem;
+    font-size: var(--settings-text-base);
     font-weight: 500;
     cursor: pointer;
     transition: all 0.2s ease;
@@ -544,7 +599,7 @@
 
 /* ==================== 错误提示 ==================== */
 .error-text {
-    font-size: 0.75rem;
+    font-size: var(--settings-text-xs);
     color: var(--form-error-color);
     margin-top: 4px;
 }
@@ -623,7 +678,7 @@
     color: white;
     border: none;
     border-radius: 8px;
-    font-size: 0.875rem;
+    font-size: var(--settings-text-base);
     font-weight: 500;
     cursor: pointer;
     transition: all 0.2s ease;
@@ -641,7 +696,7 @@
     border: 1px solid var(--border-color);
     border-radius: 8px;
     color: var(--text-primary);
-    font-size: 0.95rem;
+    font-size: var(--settings-text-lg);
     font-weight: 600;
     cursor: pointer;
     text-align: center;
@@ -656,57 +711,97 @@
 }
 
 /* ==================== 过渡动画 ==================== */
-.overlay-enter-active,
-.overlay-leave-active {
-    transition: opacity 0.3s ease;
+.settings-window-enter-active,
+.settings-window-leave-active {
+    transition: opacity 0.2s ease;
 }
 
-.overlay-enter-from,
-.overlay-leave-to {
+.settings-window-enter-from,
+.settings-window-leave-to {
     opacity: 0;
 }
 
-.slide-enter-active,
-.slide-leave-active {
-    transition: transform 0.3s ease;
+.settings-window-enter-active .settings-panel,
+.settings-window-leave-active .settings-panel {
+    transition:
+        transform 0.22s ease,
+        opacity 0.22s ease;
 }
 
-.slide-enter-from,
-.slide-leave-to {
-    transform: translateX(100%);
+.settings-window-enter-from .settings-panel,
+.settings-window-leave-to .settings-panel {
+    opacity: 0.7;
+    transform: translateY(10px) scale(0.985);
 }
 
 /* ==================== 响应式设计 ==================== */
-@media (max-width: 1080px), (max-height: 820px) {
+@media (max-width: 760px) {
+    .settings-overlay {
+        padding: 0;
+    }
+
     .settings-panel {
-        width: min(680px, calc(100vw - 16px));
+        width: 100vw;
+        height: 100vh;
+        height: 100dvh;
+        max-height: 100dvh;
+        border-radius: 0;
+        border: 0;
+    }
+
+    .settings-header {
+        flex: 0 0 auto;
+        padding: 16px 18px;
+    }
+
+    .settings-content {
+        flex-direction: column;
     }
 
     .settings-nav {
-        width: 180px;
-        padding: 14px 10px;
-    }
-
-    .nav-item {
-        gap: 10px;
-        padding: 10px;
-    }
-}
-
-@media (max-width: 768px) {
-    .settings-panel {
+        display: flex;
+        flex: 0 0 auto;
         width: 100%;
+        box-sizing: border-box;
+        gap: 6px;
+        padding: 10px 12px;
+        border-right: 0;
+        border-bottom: 1px solid var(--border-color);
+        overflow-x: auto;
+        overflow-y: hidden;
+        scrollbar-color: var(--border-color) var(--bg-secondary);
+        scrollbar-width: thin;
     }
 
-    .settings-nav {
-        width: 148px;
-        padding: 12px 8px;
+    .settings-nav::-webkit-scrollbar {
+        width: 8px;
+        height: 8px;
+    }
+
+    .settings-nav::-webkit-scrollbar-track {
+        background: var(--bg-secondary);
+    }
+
+    .settings-nav::-webkit-scrollbar-thumb {
+        background: var(--border-color);
+        border-radius: 4px;
+    }
+
+    .settings-nav::-webkit-scrollbar-thumb:hover {
+        background: var(--text-tertiary);
     }
 
     .nav-item {
-        margin-bottom: 4px;
-        padding: 9px 10px;
-        gap: 8px;
+        flex: 0 0 auto;
+        width: auto;
+        gap: 7px;
+        margin: 0;
+        padding: 9px 11px;
+        white-space: nowrap;
+    }
+
+    .settings-main {
+        padding: 20px 18px 28px;
     }
 
     .setting-item {
@@ -726,12 +821,45 @@
     }
 }
 
-@media (max-height: 720px) {
+@media (max-width: 420px) {
     .settings-header {
-        padding: 14px 18px;
+        padding: 14px 16px;
     }
 
     .settings-main {
-        padding: 16px 18px 20px;
+        padding: 18px 14px 24px;
+    }
+
+    .nav-item {
+        font-size: var(--settings-text-sm);
+        padding: 8px 10px;
+    }
+}
+
+@media (max-height: 720px) and (min-width: 761px) {
+    .settings-overlay {
+        padding-block: 20px;
+    }
+
+    .settings-panel {
+        height: min(800px, 92vh);
+        max-height: calc(100dvh - 40px);
+    }
+
+    .settings-header {
+        padding-block: 14px;
+    }
+
+    .settings-main {
+        padding-block: 18px 22px;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .settings-window-enter-active,
+    .settings-window-leave-active,
+    .settings-window-enter-active .settings-panel,
+    .settings-window-leave-active .settings-panel {
+        transition-duration: 0.01ms;
     }
 }

@@ -83,20 +83,22 @@ const fontSizeFromMetadata = computed(() => {
 const baseFontSize = computed(() => {
     return fontSizeFromMetadata.value ?? 14
 })
-const bodyFontSize = computed(() => fontSizeFromMetadata.value ?? 14)
-const codeFontSize = computed(() => Math.max(10, Math.min(20, bodyFontSize.value * 0.9)))
-const panelPadding = computed(() => Math.max(6, Math.min(14, Math.round(bodyFontSize.value * 0.6))))
+const scaledBaseFontSize = computed(() => baseFontSize.value * renderScale.value)
+const bodyFontSize = computed(() => scaledBaseFontSize.value)
+const codeFontSize = computed(() => bodyFontSize.value * 0.9)
+const panelPadding = computed(() => Math.max(0, Math.min(14 * renderScale.value, baseFontSize.value * 0.6 * renderScale.value)))
 
 const cardStyle = computed(() => ({
-    padding: `${panelPadding.value}px`
+    padding: `${panelPadding.value}px`,
+    gap: `${4 * renderScale.value}px`
 }))
 
 const textStyle = computed(() => ({
-    fontSize: `${baseFontSize.value}px`
+    fontSize: `${scaledBaseFontSize.value}px`
 }))
 
 const previewStyle = computed(() => ({
-    fontSize: `${baseFontSize.value * 0.75}px`
+    fontSize: `${scaledBaseFontSize.value * 0.75}px`
 }))
 
 const fullStyle = computed(() => ({

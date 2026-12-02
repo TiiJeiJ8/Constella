@@ -132,7 +132,7 @@
                         <circle cx="16.5" cy="10.5" r="2" fill="none" stroke="currentColor" stroke-width="1.5" />
                         <path d="M4.75 18.25a4.75 4.75 0 0 1 8.5 0M13.25 18.25a3.6 3.6 0 0 1 6 0" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.7" />
                     </svg>
-                    <span class="badge">{{ onlineCount }}</span>
+                    <span v-if="showPresence" class="badge">{{ onlineCount }}</span>
                 </button>
             </div>
         </div>
@@ -158,6 +158,7 @@ const props = defineProps({
     isSyncing: { type: Boolean, default: false },
     onlineCount: { type: Number, default: 1 },
     currentUsers: { type: Array, default: () => [] },
+    showPresence: { type: Boolean, default: true },
     canEditCanvas: { type: Boolean, default: true },
     canManageSnapshots: { type: Boolean, default: true },
     canManageRoom: { type: Boolean, default: false }

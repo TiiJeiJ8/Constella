@@ -73,7 +73,8 @@ my-plugin/
   "author": "Example Studio",
   "homepage": "https://example.com",
   "engine": {
-    "constella": "^1.4.1"
+    "constella": "^1.4.2",
+    "pluginApi": 1
   },
   "nodes": [
     {
@@ -101,10 +102,15 @@ my-plugin/
 - `id`: stable plugin identifier
 - `name`: display name in plugin management UI
 - `version`: plugin version
+- `engine.constella`: optional host-version range. Exact versions, `^`, `~`, comparator terms, and `||` alternatives are supported; incompatible plugins are skipped
+- `engine.pluginApi`: optional plugin API major version. The current host supports `1`; other values are rejected
 - `nodes`: one package can provide one or more node kinds
 - `renderer`: required runtime renderer module path
 - `editor`: optional runtime editor module path
 - `i18n`: optional locale bundles merged into host i18n at runtime
+- `permissions`: optional informational declarations shown during trust confirmation; they do not create a sandbox or restrict plugin code
+
+The desktop app asks for trust the first time a plugin is installed or loaded. Plugin modules run in the current renderer without an isolated sandbox, signature verification, or enforced manifest permissions. Install plugins only from sources you trust.
 
 ## 6. Runtime Module Rules
 

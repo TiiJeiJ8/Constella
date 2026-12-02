@@ -3,11 +3,23 @@
         class="canvas-stage-container" 
         ref="containerRef"
         @mouseleave="handleMouseLeave"
+        @mousedown.capture="handleCanvasMouseDownCapture"
+        @contextmenu.capture="handleCanvasContextMenuCapture"
     >
+        <ContextMenu
+            v-if="contextMenu.open"
+            :open="contextMenu.open"
+            :x="contextMenu.x"
+            :y="contextMenu.y"
+            :items="contextMenu.items"
+            @select="handleContextMenuSelect"
+            @dismiss="closeContextMenu"
+        />
         <v-stage
             ref="stageRef"
             :config="stageConfig"
             @wheel="handleWheel"
+            @contextmenu="handleStageContextMenu"
             @mousedown="handleMouseDown"
             @mousemove="handleMouseMove"
             @mouseup="handleMouseUp"
@@ -34,6 +46,7 @@
                     :is-selected="selectedEdgeIds.has(edge.id)"
                     @click="handleEdgeClick"
                     @dblclick="handleEdgeDblClick"
+                    @contextmenu="handleEdgeContextMenu"
                 />
                 
                 <!-- 正在创建的连线预览 -->
@@ -47,6 +60,7 @@
                     :is-selected="selectedEdgeIds.has(edge.id)"
                     @click="handleEdgeClick"
                     @dblclick="handleEdgeDblClick"
+                    @contextmenu="handleEdgeContextMenu"
                 />
 
                 <v-line
@@ -65,6 +79,8 @@
                     v-for="node in displayNodes"
                     :key="node.id"
                     :config="{
+                        name: 'canvas-node',
+                        nodeId: node.id,
                         x: node.x,
                         y: node.y,
                         rotation: node.rotation || 0,
@@ -74,36 +90,37 @@
                     @tap="handleNodeClick(node, $event)"
                     @dblclick="handleNodeDblClick(node, $event)"
                     @dbltap="handleNodeDblClick(node, $event)"
+                    @contextmenu="handleNodeContextMenu(node, $event)"
                     @dragstart="handleNodeDragStart(node)"
                     @dragmove="handleNodeDragMove(node, $event)"
                     @dragend="handleNodeDragEnd(node, $event)"
                     @transformend="handleNodeTransformEnd(node, $event)"
                 >
                     <!-- 远程用户选中高亮边框（在节点背景下面） -->
-                    <v-rect
-                        v-if="remoteSelections.has(node.id)"
-                        :config="{
-                            x: -4,
-                            y: -4,
-                            width: node.width + 8,
-                            height: node.height + 8,
-                            stroke: getRemoteSelectionDisplay(node.id)?.userColor || '#667eea',
-                            strokeWidth: 3,
-                            cornerRadius: 10,
-                            dash: [8, 4],
-                            listening: false
-                        }"
+                    <v-ellipse
+                        v-if="remoteSelections.has(node.id) && node.shape === 'ellipse'"
+                        :config="getRemoteSelectionConfig(node)"
                     />
-                    <!-- 节点背景矩形 -->
+                    <v-line
+                        v-else-if="remoteSelections.has(node.id) && node.shape === 'diamond'"
+                        :config="getRemoteSelectionConfig(node)"
+                    />
                     <v-rect
-                        :config="{
-                            ...node.rectConfig,
-                            fill: 'transparent',
-                            stroke: 'transparent',
-                            shadowColor: 'transparent',
-                            shadowBlur: 0,
-                            shadowOffset: { x: 0, y: 0 }
-                        }"
+                        v-else-if="remoteSelections.has(node.id)"
+                        :config="getRemoteSelectionConfig(node)"
+                    />
+
+                    <v-ellipse
+                        v-if="node.shape === 'ellipse'"
+                        :config="getNodeShapeConfig(node)"
+                    />
+                    <v-line
+                        v-else-if="node.shape === 'diamond'"
+                        :config="getNodeShapeConfig(node)"
+                    />
+                    <v-rect
+                        v-else
+                        :config="getNodeShapeConfig(node)"
                     />
                     <!-- 内容由 NodeContentOverlay 在 HTML 层渲染 -->
                 </v-group>
@@ -140,7 +157,7 @@
                 
                 <!-- 框选矩形 -->
                 <v-rect
-                    v-if="selectionRect.visible && !props.isReadOnly"
+                    v-if="selectionRect.visible"
                     :config="selectionRect.config"
                 />
                 
@@ -190,17 +207,29 @@
     </div>
 </template>
 
+<script>
+</script>
+
 <script setup>
 import { ref, computed, onMounted, onUnmounted, watch, nextTick } from 'vue'
+import { useI18n } from 'vue-i18n'
 import Konva from 'konva'
 import EdgeRenderer from './EdgeRenderer.vue'
+import ContextMenu from '@/components/base/ContextMenu.vue'
 import { CursorInterpolationManager } from '@/utils/cursorInterpolation'
 import { getAnchorPoint } from '@/utils/edgeAnchors'
+import { getNodeShapeGeometry } from '@/utils/nodeShapes'
+import { createAdaptiveGridLines } from '@/utils/adaptiveCanvasGrid'
+import { resolveCanvasNodePaint } from '@/utils/canvasNodePaint'
+import { createCanvasSecondaryGesture, createCanvasPrimaryClickTracker, createCanvasContextMenuGuard } from '@/utils/canvasSecondaryGesture'
+import { filterContextMenuActions, isContextMenuActionAllowed } from '@/utils/contextMenuPolicy'
 import {
     useUnifiedRafScheduler,
     createEdgeBoundsCache,
     createNodePositionHash
 } from '@/composables/useCanvasStagePerformance'
+
+const { locale } = useI18n()
 
 const props = defineProps({
     activeTool: {
@@ -219,6 +248,14 @@ const props = defineProps({
         type: String,
         default: '#ffffff'
     },
+    imageNodeBackgroundColor: {
+        type: String,
+        default: '#f3f5f8'
+    },
+    imageNodeBorderColor: {
+        type: String,
+        default: '#e0e0e0'
+    },
     // Yjs 节点数据
     yjsNodes: {
         type: Array,
@@ -234,6 +271,10 @@ const props = defineProps({
         type: Array,
         default: () => []
     },
+    showRemoteCursors: {
+        type: Boolean,
+        default: true
+    },
     // 编辑器是否打开（打开时禁用 Delete 快捷键）
     isEditorOpen: {
         type: Boolean,
@@ -245,7 +286,7 @@ const props = defineProps({
     }
 })
 
-const emit = defineEmits(['zoom-change', 'position-change', 'node-select', 'node-update', 'node-delete', 'node-create', 'node-dblclick', 'cursor-move', 'cursor-leave', 'undo', 'redo', 'stage-transform', 'edge-select', 'edge-create', 'edge-delete', 'edge-dblclick', 'render-stats'])
+const emit = defineEmits(['zoom-change', 'position-change', 'node-select', 'node-update', 'node-delete', 'node-create', 'node-dblclick', 'nodes-copy', 'nodes-duplicate', 'objects-copy', 'objects-duplicate', 'objects-delete', 'canvas-paste', 'cursor-move', 'cursor-leave', 'undo', 'redo', 'stage-transform', 'edge-select', 'edge-create', 'edge-delete', 'edge-dblclick', 'render-stats'])
 
 // Refs
 const containerRef = ref(null)
@@ -257,6 +298,13 @@ const transformerRef = ref(null)
 const draggingNodeIds = ref(new Set())
 const frameScheduler = useUnifiedRafScheduler()
 const edgeBoundsCache = createEdgeBoundsCache()
+const contextMenu = ref({
+    open: false,
+    x: 0,
+    y: 0,
+    target: { kind: 'canvas', x: 0, y: 0, nodeIds: [], edgeId: '' },
+    items: []
+})
 
 // 状态
 const stageConfig = ref({
@@ -272,6 +320,9 @@ const stageConfig = ref({
 const isPanning = ref(false)
 const isSpacePressed = ref(false)
 const lastPointerPosition = ref({ x: 0, y: 0 })
+const secondaryGesture = createCanvasSecondaryGesture()
+const primaryClicks = createCanvasPrimaryClickTracker(Konva.dblClickWindow)
+const contextMenuGuard = createCanvasContextMenuGuard()
 
 // 选中状态
 const selectedNodeIds = ref(new Set())
@@ -333,7 +384,8 @@ const nodeRectMap = computed(() => {
             y: node.y,
             width: node.width,
             height: node.height,
-            rotation: node.rotation || 0
+            rotation: node.rotation || 0,
+            shape: node.shape || 'rect'
         })
     })
     return map
@@ -342,7 +394,7 @@ const nodeRectMap = computed(() => {
 const nodePositionHashMap = computed(() => {
     const map = new Map()
     ;(props.yjsNodes || []).forEach(node => {
-        map.set(node.id, createNodePositionHash(node))
+        map.set(node.id, `${createNodePositionHash(node)}|${node.shape || 'rect'}`)
     })
     return map
 })
@@ -350,6 +402,53 @@ const nodePositionHashMap = computed(() => {
 // 获取节点矩形信息（用于连线计算）
 function getNodeRect(nodeId) {
     return nodeRectMap.value.get(nodeId) || null
+}
+
+function getNodeShapeConfig(node) {
+    const rect = node.rectConfig || {}
+    const shape = node.shape || 'rect'
+    const paint = resolveCanvasNodePaint(node, {
+        background: props.imageNodeBackgroundColor,
+        border: props.imageNodeBorderColor
+    })
+    const base = {
+        name: 'node-resize-shape',
+        ...getNodeShapeGeometry(node),
+        fill: node.content?.kind === 'image' ? paint.fill : rect.fill || paint.fill,
+        stroke: node.content?.kind === 'image' ? paint.stroke : rect.stroke || paint.stroke,
+        strokeWidth: rect.strokeWidth || 2,
+        shadowColor: rect.shadowColor || 'rgba(0,0,0,0.2)',
+        shadowBlur: rect.shadowBlur ?? 10,
+        shadowOffset: rect.shadowOffset || { x: 0, y: 2 },
+        listening: true
+    }
+
+    if (shape === 'ellipse' || shape === 'diamond') return base
+
+    return {
+        ...base,
+        cornerRadius: rect.cornerRadius ?? 8
+    }
+}
+
+function getRemoteSelectionConfig(node) {
+    const display = getRemoteSelectionDisplay(node.id)
+    const stroke = display?.userColor || '#667eea'
+    const base = {
+        ...getNodeShapeGeometry(node, 4),
+        stroke,
+        strokeWidth: 3,
+        dash: [8, 4],
+        fillEnabled: false,
+        listening: false
+    }
+
+    if (node.shape === 'ellipse' || node.shape === 'diamond') return base
+
+    return {
+        ...base,
+        cornerRadius: (node.rectConfig?.cornerRadius || 8) + 4
+    }
 }
 
 const displayNodes = computed(() => {
@@ -542,6 +641,7 @@ cursorManager.onUpdate((positions) => {
 
 // 过滤有光标位置的远程用户，并应用插帧
 const remoteCursorsInView = computed(() => {
+    if (!props.showRemoteCursors) return []
     const cursors = (props.remoteCursors || []).filter(user => user.cursor)
     
     // 返回插帧后的光标位置
@@ -625,41 +725,25 @@ function getRemoteSelectionDisplay(nodeId) {
 
 // 计算网格线
 const gridLines = computed(() => {
-    const lines = []
     const stage = stageConfig.value
-    const gridSize = props.gridSize
-    
-    // 计算可见区域
-    const startX = Math.floor(-stage.x / stage.scaleX / gridSize) * gridSize
-    const endX = Math.floor((-stage.x + stage.width) / stage.scaleX / gridSize) * gridSize
-    const startY = Math.floor(-stage.y / stage.scaleY / gridSize) * gridSize
-    const endY = Math.floor((-stage.y + stage.height) / stage.scaleY / gridSize) * gridSize
-
-    // 垂直线
-    for (let x = startX; x <= endX; x += gridSize) {
-        lines.push({
-            key: `v-${x}`,
-            config: {
-                points: [x, startY, x, endY],
-                stroke: props.gridColor,
-                strokeWidth: 1
-            }
-        })
+    const scale = Math.max(0.01, Math.min(stage.scaleX || 1, stage.scaleY || 1))
+    const bounds = {
+        left: -stage.x / scale,
+        top: -stage.y / scale,
+        right: (-stage.x + stage.width) / scale,
+        bottom: (-stage.y + stage.height) / scale
     }
 
-    // 水平线
-    for (let y = startY; y <= endY; y += gridSize) {
-        lines.push({
-            key: `h-${y}`,
-            config: {
-                points: [startX, y, endX, y],
-                stroke: props.gridColor,
-                strokeWidth: 1
-            }
-        })
-    }
-
-    return lines
+    return createAdaptiveGridLines(bounds, scale, props.gridSize).map(line => ({
+        key: line.key,
+        config: {
+            points: line.points,
+            stroke: props.gridColor,
+            strokeWidth: line.strokeWidth,
+            opacity: line.opacity,
+            listening: false
+        }
+    }))
 })
 
 // 滚轮缩放
@@ -667,6 +751,10 @@ function handleWheel(e) {
     e.evt.preventDefault()
     
     const stage = stageRef.value.getNode()
+    // A wheel event can arrive at a new screen coordinate without a distinct
+    // Konva pointer-move event, so refresh the stage pointer from this event
+    // before resolving the node under its coordinates.
+    if (e.evt) stage.setPointersPositions(e.evt)
     const oldScale = stage.scaleX()
     const pointer = stage.getPointerPosition()
     
@@ -695,9 +783,125 @@ function handleWheel(e) {
     scheduleStageTransformEmit()
 }
 
+function isStageDomEvent(event) {
+    const stage = stageRef.value?.getNode()
+    return Boolean(stage?.content?.contains(event.target))
+}
+
+function contextTargetAtPointer(stage, event) {
+    stage.setPointersPositions(event)
+    const pointer = stage.getPointerPosition()
+    const shape = pointer && stage.getIntersection(pointer)
+    const nodeGroup = shape?.findAncestor('.canvas-node', true)
+    if (nodeGroup) return { kind: 'node', nodeId: nodeGroup.getAttr('nodeId') }
+    const edgeGroup = shape?.findAncestor('.canvas-edge', true)
+    if (edgeGroup) return { kind: 'edge', edgeId: edgeGroup.getAttr('edgeId') }
+    return { kind: 'canvas' }
+}
+
+function handleCanvasMouseDownCapture(event) {
+    if (!isStageDomEvent(event)) return
+    contextMenuGuard.reset()
+    if (event.button !== 0) primaryClicks.reset()
+    if (event.button === 0) {
+        // Clicking empty canvas between two node clicks must start a new
+        // primary sequence.  Otherwise Konva's double-click window can span
+        // the intervening blank click.
+        const target = contextTargetAtPointer(stageRef.value.getNode(), event)
+        if (target.kind === 'canvas') primaryClicks.reset()
+    }
+    if (event.button !== 2 || props.activeTool !== 'select' || props.isEditorOpen) return
+
+    // Stop before Konva sees the secondary button. Its node/Transformer drag
+    // machinery and mouse double-click window must only see primary gestures.
+    event.preventDefault()
+    event.stopPropagation()
+    primaryClicks.reset()
+    const stage = stageRef.value.getNode()
+    closeContextMenu()
+    secondaryGesture.begin(
+        { x: event.clientX, y: event.clientY },
+        { x: stageConfig.value.x, y: stageConfig.value.y },
+        contextTargetAtPointer(stage, event)
+    )
+}
+
+function handleCanvasContextMenuCapture(event) {
+    if (props.activeTool !== 'select' || props.isEditorOpen || !isStageDomEvent(event)) return
+    // Let keyboard context-menu events reach Konva so the focused stage can
+    // open its contextual menu. A mouse right-click may report button=2 or
+    // button=-1 depending on whether the browser dispatched it before/after
+    // release; both are handled here.
+    if (event.button != null && event.button !== -1 && event.button !== 2) return
+    const isTrailingContextMenu = contextMenuGuard.consume(event.button)
+    if (!secondaryGesture.active && event.button !== 2 && !isTrailingContextMenu) return
+    // Some platforms dispatch this on press, others after release. A completed
+    // click opens the saved scene at mouseup; neither ordering opens a pan menu.
+    event.preventDefault()
+    event.stopPropagation()
+    primaryClicks.reset()
+}
+
+function updateSecondaryPan(event) {
+    const position = secondaryGesture.move({ x: event.clientX, y: event.clientY })
+    if (!position) return
+    if (!isPanning.value) {
+        isPanning.value = true
+        stageRef.value?.getNode()?.container().style.setProperty('cursor', 'grabbing')
+    }
+    stageConfig.value.x = position.x
+    stageConfig.value.y = position.y
+    scheduleStageTransformEmit()
+}
+
+function handleWindowMouseMove(event) {
+    if (!secondaryGesture.active) return
+    event.preventDefault()
+    event.stopPropagation()
+    if (!(event.buttons & 2)) return cancelSecondaryGesture()
+    updateSecondaryPan(event)
+}
+
+function handleWindowMouseUp(event) {
+    if (!secondaryGesture.active || event.button !== 2) return
+    event.preventDefault()
+    event.stopPropagation()
+    // Include a final position even if the browser did not deliver the last move.
+    updateSecondaryPan(event)
+    const completed = secondaryGesture.finish()
+    if (completed) contextMenuGuard.markSecondaryGestureHandled()
+    isPanning.value = false
+    const stage = stageRef.value?.getNode()
+    stage?.container().style.setProperty('cursor', getCursor())
+    if (!completed || completed.dragging || props.isEditorOpen || props.activeTool !== 'select' || !isStageDomEvent(event)) return
+
+    const contextEvent = { evt: event, target: stage, cancelBubble: false }
+    if (completed.target.kind === 'node') {
+        const node = (props.yjsNodes || []).find(item => item.id === completed.target.nodeId)
+        if (node) handleNodeContextMenu(node, contextEvent)
+    } else if (completed.target.kind === 'edge') {
+        handleEdgeContextMenu(completed.target.edgeId, event)
+    } else {
+        stage.setPointersPositions(event)
+        handleStageContextMenu(contextEvent)
+    }
+}
+
+function cancelSecondaryGesture() {
+    if (!secondaryGesture.active) return
+    secondaryGesture.cancel()
+    isPanning.value = false
+    stageRef.value?.getNode()?.container().style.setProperty('cursor', getCursor())
+}
+
+function handleWindowBlur() {
+    primaryClicks.reset()
+    cancelSecondaryGesture()
+}
+
 // 鼠标按下
 function handleMouseDown(e) {
-    if (props.isReadOnly && (props.activeTool === 'node' || props.activeTool === 'select')) {
+    if (props.isReadOnly && props.activeTool === 'node') {
         return
     }
     const stage = stageRef.value.getNode()
@@ -734,6 +938,8 @@ function handleMouseDown(e) {
         // 点击空白处取消选中（除非 Ctrl/Shift）
         if (!e.evt.ctrlKey && !e.evt.metaKey && !e.evt.shiftKey) {
             clearSelection()
+            selectedEdgeIds.value.clear()
+            emit('edge-select', [])
         }
         
         // 开始框选
@@ -877,14 +1083,16 @@ function handleMouseLeave() {
 
 // 节点点击
 function handleNodeClick(node, e) {
-    if (props.isReadOnly) {
-        return
-    }
+    const button = e?.evt?.button
+    if (button !== undefined && button !== 0) return
+    if (button !== undefined) primaryClicks.record(`node:${node.id}`, e.evt.timeStamp)
+
     // 阻止事件冒泡（避免触发 stage 点击）
     e.cancelBubble = true
     
     // 连线工具模式
     if (props.activeTool === 'edge') {
+        if (props.isReadOnly) return
         if (edgeCreation.value.active) {
             // 完成连线
             finishEdgeCreation(node.id)
@@ -897,8 +1105,11 @@ function handleNodeClick(node, e) {
     
     if (props.activeTool !== 'select') return
     
-    // 清除连线选中
-    selectedEdgeIds.value.clear()
+    // Modifier selection preserves other object types for mixed operations.
+    if (!e.evt.ctrlKey && !e.evt.metaKey && !e.evt.shiftKey) {
+        selectedEdgeIds.value.clear()
+        emit('edge-select', [])
+    }
     
     // Ctrl/Cmd + 点击 = 切换选中状态
     if (e.evt.ctrlKey || e.evt.metaKey) {
@@ -926,28 +1137,310 @@ function handleNodeClick(node, e) {
 
 // 节点双击 - 进入编辑模式
 function handleNodeDblClick(node, e) {
+    const button = e?.evt?.button
+    if (button !== undefined && button !== 0) return
+    if (secondaryGesture.active) return
+    if (button !== undefined && !primaryClicks.isDouble(`node:${node.id}`)) return
+
     e.cancelBubble = true
     emit('node-dblclick', node.id)
     console.log('[CanvasStage] Node double-clicked:', node.id)
 }
 
-// 连线点击
-function handleEdgeClick(edgeId) {
-    // 清除节点选中
+function contextMenuLabel(chinese, english) {
+    return locale.value.startsWith('zh') ? chinese : english
+}
+
+function openContextMenu(target, event, items) {
+    primaryClicks.reset()
+    const nativeEvent = event?.evt || event
+    nativeEvent?.preventDefault?.()
+    contextMenu.value = {
+        open: true,
+        x: nativeEvent?.clientX ?? 0,
+        y: nativeEvent?.clientY ?? 0,
+        target,
+        items
+    }
+}
+
+function closeContextMenu() {
+    contextMenu.value.open = false
+}
+
+function selectedObjects() {
+    return { nodeIds: Array.from(selectedNodeIds.value), edgeIds: Array.from(selectedEdgeIds.value) }
+}
+
+function selectionContextItems() {
+    return filterContextMenuActions([
+        { id: 'selection-copy', label: contextMenuLabel('复制所选对象', 'Copy selected objects') },
+        { id: 'selection-duplicate', label: contextMenuLabel('重复所选对象', 'Duplicate selected objects') },
+        { id: 'selection-delete', label: contextMenuLabel('删除所选对象', 'Delete selected objects'), danger: true, separatorBefore: true }
+    ], !props.isReadOnly)
+}
+
+function openSelectionContextMenu(event) {
+    openContextMenu({ kind: 'selection', ...selectedObjects() }, event, selectionContextItems())
+}
+
+function nodeContextItems(node) {
+    const selectedIds = Array.from(selectedNodeIds.value)
+    const hasMultiple = selectedIds.length > 1
+    const items = [
+        { id: 'node-open', label: contextMenuLabel('打开/编辑', 'Open / edit') },
+        { id: 'node-copy', label: contextMenuLabel(hasMultiple ? '复制所选节点' : '复制节点', hasMultiple ? 'Copy selected nodes' : 'Copy node') },
+    ]
+    items.push(
+        { id: 'node-duplicate', label: contextMenuLabel(hasMultiple ? '重复所选节点' : '重复节点', hasMultiple ? 'Duplicate selected nodes' : 'Duplicate node') },
+        { id: 'shape-rect', label: contextMenuLabel(node.shape === 'rect' ? '矩形 ✓' : '矩形', node.shape === 'rect' ? 'Rectangle ✓' : 'Rectangle'), separatorBefore: true },
+        { id: 'shape-ellipse', label: contextMenuLabel(node.shape === 'ellipse' ? '椭圆 ✓' : '椭圆', node.shape === 'ellipse' ? 'Ellipse ✓' : 'Ellipse') },
+        { id: 'shape-diamond', label: contextMenuLabel(node.shape === 'diamond' ? '菱形 ✓' : '菱形', node.shape === 'diamond' ? 'Diamond ✓' : 'Diamond') },
+        { id: 'node-front', label: contextMenuLabel('置于顶层', 'Bring to front'), separatorBefore: true },
+        { id: 'node-back', label: contextMenuLabel('置于底层', 'Send to back') },
+        { id: 'node-delete', label: contextMenuLabel('删除节点', 'Delete node'), danger: true, separatorBefore: true }
+    )
+    return filterContextMenuActions(items, !props.isReadOnly)
+}
+
+function edgeContextItems() {
+    const items = [
+        { id: 'edge-edit', label: contextMenuLabel('编辑连线标签', 'Edit edge label') },
+        { id: 'edge-delete', label: contextMenuLabel('删除连线', 'Delete edge'), danger: true, separatorBefore: true }
+    ]
+    return filterContextMenuActions(items, !props.isReadOnly)
+}
+
+function canvasContextItems() {
+    const items = [
+        { id: 'canvas-create-node', label: contextMenuLabel('在此创建节点', 'Create node here') },
+        { id: 'canvas-paste', label: contextMenuLabel('粘贴节点', 'Paste nodes'), separatorBefore: true }
+    ]
+    items.push({ id: 'canvas-select-all', label: contextMenuLabel('全选对象', 'Select all'), separatorBefore: items.length > 0 })
+    items.push({ id: 'canvas-fit-view', label: contextMenuLabel('适合所有对象', 'Fit all objects') })
+    items.push({ id: 'canvas-reset-view', label: contextMenuLabel('还原视图', 'Reset view') })
+    if (selectedNodeIds.value.size || selectedEdgeIds.value.size) {
+        items.push({
+            id: 'canvas-clear-selection',
+            label: contextMenuLabel('清除选择', 'Clear selection'),
+            separatorBefore: items.length > 0
+        })
+    }
+    return filterContextMenuActions(items, !props.isReadOnly)
+}
+
+function resetCanvasView() {
+    stageConfig.value.scaleX = 1
+    stageConfig.value.scaleY = 1
+    stageConfig.value.x = 0
+    stageConfig.value.y = 0
+    emitZoomChange()
+    scheduleStageTransformEmit()
+}
+
+function fitCanvasView() {
+    const nodes = props.yjsNodes || []
+    if (!nodes.length) {
+        resetCanvasView()
+        return
+    }
+    const padding = 80
+    const left = Math.min(...nodes.map(node => Number(node.x) || 0))
+    const top = Math.min(...nodes.map(node => Number(node.y) || 0))
+    const right = Math.max(...nodes.map(node => (Number(node.x) || 0) + Math.max(1, Number(node.width) || 1)))
+    const bottom = Math.max(...nodes.map(node => (Number(node.y) || 0) + Math.max(1, Number(node.height) || 1)))
+    const boundsWidth = Math.max(1, right - left)
+    const boundsHeight = Math.max(1, bottom - top)
+    const availableWidth = Math.max(1, stageConfig.value.width - padding * 2)
+    const availableHeight = Math.max(1, stageConfig.value.height - padding * 2)
+    const scale = Math.max(0.1, Math.min(5, availableWidth / boundsWidth, availableHeight / boundsHeight))
+    stageConfig.value.scaleX = scale
+    stageConfig.value.scaleY = scale
+    stageConfig.value.x = (stageConfig.value.width - boundsWidth * scale) / 2 - left * scale
+    stageConfig.value.y = (stageConfig.value.height - boundsHeight * scale) / 2 - top * scale
+    emitZoomChange()
+    scheduleStageTransformEmit()
+}
+
+function handleNodeContextMenu(node, event) {
+    event.cancelBubble = true
+    if (props.isEditorOpen) return closeContextMenu()
+
+    if (!selectedNodeIds.value.has(node.id)) {
+        selectedNodeIds.value.clear()
+        selectedNodeIds.value.add(node.id)
+        selectedEdgeIds.value.clear()
+        emit('edge-select', [])
+        updateTransformer()
+        emitSelection()
+    }
+
+    if (selectedNodeIds.value.size + selectedEdgeIds.value.size > 1) {
+        return openSelectionContextMenu(event)
+    }
+
+    const nodeIds = Array.from(selectedNodeIds.value)
+    openContextMenu({ kind: 'node', nodeId: node.id, nodeIds }, event, nodeContextItems(node))
+}
+
+function openNodeContextMenu(nodeId, event) {
+    const node = (props.yjsNodes || []).find(item => item.id === nodeId)
+    if (!node) return false
+    handleNodeContextMenu(node, event)
+    return true
+}
+
+function handleEdgeContextMenu(edgeId, event) {
+    if (props.isEditorOpen) return closeContextMenu()
+
+    if (selectedEdgeIds.value.has(edgeId) && selectedNodeIds.value.size + selectedEdgeIds.value.size > 1) {
+        return openSelectionContextMenu(event)
+    }
+
+    const items = edgeContextItems()
+    if (!items.length) return closeContextMenu()
+
     selectedNodeIds.value.clear()
-    updateTransformer()
-    
-    // 选中连线
+    emitSelection()
     selectedEdgeIds.value.clear()
     selectedEdgeIds.value.add(edgeId)
-    
+    updateTransformer()
+    emitSelection()
     emit('edge-select', [edgeId])
+
+    openContextMenu({ kind: 'edge', edgeId }, event, items)
+}
+
+function handleStageContextMenu(event) {
+    if (props.isEditorOpen) return closeContextMenu()
+
+    const target = event.target
+    const nodeShape = target?.findAncestor?.('.canvas-node', true)
+    if (nodeShape) {
+        const nodeId = nodeShape.getAttr('nodeId')
+        const node = (props.yjsNodes || []).find(item => item.id === nodeId)
+        if (node) return handleNodeContextMenu(node, event)
+    }
+
+    if (target !== stageRef.value?.getNode()) return closeContextMenu()
+
+    const items = canvasContextItems()
+    if (!items.length) return closeContextMenu()
+
+    const stage = stageRef.value?.getNode()
+    const pointer = stage?.getPointerPosition()
+    const point = pointer && stage
+        ? { x: (pointer.x - stage.x()) / stage.scaleX(), y: (pointer.y - stage.y()) / stage.scaleY() }
+        : { x: 0, y: 0 }
+    openContextMenu({ kind: 'canvas', ...point }, event, items)
+}
+
+function handleContextMenuSelect(action) {
+    if (!isContextMenuActionAllowed(action, !props.isReadOnly)) return
+    const target = contextMenu.value.target
+    if (target.kind === 'selection') {
+        const selection = { nodeIds: target.nodeIds, edgeIds: target.edgeIds }
+        if (action === 'selection-copy') emit('objects-copy', selection)
+        else if (action === 'selection-duplicate') emit('objects-duplicate', selection)
+        else if (action === 'selection-delete') {
+            clearSelection()
+            selectedEdgeIds.value.clear()
+            emit('edge-select', [])
+            emit('objects-delete', selection)
+        }
+        return
+    }
+    if (target.kind === 'canvas') {
+        if (action === 'canvas-create-node' && !props.isReadOnly) {
+            emit('node-create', { x: target.x, y: target.y })
+        } else if (action === 'canvas-clear-selection') {
+            clearSelection()
+            selectedEdgeIds.value.clear()
+            emit('edge-select', [])
+        } else if (action === 'canvas-paste') {
+            emit('canvas-paste')
+        } else if (action === 'canvas-select-all') {
+            selectedNodeIds.value = new Set((props.yjsNodes || []).map(node => node.id))
+            selectedEdgeIds.value = new Set((props.yjsEdges || []).map(edge => edge.id))
+            updateTransformer()
+            emitSelection()
+            emit('edge-select', Array.from(selectedEdgeIds.value))
+        } else if (action === 'canvas-fit-view') {
+            fitCanvasView()
+        } else if (action === 'canvas-reset-view') {
+            resetCanvasView()
+        }
+        return
+    }
+
+    if (target.kind === 'node') {
+        if (action === 'node-open') {
+            emit('node-dblclick', target.nodeId)
+            return
+        }
+        if (action === 'node-copy') {
+            emit('nodes-copy', target.nodeIds.length ? target.nodeIds : [target.nodeId])
+            return
+        }
+        if (action === 'node-duplicate' && !props.isReadOnly) {
+            emit('nodes-duplicate', target.nodeIds.length ? target.nodeIds : [target.nodeId])
+            return
+        }
+        if (action === 'node-delete' && !props.isReadOnly) {
+            const nodeIds = target.nodeIds.length ? target.nodeIds : [target.nodeId]
+            clearSelection()
+            emit('node-delete', nodeIds)
+            return
+        }
+        if (action.startsWith('shape-') && !props.isReadOnly) {
+            const shape = action.slice('shape-'.length)
+            if (shape === 'rect' || shape === 'ellipse' || shape === 'diamond') {
+                target.nodeIds.forEach(id => emit('node-update', { id, shape }))
+            }
+            return
+        }
+        if ((action === 'node-front' || action === 'node-back') && !props.isReadOnly) {
+            const values = (props.yjsNodes || []).map(node => Number(node.zIndex) || 0)
+            const zIndex = action === 'node-front'
+                ? Math.max(0, ...values) + 1
+                : Math.min(0, ...values) - 1
+            target.nodeIds.forEach(id => emit('node-update', { id, zIndex }))
+        }
+        return
+    }
+
+    if (target.kind === 'edge') {
+        if (action === 'edge-edit' && !props.isReadOnly) {
+            emit('edge-dblclick', target.edgeId)
+        } else if (action === 'edge-delete' && !props.isReadOnly) {
+            selectedEdgeIds.value.clear()
+            emit('edge-select', [])
+            emit('edge-delete', [target.edgeId])
+        }
+    }
+}
+
+// 连线点击
+function handleEdgeClick(edgeId, event) {
+    const nativeEvent = event?.evt || event
+    if (nativeEvent?.button !== undefined && nativeEvent.button !== 0) return
+    if (nativeEvent?.button !== undefined) primaryClicks.record(`edge:${edgeId}`, nativeEvent.timeStamp)
+    const additive = nativeEvent?.ctrlKey || nativeEvent?.metaKey || nativeEvent?.shiftKey
+    if (!additive) {
+        selectedNodeIds.value.clear()
+        selectedEdgeIds.value.clear()
+    }
+    if (additive && selectedEdgeIds.value.has(edgeId)) selectedEdgeIds.value.delete(edgeId)
+    else selectedEdgeIds.value.add(edgeId)
+    updateTransformer()
+    emitSelection()
+    emit('edge-select', Array.from(selectedEdgeIds.value))
     console.log('[CanvasStage] Edge clicked:', edgeId)
 }
 
 // 连线双击 - 编辑标签
 function handleEdgeDblClick(edgeId) {
-    if (props.isReadOnly) {
+    if (props.isReadOnly || !primaryClicks.isDouble(`edge:${edgeId}`)) {
         return
     }
     emit('edge-dblclick', edgeId)
@@ -1101,19 +1594,16 @@ function handleNodeTransformEnd(node, e) {
         return
     }
     const group = e.target
-    const rect = group.findOne('Rect')
+    const shape = group.findOne('.node-resize-shape')
+    if (!shape) return
     
-    // 计算实际的新尺寸（原始尺寸 * 缩放比例）
-    const newWidth = Math.max(50, rect.width() * group.scaleX())
-    const newHeight = Math.max(50, rect.height() * group.scaleY())
+    // 把 Transformer 的缩放折算成节点尺寸，底层几何形状由当前 shape 重绘。
+    const newWidth = Math.max(50, node.width * group.scaleX())
+    const newHeight = Math.max(50, node.height * group.scaleY())
     
     // 重置缩放比例（因为我们已经将缩放转换为实际尺寸）
     group.scaleX(1)
     group.scaleY(1)
-    
-    // 更新矩形尺寸
-    rect.width(newWidth)
-    rect.height(newHeight)
     
     // 发送节点更新事件（包含实际尺寸）
     emit('node-update', {
@@ -1213,16 +1703,10 @@ function updateTransformer() {
     
     // 获取所有选中节点的 Konva Group 对象
     const selectedShapes = []
-    layer.children.forEach(child => {
-        // 检查是否是 Group（跳过框选矩形和 Transformer）
-        if (child.getClassName() === 'Group') {
-            const node = displayNodes.value.find(n => {
-                return Math.abs(child.x() - n.x) < 1 && 
-                       Math.abs(child.y() - n.y) < 1
-            })
-            if (node && selectedNodeIds.value.has(node.id)) {
-                selectedShapes.push(child)
-            }
+    layer.find('.canvas-node').forEach(group => {
+        const nodeId = group.getAttr('nodeId')
+        if (nodeId && selectedNodeIds.value.has(nodeId)) {
+            selectedShapes.push(group)
         }
     })
     
@@ -1240,6 +1724,8 @@ function resizeStage() {
 
 // 监听工具变化
 watch(() => props.activeTool, (newTool) => {
+    cancelSecondaryGesture()
+    primaryClicks.reset()
     if (stageRef.value) {
         const stage = stageRef.value.getNode()
         stage.container().style.cursor = getCursor()
@@ -1252,6 +1738,13 @@ watch(() => props.isReadOnly, (isReadOnly) => {
     selectionRect.value.visible = false
     isSelecting.value = false
     cancelEdgeCreation()
+})
+
+watch(() => props.isEditorOpen, isOpen => {
+    if (isOpen) {
+        closeContextMenu()
+        cancelSecondaryGesture()
+    }
 })
 
 watch(
@@ -1285,17 +1778,17 @@ function handleKeyDown(e) {
     }
     
     // Delete/Backspace 删除选中节点
-    if (!props.isReadOnly && (e.code === 'Delete' || e.code === 'Backspace') && selectedNodeIds.value.size > 0) {
+    if (!props.isReadOnly && (e.code === 'Delete' || e.code === 'Backspace') && (selectedNodeIds.value.size || selectedEdgeIds.value.size)) {
         e.preventDefault()
-        const idsToDelete = Array.from(selectedNodeIds.value)
+        const objectsToDelete = selectedObjects()
         
         // 清除选中状态
         clearSelection()
+        selectedEdgeIds.value.clear()
+        emit('edge-select', [])
         
         // 发送删除事件
-        emit('node-delete', idsToDelete)
-        
-        console.log('[CanvasStage] Delete nodes:', idsToDelete)
+        emit('objects-delete', objectsToDelete)
     }
     
     // Ctrl+Z 撤销
@@ -1331,6 +1824,9 @@ onMounted(() => {
     window.addEventListener('resize', resizeStage)
     window.addEventListener('keydown', handleKeyDown)
     window.addEventListener('keyup', handleKeyUp)
+    window.addEventListener('mousemove', handleWindowMouseMove, true)
+    window.addEventListener('mouseup', handleWindowMouseUp, true)
+    window.addEventListener('blur', handleWindowBlur)
     
     // 初始化光标（等待下一帧确保 DOM 已挂载）
     nextTick(() => {
@@ -1355,7 +1851,10 @@ onUnmounted(() => {
     window.removeEventListener('resize', resizeStage)
     window.removeEventListener('keydown', handleKeyDown)
     window.removeEventListener('keyup', handleKeyUp)
-
+    window.removeEventListener('mousemove', handleWindowMouseMove, true)
+    window.removeEventListener('mouseup', handleWindowMouseUp, true)
+    window.removeEventListener('blur', handleWindowBlur)
+    cancelSecondaryGesture()
     frameScheduler.cancelAll()
     edgeBoundsCache.clear()
     
@@ -1403,6 +1902,7 @@ function getStage() {
 defineExpose({
     selectNode,
     focusNode,
+    openNodeContextMenu,
     getStage
 })
 </script>

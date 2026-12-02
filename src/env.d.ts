@@ -48,6 +48,20 @@ interface ElectronBridgeApi {
         isMaximized: boolean
     }>
     discoverLanServers: (timeoutMs?: number) => Promise<ElectronLanServer[]>
+    checkForUpdates: (locale: 'zh-CN' | 'en-US') => Promise<{
+        status: 'update-available' | 'up-to-date' | 'unavailable'
+        currentVersion: string
+        update: {
+            currentVersion: string
+            latestVersion: string
+            publishedAt: string | null
+            summary: string[]
+            releaseTag: string
+            releaseUrl: string
+        } | null
+    }>
+    openRelease: (releaseTag: string) => Promise<void>
+    copyImage: (payload: { bytes: Uint8Array; mimeType: 'image/png' }) => Promise<boolean>
     exportDocumentPdf: (payload: {
         html: string
         fileName: string

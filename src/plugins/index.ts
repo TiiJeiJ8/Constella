@@ -5,6 +5,16 @@
 import { markRaw, ref, type Component } from 'vue'
 import type { DevelopmentPluginRecord, InstalledPluginRecord, PluginDiagnosticRecord, PluginDiagnosticSource } from './package'
 
+export {
+    CONSTELLA_PLUGIN_API_VERSION,
+    PLUGIN_PERMISSION_CATALOG,
+    isConstellaVersionCompatible,
+    isKnownPluginPermission,
+    isPluginApiCompatible,
+    isPluginCompatibleWithHost
+} from './package'
+export type { PluginPermission } from './package'
+
 /**
  * 节点内容类型 - 支持动态扩展
  */
@@ -73,6 +83,11 @@ export interface NodePlugin {
     editor?: Component<EditorProps>          // 编辑器组件（可选）
     onDblClick?: (content: NodeContent) => boolean  // 自定义双击处理，返回 true 时不再打开编辑器
 }
+
+/**
+ * Runtime plugins execute as trusted renderer code. Manifest permissions are
+ * declarations only; they do not sandbox code or enforce access to browser APIs.
+ */
 
 /**
  * 获取所有插件的元数据

@@ -189,7 +189,30 @@
   "canvas": {
     "loading": "Loading canvas...",
     "loadError": "Failed to load canvas",
+    "roomUnavailable": "This room no longer exists or is unavailable. For local development, check that the server uses its persistent SQLite database, then return to the room list.",
+    "imageViewer": {
+      "zoomIn": "Zoom in",
+      "zoomOut": "Zoom out",
+      "fit": "Fit",
+      "reset": "Reset",
+      "copy": "Copy image",
+      "loadFailed": "Unable to load image"
+    },
     "permissionDenied": "Permission denied",
+    "collaboration": {
+      "conflictTitle": "Local collaboration data needs a decision",
+      "generationConflict": "The server document was restored (generation {serverGeneration}). Your local data has not been merged or uploaded.",
+      "permissionConflict": "Your editing permission changed while local changes were pending. These changes will remain offline until you choose what to do.",
+      "accessRevoked": "Access to this room is no longer authorized. Pending local changes remain on this device and have not been uploaded.",
+      "revokedChoices": "Export the local JSON, keep the offline copy, or discard it. This action will not connect to or load a server document.",
+      "discardLocal": "Discard local copy",
+      "conflictChoices": "Export a JSON copy at any time, use the server version and discard the pending local copy, or keep working offline without syncing.",
+      "keepOffline": "Keep offline",
+      "exportLocal": "Export local JSON",
+      "useServer": "Discard local and use server",
+      "conflictExport": "A server snapshot was restored and this local cache has an older collaboration generation. Export the local data as JSON first? Cancel keeps the pending local data disconnected.",
+      "conflictDiscard": "The local JSON was exported. Discard this old cache and load the server state (generation {serverGeneration})? Cancel keeps the local data disconnected."
+    },
     "toolbar": {
       "select": "Select Tool",
       "pan": "Pan Tool",
@@ -299,6 +322,7 @@
       "edgeLabelUpdated": "Edge label updated"
     },
     "node": {
+      "openPreview": "Open previewed node",
       "defaultContent": "New Node\n\nChoose node type",
       "emptyContent": "[Empty]Double click to edit"
     },
@@ -489,6 +513,12 @@
       "autoSaveEnabled": "Auto-save enabled",
       "snapshotList": "Snapshot List",
       "snapshot": "Snapshot",
+      "loadFailed": "Failed to load snapshots",
+      "loading": "Loading snapshots...",
+      "createFailed": "Failed to create snapshot",
+      "deleteFailed": "Failed to delete snapshot",
+      "restoreFailed": "Failed to restore snapshot",
+      "waitForSync": "Wait for the canvas to finish syncing before changing snapshots",
       "restore": "Restore to this snapshot",
       "delete": "Delete Snapshot",
       "empty": "No snapshots yet",
@@ -644,6 +674,14 @@
       "advanced": "Advanced",
       "shortcuts": "Shortcuts"
     },
+    "updates": {
+      "title": "Software Updates",
+      "check": "Check for Updates",
+      "checking": "Checking…",
+      "available": "Version v{version} is available",
+      "upToDate": "You’re up to date ({version})",
+      "failed": "Could not check for updates. Please try again later."
+    },
     "account": {
       "title": "Account Settings",
       "avatar": "Avatar",
@@ -682,17 +720,29 @@
     "editor": {
       "title": "Editor Settings",
       "defaultFormat": "Default Format",
-      "spellCheck": "Spell Check"
+      "markdownFormat": "Markdown",
+      "textFormat": "Plain Text",
+      "defaultFormatHint": "Used for new nodes. Markdown supports common markup and LaTeX math; plain text is best for unformatted content.",
+      "spellCheck": "Spell Check",
+      "spellCheckHint": "Controls browser spelling suggestions in text and Markdown editors. Language support depends on the system dictionary."
     },
     "collaboration": {
       "title": "Collaboration Settings",
       "showCursors": "Show Other Users' Cursors",
-      "showPresence": "Show Online Status"
+      "showCursorsHint": "Shows collaborators' pointers on the canvas and editing cursors in Markdown/text editors. Sync continues when hidden.",
+      "showPresence": "Show Online Status",
+      "showPresenceHint": "Shows the online count and online/offline indicators in the top bar and member list. It does not affect collaboration connections."
     },
     "advanced": {
       "title": "Advanced Settings",
-      "debugMode": "Debug Mode",
-      "clearCache": "Clear Cache"
+      "debugModeHint": "There is no separate Debug Mode switch. Development plugin controls, diagnostics, and performance panel options are in the Developer category.",
+      "imageCache": "Image Cache",
+      "imageCacheUsage": "Current user: {usage} / {limit}, {entries} image(s)",
+      "imageCacheClear": "Clear Image Cache",
+      "imageCacheClearing": "Clearing…",
+      "imageCacheConfirm": "Clear the current user's image cache? Other app data will not be affected.",
+      "imageCacheCleared": "The current user's image cache has been cleared.",
+      "imageCacheFailed": "Could not clear the image cache. Please try again."
     },
     "plugins": {
       "remove": "Remove",
@@ -739,7 +789,7 @@
     "title": "About Constella",
     "subtitle": "Open Source ⦁ Collaboration ⦁ Infinite Possibilities",
     "version": "Version",
-    "description": "Constella is a secure real-time collaborative infinite canvas application that can be deployed to your own server, designed for connecting notes, graphics, and multimedia.",
+    "description": "Constella is a real-time collaborative canvas you can host on your own server to organize notes, diagrams, and media.",
     "features": {
       "title": "Features",
       "crossPlatform": "Cross-platform desktop app",
@@ -760,8 +810,9 @@
     },
     "tech": {
       "title": "Tech Stack",
-      "frontend": "Frontend: Vue 3 + Electron + TypeScript",
-      "backend": "Backend: Node.js + Express + PostgreSQL",
+      "frontend": "Frontend: Vue 3 + Konva + TypeScript",
+      "desktop": "Desktop: Electron",
+      "backend": "Backend: Node.js + Express + SQLite",
       "realtime": "Real-time: Yjs CRDT"
     },
     "authors": {

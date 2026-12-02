@@ -1,10 +1,20 @@
 import { ref, onUnmounted, type Ref } from 'vue'
 import type { WebsocketProvider } from 'y-websocket'
+import * as Y from 'yjs'
 
 export interface TextCursor {
     nodeId: string
     position: number
     selectionEnd: number
+    /** Yjs relative positions encoded as base64 for transport through awareness. */
+    anchor?: string
+    head?: string
+}
+
+export interface ResolvedTextCursor extends TextCursor {
+    /** Absolute UTF-16 offsets resolved against the current Y.Text. */
+    absolutePosition: number
+    absoluteSelectionEnd: number
 }
 
 export interface UserState {
@@ -21,6 +31,58 @@ export interface UserState {
     }
     selection?: string[]
     textCursor?: TextCursor
+}
+
+function decodeBase64(value: string): Uint8Array {
+    if (!value) return new Uint8Array()
+    if (typeof atob === 'function') {
+        const binary = atob(value)
+        const bytes = new Uint8Array(binary.length)
+        for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index)
+        return bytes
+    }
+
+    // Keep the helper usable in the node-based collaboration tests as well as
+    // in the browser renderer.  `Buffer` is intentionally accessed lazily so
+    // Vite does not inject a node polyfill into the production bundle.
+    const nodeBuffer = (globalThis as typeof globalThis & { Buffer?: { from: (input: string, encoding: string) => Uint8Array } }).Buffer
+    return nodeBuffer ? nodeBuffer.from(value, 'base64') : new Uint8Array()
+}
+
+/**
+ * Resolve a remote awareness cursor after Y.Text has incorporated a remote
+ * update.  Relative positions survive inserts/deletes before the cursor,
+ * while the legacy numeric fields remain available as a fallback for older
+ * clients that do not send `anchor`/`head`.
+ */
+export function resolveRelativeTextCursor(cursor: TextCursor | null | undefined, text: Y.Text | null | undefined): ResolvedTextCursor | null {
+    if (!cursor || !text) return null
+
+    let absolutePosition = Number.isFinite(cursor.position) ? Math.max(0, cursor.position) : 0
+    let absoluteSelectionEnd = Number.isFinite(cursor.selectionEnd) ? Math.max(0, cursor.selectionEnd) : absolutePosition
+
+    const resolve = (encoded: string | undefined, fallback: number) => {
+        if (!encoded) return fallback
+        try {
+            const relative = Y.decodeRelativePosition(decodeBase64(encoded))
+            if (!text.doc) return fallback
+            const absolute = Y.createAbsolutePositionFromRelativePosition(relative, text.doc)
+            if (absolute && absolute.type === text) return Math.max(0, absolute.index)
+        } catch {
+            // A stale cursor can refer to a deleted node or an old document.
+            // Keep the numeric fallback instead of dropping the whole presence
+            // entry or surfacing an error to the editor.
+        }
+        return fallback
+    }
+
+    absolutePosition = Math.min(resolve(cursor.anchor, absolutePosition), text.length)
+    absoluteSelectionEnd = Math.min(resolve(cursor.head, absoluteSelectionEnd), text.length)
+    return {
+        ...cursor,
+        absolutePosition,
+        absoluteSelectionEnd
+    }
 }
 
 interface UseAwarenessOptions {
@@ -112,6 +174,27 @@ export function useAwareness(options: UseAwarenessOptions) {
         }
     }
 
+    function updateRelativeTextCursor(nodeId: string, text: Y.Text, position: number, selectionEnd = position) {
+        if (!awareness || !nodeId || !text) return
+        const encode = (index: number) => {
+            const bytes = Y.encodeRelativePosition(Y.createRelativePositionFromTypeIndex(text, Math.max(0, index)))
+            let binary = ''
+            bytes.forEach(byte => { binary += String.fromCharCode(byte) })
+            return btoa(binary)
+        }
+        awareness.setLocalStateField('textCursor', {
+            nodeId,
+            position: Math.max(0, position),
+            selectionEnd: Math.max(0, selectionEnd),
+            anchor: encode(position),
+            head: encode(selectionEnd)
+        } satisfies TextCursor)
+    }
+
+    function resolveTextCursor(cursor: TextCursor | null | undefined, text: Y.Text | null | undefined) {
+        return resolveRelativeTextCursor(cursor, text)
+    }
+
     function setUserName(name: string) {
         localUser.value.name = name
         if (awareness) {
@@ -140,6 +223,8 @@ export function useAwareness(options: UseAwarenessOptions) {
         clearCursor,
         updateSelection,
         updateTextCursor,
+        updateRelativeTextCursor,
+        resolveTextCursor,
         setUserName,
         destroy
     }

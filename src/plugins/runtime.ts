@@ -1,6 +1,7 @@
 import { computed, defineAsyncComponent, h, ref, type Component } from 'vue'
 import { i18n } from '@/locales'
 import { pluginRegistry, type NodePlugin, type PluginI18nMessages } from './index'
+import { assessPluginCompatibility } from './package'
 import type {
     DevelopmentPluginRecord,
     InstalledPluginRecord,
@@ -93,6 +94,46 @@ function reportPluginDiagnostic(args: {
         detail: args.detail,
         timestamp: new Date().toISOString()
     })
+}
+
+function canLoadExternalPlugin(args: {
+    source: 'installed' | 'development'
+    pluginId: string
+    pluginName: string
+    sourcePath: string
+    manifest: PluginPackageManifest
+}): boolean {
+    const hostVersion = typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : '0.0.0'
+    const compatibility = assessPluginCompatibility(args.manifest, hostVersion)
+    if (compatibility.compatible) {
+        if (compatibility.missingPluginApiDeclaration) {
+            reportPluginDiagnostic({
+                source: args.source,
+                severity: 'warning',
+                stage: 'registration',
+                pluginId: args.pluginId,
+                pluginName: args.pluginName,
+                sourcePath: args.sourcePath,
+                message: 'Loaded legacy plugin without an engine.pluginApi declaration; compatibility cannot be verified'
+            })
+        }
+        return true
+    }
+
+    const requirements = [
+        args.manifest.engine?.constella ? `Constella ${args.manifest.engine.constella}` : '',
+        args.manifest.engine?.pluginApi !== undefined ? `plugin API ${args.manifest.engine.pluginApi}` : ''
+    ].filter(Boolean).join(' and ') || 'a compatible plugin API'
+    reportPluginDiagnostic({
+        source: args.source,
+        severity: 'warning',
+        stage: 'registration',
+        pluginId: args.pluginId,
+        pluginName: args.pluginName,
+        sourcePath: args.sourcePath,
+        message: `Skipped plugin because it requires ${requirements}; this app is ${hostVersion} with plugin API 1`
+    })
+    return false
 }
 
 function createAsyncPluginComponent(
@@ -282,6 +323,14 @@ export async function registerInstalledPluginsRuntime(installedPlugins: Installe
     const enabledPlugins = installedPlugins.filter(plugin => plugin.enabled)
 
     for (const installedPlugin of enabledPlugins) {
+        if (!canLoadExternalPlugin({
+            source: 'installed',
+            pluginId: installedPlugin.id,
+            pluginName: installedPlugin.name,
+            sourcePath: installedPlugin.installDir,
+            manifest: installedPlugin.manifest
+        })) continue
+
         const pluginI18n = await loadPluginI18nBundle(installedPlugin)
         mergePluginI18n(pluginI18n)
 
@@ -360,6 +409,14 @@ export async function registerDevelopmentPluginsRuntime(
     const enabledPlugins = developmentPlugins.filter(plugin => plugin.enabled)
 
     for (const developmentPlugin of enabledPlugins) {
+        if (!canLoadExternalPlugin({
+            source: 'development',
+            pluginId: developmentPlugin.id,
+            pluginName: developmentPlugin.name,
+            sourcePath: developmentPlugin.sourcePath,
+            manifest: developmentPlugin.manifest
+        })) continue
+
         const pluginI18n = await loadExternalPluginI18nBundle(
             developmentPlugin.id,
             developmentPlugin.sourcePath,

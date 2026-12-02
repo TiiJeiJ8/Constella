@@ -1,14 +1,21 @@
 ﻿<template>
     <Teleport to="body">
-        <Transition name="overlay">
-            <div v-if="isOpen" class="settings-overlay" @click="handleOverlayClick"></div>
-        </Transition>
-
-        <Transition name="slide">
-            <div v-if="isOpen" class="settings-panel">
+        <Transition name="settings-window" @after-leave="restoreOpenerFocus">
+            <div v-if="isOpen" class="settings-overlay" @click.self="handleOverlayClick">
+                <section
+                    ref="settingsDialogRef"
+                    class="settings-panel"
+                    role="dialog"
+                    aria-modal="true"
+                    aria-labelledby="settings-dialog-title"
+                    tabindex="-1"
+                >
                 <!-- 顶部标题栏 -->
                 <div class="settings-header">
-                    <h2 class="settings-title">{{ t('settings.title') }}</h2>
+                    <div class="settings-heading">
+                        <h2 id="settings-dialog-title" class="settings-title">{{ t('settings.title') }}</h2>
+                        <span class="settings-active-category">{{ getCategoryLabel(activeCategory) }}</span>
+                    </div>
                     <button class="close-btn" @click="closePanel" :title="t('settings.close')">
                         <CloseIcon />
                     </button>
@@ -16,23 +23,27 @@
 
                 <div class="settings-content">
                     <!-- 左侧分类导航 -->
-                    <div class="settings-nav">
+                    <nav class="settings-nav" :aria-label="t('settings.title')" @keydown="handleCategoryKeydown">
                         <button
                             v-for="category in categories"
                             :key="category.key"
+                            :ref="element => setCategoryButtonRef(category.key, element)"
                             class="nav-item"
                             :class="{ active: activeCategory === category.key }"
+                            type="button"
+                            :aria-current="activeCategory === category.key ? 'page' : undefined"
+                            :aria-controls="`settings-section-${category.key}`"
                             @click="activeCategory = category.key"
                         >
                             <component :is="category.icon" class="nav-icon" />
                             <span class="nav-text">{{ getCategoryLabel(category.key) }}</span>
                         </button>
-                    </div>
+                    </nav>
 
                     <!-- 右侧设置项 -->
-                    <div class="settings-main">
+                    <div id="settings-main-content" class="settings-main" tabindex="-1">
                         <!-- 账户设置 -->
-                        <div v-show="activeCategory === 'account'" class="settings-section">
+                        <div id="settings-section-account" v-show="activeCategory === 'account'" class="settings-section">
                             <h3 class="section-title">{{ t('settings.account.title') }}</h3>
 
                             <!-- 头像 -->
@@ -112,7 +123,7 @@
                         </div>
 
                         <!-- 通用设置 -->
-                        <div v-show="activeCategory === 'general'" class="settings-section">
+                        <div id="settings-section-general" v-show="activeCategory === 'general'" class="settings-section">
                             <h3 class="section-title">{{ t('settings.general.title') }}</h3>
 
                             <div class="setting-item">
@@ -125,7 +136,7 @@
                         </div>
 
                         <!-- 外观设置 -->
-                        <div v-show="activeCategory === 'appearance'" class="settings-section">
+                        <div id="settings-section-appearance" v-show="activeCategory === 'appearance'" class="settings-section">
                             <h3 class="section-title">{{ t('settings.appearance.title') }}</h3>
 
                             <div class="setting-item">
@@ -214,22 +225,20 @@
                         </div>
 
                         <!-- 编辑器设置 -->
-                        <div v-show="activeCategory === 'about'" class="settings-section">
+                        <div id="settings-section-about" v-show="activeCategory === 'about'" class="settings-section">
                             <div class="about-section-head">
-                                <div>
-                                    <h3 class="section-title">{{ locale === 'zh-CN' ? '关于' : 'About' }}</h3>
-                                    <p class="about-section-subtitle">
-                                        {{ locale === 'zh-CN' ? '在设置页中快速查看当前软件的关键信息。' : 'Quick product information for the current app window.' }}
-                                    </p>
-                                </div>
+                                <h3 class="section-title">{{ locale === 'zh-CN' ? '关于' : 'About' }}</h3>
                                 <button class="secondary-btn" @click="openRepository">
                                     {{ locale === 'zh-CN' ? '打开仓库' : 'Open Repository' }}
                                 </button>
                             </div>
 
                             <div class="about-overview-card">
-                                <div class="about-badge">Constella</div>
-                                <p class="about-description">{{ t('about.description') }}</p>
+                                <img class="about-app-icon" :src="appIconSrc" alt="" aria-hidden="true" />
+                                <div class="about-overview-copy">
+                                    <div class="about-badge">Constella</div>
+                                    <p class="about-description">{{ t('about.description') }}</p>
+                                </div>
                             </div>
 
                             <div class="about-meta-grid">
@@ -237,6 +246,16 @@
                                     <span class="about-meta-label">{{ card.label }}</span>
                                     <strong class="about-meta-value">{{ card.value }}</strong>
                                 </article>
+                            </div>
+
+                            <div v-if="supportsUpdateCheck" class="setting-item update-check-setting">
+                                <div>
+                                    <label class="setting-label">{{ t('settings.updates.title') }}</label>
+                                    <p v-if="updateCheckMessage" class="setting-hint" role="status">{{ updateCheckMessage }}</p>
+                                </div>
+                                <button class="secondary-btn" :disabled="isCheckingUpdates" @click="checkForUpdatesManually">
+                                    {{ isCheckingUpdates ? t('settings.updates.checking') : t('settings.updates.check') }}
+                                </button>
                             </div>
 
                             <div class="about-feature-block">
@@ -257,26 +276,32 @@
                                 <h4 class="about-block-title">{{ t('about.tech.title') }}</h4>
                                 <div class="about-tech-list">
                                     <p class="about-tech-item">{{ t('about.tech.frontend') }}</p>
+                                    <p class="about-tech-item">{{ t('about.tech.desktop') }}</p>
                                     <p class="about-tech-item">{{ t('about.tech.backend') }}</p>
                                     <p class="about-tech-item">{{ t('about.tech.realtime') }}</p>
                                 </div>
                             </div>
                         </div>
 
-                        <div v-show="activeCategory === 'editor'" class="settings-section">
+                        <div id="settings-section-editor" v-show="activeCategory === 'editor'" class="settings-section">
                             <h3 class="section-title">{{ t('settings.editor.title') }}</h3>
 
-                            <div class="setting-item">
-                                <label class="setting-label">{{ t('settings.editor.defaultFormat') }}</label>
+                            <div class="setting-item setting-item-column">
+                                <label class="setting-label">
+                                    <span>{{ t('settings.editor.defaultFormat') }}</span>
+                                    <span class="setting-subtext">{{ t('settings.editor.defaultFormatHint') }}</span>
+                                </label>
                                 <select v-model="settingsData.defaultFormat" class="setting-select">
-                                    <option value="markdown">Markdown</option>
-                                    <option value="text">Plain Text</option>
-                                    <option value="latex">LaTeX</option>
+                                    <option value="markdown">{{ t('settings.editor.markdownFormat') }}</option>
+                                    <option value="text">{{ t('settings.editor.textFormat') }}</option>
                                 </select>
                             </div>
 
                             <div class="setting-item">
-                                <label class="setting-label">{{ t('settings.editor.spellCheck') }}</label>
+                                <label class="setting-label">
+                                    <span>{{ t('settings.editor.spellCheck') }}</span>
+                                    <span class="setting-subtext">{{ t('settings.editor.spellCheckHint') }}</span>
+                                </label>
                                 <label class="toggle-switch">
                                     <input type="checkbox" v-model="settingsData.spellCheck" />
                                     <span class="toggle-slider"></span>
@@ -285,11 +310,14 @@
                         </div>
 
                         <!-- 协作设置 -->
-                        <div v-show="activeCategory === 'collaboration'" class="settings-section">
+                        <div id="settings-section-collaboration" v-show="activeCategory === 'collaboration'" class="settings-section">
                             <h3 class="section-title">{{ t('settings.collaboration.title') }}</h3>
 
                             <div class="setting-item">
-                                <label class="setting-label">{{ t('settings.collaboration.showCursors') }}</label>
+                                <label class="setting-label">
+                                    <span>{{ t('settings.collaboration.showCursors') }}</span>
+                                    <span class="setting-subtext">{{ t('settings.collaboration.showCursorsHint') }}</span>
+                                </label>
                                 <label class="toggle-switch">
                                     <input type="checkbox" v-model="settingsData.showCursors" />
                                     <span class="toggle-slider"></span>
@@ -297,7 +325,10 @@
                             </div>
 
                             <div class="setting-item">
-                                <label class="setting-label">{{ t('settings.collaboration.showPresence') }}</label>
+                                <label class="setting-label">
+                                    <span>{{ t('settings.collaboration.showPresence') }}</span>
+                                    <span class="setting-subtext">{{ t('settings.collaboration.showPresenceHint') }}</span>
+                                </label>
                                 <label class="toggle-switch">
                                     <input type="checkbox" v-model="settingsData.showPresence" />
                                     <span class="toggle-slider"></span>
@@ -306,26 +337,31 @@
                         </div>
 
                         <!-- 高级设置 -->
-                        <div v-show="activeCategory === 'advanced'" class="settings-section">
+                        <div id="settings-section-advanced" v-show="activeCategory === 'advanced'" class="settings-section">
                             <h3 class="section-title">{{ t('settings.advanced.title') }}</h3>
 
-                            <div class="setting-item">
-                                <label class="setting-label">{{ t('settings.advanced.debugMode') }}</label>
-                                <label class="toggle-switch">
-                                    <input type="checkbox" v-model="settingsData.debugMode" />
-                                    <span class="toggle-slider"></span>
-                                </label>
-                            </div>
+                            <p class="settings-info-note" role="note">{{ t('settings.advanced.debugModeHint') }}</p>
 
                             <div class="setting-item">
-                                <label class="setting-label">{{ t('settings.advanced.clearCache') }}</label>
-                                <button class="danger-btn" @click="clearCache">
-                                    {{ t('settings.advanced.clearCache') }}
+                                <div>
+                                    <label class="setting-label">{{ t('settings.advanced.imageCache') }}</label>
+                                    <p class="setting-hint" role="status">
+                                        {{ t('settings.advanced.imageCacheUsage', {
+                                            usage: formatImageCacheBytes(imageCacheStats.totalBytes),
+                                            limit: formatImageCacheBytes(imageCacheStats.maxBytes),
+                                            entries: imageCacheStats.entries
+                                        }) }}
+                                    </p>
+                                </div>
+                                <button class="danger-btn" :disabled="clearingImageCache || !hasImageCacheUser" @click="clearImageCache">
+                                    {{ clearingImageCache ? t('settings.advanced.imageCacheClearing') : t('settings.advanced.imageCacheClear') }}
                                 </button>
                             </div>
+                            <p v-if="imageCacheMessage" class="setting-hint" role="status">{{ imageCacheMessage }}</p>
+
                         </div>
 
-                        <div v-show="activeCategory === 'developer'" class="settings-section">
+                        <div id="settings-section-developer" v-show="activeCategory === 'developer'" class="settings-section">
                             <h3 class="section-title">{{ locale === 'zh-CN' ? '开发者设置' : 'Developer Settings' }}</h3>
 
                             <div class="setting-item">
@@ -360,11 +396,11 @@
                         </div>
 
                         <!-- 插件设置 -->
-                        <div v-show="activeCategory === 'plugins'" class="settings-section">
+                        <div id="settings-section-plugins" v-show="activeCategory === 'plugins'" class="settings-section">
                             <PluginCatalogPane />
                         </div>
 
-                        <div v-show="activeCategory === 'shortcuts'" class="settings-section">
+                        <div id="settings-section-shortcuts" v-show="activeCategory === 'shortcuts'" class="settings-section">
                             <h3 class="section-title">{{ t('settings.shortcuts.title') }}</h3>
 
                             <div class="setting-item">
@@ -393,6 +429,7 @@
                         </div>
                     </div>
                 </div>
+                </section>
             </div>
         </Transition>
 
@@ -407,7 +444,7 @@
 </template>
 
 <script setup>
-import { ref, reactive, watch, computed } from 'vue'
+import { ref, reactive, watch, computed, nextTick, onMounted, onUnmounted } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
     UserIcon,
@@ -438,6 +475,8 @@ import {
 } from '@/plugins/installed'
 import { reloadPlugins } from '@/plugins/register'
 import { getStoredTheme, setTheme } from '@/utils/theme'
+import { imageCacheService, IMAGE_CACHE_LIMIT_BYTES } from '@/services/imageCache'
+import { getUserId } from '@/utils/storage'
 
 const { t, locale } = useI18n()
 
@@ -451,17 +490,31 @@ const props = defineProps({
 const emit = defineEmits(['update:modelValue'])
 
 const isOpen = ref(props.modelValue)
+const settingsDialogRef = ref(null)
 const activeCategory = ref('general')
+const categoryButtonRefs = new Map()
+let openerElement = null
 const lastAppliedDeveloperMode = ref(false)
 const isSyncingSettings = ref(false)
 const appVersion = __APP_VERSION__
+const appIconSrc = `${import.meta.env.BASE_URL}icon/favicon.png`
 const appRepositoryUrl = 'https://github.com/TiiJeiJ8/constella'
+const supportsUpdateCheck = typeof window !== 'undefined' && Boolean(window.electron?.checkForUpdates)
+const isCheckingUpdates = ref(false)
+const updateCheckMessage = ref('')
+const imageCacheStats = ref({ entries: 0, totalBytes: 0, maxBytes: IMAGE_CACHE_LIMIT_BYTES })
+const clearingImageCache = ref(false)
+const imageCacheMessage = ref('')
+const hasImageCacheUser = computed(() => Boolean(getUserId()))
 
 // 分类列表
 const categories = [
     { key: 'account', icon: UserIcon },
     { key: 'general', icon: SettingIcon },
     { key: 'appearance', icon: PaletteIcon },
+    { key: 'editor', icon: CodeIcon },
+    { key: 'collaboration', icon: UserIcon },
+    { key: 'advanced', icon: SettingIcon },
     { key: 'plugins', icon: AddIcon },
     { key: 'developer', icon: CodeIcon },
     { key: 'shortcuts', icon: KeyboardIcon },
@@ -486,11 +539,14 @@ const aboutCards = computed(() => [
     }
 ])
 
-const aboutFeatureKeys = computed(() =>
-    locale.value === 'zh-CN'
-        ? ['crossPlatform', 'infiniteCanvas', 'realtime', 'offline', 'secure', 'easyDeploy']
-        : ['structuredCanvas', 'collaboration', 'roomPermissions', 'lanDiscovery', 'assetsSnapshots', 'pluginsExport']
-)
+const aboutFeatureKeys = [
+    'structuredCanvas',
+    'collaboration',
+    'roomPermissions',
+    'lanDiscovery',
+    'assetsSnapshots',
+    'pluginsExport'
+]
 
 const defaultShortcuts = {
     select: 'v',
@@ -625,6 +681,11 @@ const settingsData = reactive({
         width: DEFAULT_WINDOW_WIDTH,
         height: DEFAULT_WINDOW_HEIGHT
     },
+    // 编辑器和协作显示偏好
+    defaultFormat: 'markdown',
+    spellCheck: true,
+    showCursors: true,
+    showPresence: true,
     // 快捷键
     shortcuts: { ...defaultShortcuts },
     // 性能相关
@@ -696,9 +757,6 @@ const settingsCopy = computed(() => ({
         ? '适配不同尺寸屏幕。较小屏幕建议 90%-95%，大屏可使用 100%-110%。'
         : 'Adjusts the UI for different screen sizes. Smaller screens usually work best at 90%-95%.',
     aboutTitle: locale.value === 'zh-CN' ? '关于' : 'About',
-    aboutSubtitle: locale.value === 'zh-CN'
-        ? '在设置页中快速查看当前软件的关键信息。'
-        : 'Quick product information for the current app window.',
     openRepository: locale.value === 'zh-CN' ? '打开仓库' : 'Open Repository',
     developerTitle: locale.value === 'zh-CN' ? '开发者设置' : 'Developer Settings',
     developerModeTitle: locale.value === 'zh-CN' ? '开发者模式' : 'Developer Mode',
@@ -711,8 +769,6 @@ const settingsCopy = computed(() => ({
     developerCategory: locale.value === 'zh-CN' ? '开发者' : 'Developer',
     pluginsCategory: locale.value === 'zh-CN' ? '插件' : 'Plugins',
     aboutCategory: locale.value === 'zh-CN' ? '关于' : 'About',
-    clearCacheConfirm: locale.value === 'zh-CN' ? '确定要清除缓存吗？' : 'Are you sure to clear cache?',
-    clearCacheDone: locale.value === 'zh-CN' ? '缓存已清除，请重启应用' : 'Cache cleared, please restart the app',
     removePluginConfirm: (pluginName) => locale.value === 'zh-CN'
         ? `确定删除插件“${pluginName}”吗？`
         : `Remove plugin "${pluginName}"?`
@@ -755,18 +811,113 @@ const pluginText = computed(() => {
 })
 
 // 监听 modelValue 变化
-watch(() => props.modelValue, (newVal) => {
+watch(() => props.modelValue, async (newVal) => {
+    if (newVal && !isOpen.value) {
+        openerElement = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    }
     isOpen.value = newVal
     // 面板打开时重新加载设置，确保同步外部更改
     if (newVal) {
         loadSettings()
         void refreshPluginCatalog()
+        void refreshImageCacheStats()
+        await nextTick()
+        activateSettingsDialog()
     }
 })
 
 // 监听 isOpen 变化
 watch(isOpen, (newVal) => {
     emit('update:modelValue', newVal)
+    if (!newVal) {
+        document.removeEventListener('keydown', handleSettingsKeydown, true)
+    }
+})
+
+function getFocusableSettingsElements() {
+    const dialog = settingsDialogRef.value
+    if (!dialog) return []
+    return Array.from(dialog.querySelectorAll('a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'))
+        .filter(element => !element.hidden && element.getAttribute('aria-hidden') !== 'true' && element.getClientRects().length > 0)
+}
+
+function activateSettingsDialog() {
+    const dialog = settingsDialogRef.value
+    if (!dialog) return
+    document.removeEventListener('keydown', handleSettingsKeydown, true)
+    document.addEventListener('keydown', handleSettingsKeydown, true)
+    dialog.focus({ preventScroll: true })
+}
+
+function handleSettingsKeydown(event) {
+    if (!isOpen.value) return
+    // The account-confirmation dialog is rendered above this window; let it
+    // keep keyboard ownership while it is visible.
+    if (document.querySelector('.dialog-overlay')) return
+    if (event.key === 'Escape') {
+        event.preventDefault()
+        event.stopPropagation()
+        closePanel()
+        return
+    }
+    if (event.key !== 'Tab') return
+
+    const focusable = getFocusableSettingsElements()
+    if (!focusable.length) {
+        event.preventDefault()
+        settingsDialogRef.value?.focus({ preventScroll: true })
+        return
+    }
+    const first = focusable[0]
+    const last = focusable[focusable.length - 1]
+    const active = document.activeElement
+    if (event.shiftKey && (active === first || active === settingsDialogRef.value || !settingsDialogRef.value?.contains(active))) {
+        event.preventDefault()
+        last.focus()
+    } else if (!event.shiftKey && (active === last || !settingsDialogRef.value?.contains(active))) {
+        event.preventDefault()
+        first.focus()
+    }
+}
+
+function setCategoryButtonRef(categoryKey, element) {
+    if (element) categoryButtonRefs.set(categoryKey, element)
+    else categoryButtonRefs.delete(categoryKey)
+}
+
+function handleCategoryKeydown(event) {
+    const isNarrow = window.matchMedia?.('(max-width: 760px)').matches
+    const forwardKey = isNarrow ? 'ArrowRight' : 'ArrowDown'
+    const backwardKey = isNarrow ? 'ArrowLeft' : 'ArrowUp'
+    const currentIndex = categories.findIndex(category => category.key === activeCategory.value)
+    let nextIndex = currentIndex
+    if (event.key === forwardKey) nextIndex = (currentIndex + 1) % categories.length
+    else if (event.key === backwardKey) nextIndex = (currentIndex - 1 + categories.length) % categories.length
+    else if (event.key === 'Home') nextIndex = 0
+    else if (event.key === 'End') nextIndex = categories.length - 1
+    else return
+
+    event.preventDefault()
+    const category = categories[nextIndex]
+    activeCategory.value = category.key
+    categoryButtonRefs.get(category.key)?.focus()
+}
+
+function restoreOpenerFocus() {
+    if (openerElement?.isConnected && typeof openerElement.focus === 'function') {
+        openerElement.focus({ preventScroll: true })
+    }
+    openerElement = null
+}
+
+onMounted(() => {
+    if (isOpen.value) {
+        void nextTick(activateSettingsDialog)
+    }
+})
+
+onUnmounted(() => {
+    document.removeEventListener('keydown', handleSettingsKeydown, true)
 })
 
 // 加载保存的设置
@@ -781,6 +932,15 @@ const loadSettings = () => {
             console.warn('Failed to parse saved settings, fallback to defaults', error)
         }
     }
+
+    // LaTeX 不是独立节点类型；旧值回退到支持公式语法的 Markdown。
+    if (settingsData.defaultFormat !== 'text' && settingsData.defaultFormat !== 'markdown') {
+        settingsData.defaultFormat = 'markdown'
+    }
+    settingsData.spellCheck = parsed.spellCheck !== false
+    settingsData.showCursors = parsed.showCursors !== false
+    settingsData.showPresence = parsed.showPresence !== false
+    delete settingsData.debugMode
 
     settingsData.shortcuts = {
         ...defaultShortcuts,
@@ -851,11 +1011,11 @@ const saveSettings = () => {
 watch(settingsData, () => {
     if (isSyncingSettings.value) return
     saveSettings()
-    applySettings()
+    applySettings({ syncWindowSize: false })
 }, { deep: true })
 
 // 应用设置
-const applySettings = () => {
+const applySettings = ({ syncWindowSize = true } = {}) => {
     const normalized = buildNormalizedSettingsSnapshot()
     // 应用语言设置
     if (normalized.language !== locale.value) {
@@ -872,7 +1032,7 @@ const applySettings = () => {
         void window.electron.setWindowZoomFactor(normalized.uiScale / 100)
     }
 
-    if (window.electron?.setWindowSize) {
+    if (syncWindowSize && window.electron?.setWindowSize) {
         void window.electron.setWindowSize(normalized.windowSize.width, normalized.windowSize.height)
     }
 
@@ -903,6 +1063,46 @@ const refreshPluginCatalog = async () => {
     }
 }
 
+async function refreshImageCacheStats() {
+    const userId = getUserId()
+    if (!userId) {
+        imageCacheStats.value = { entries: 0, totalBytes: 0, maxBytes: IMAGE_CACHE_LIMIT_BYTES }
+        return
+    }
+    imageCacheStats.value = await imageCacheService.getStats({ userId })
+}
+
+function formatImageCacheBytes(value) {
+    if (value < 1024) return `${value} B`
+    const units = ['KiB', 'MiB', 'GiB']
+    let amount = value / 1024
+    let unitIndex = 0
+    while (amount >= 1024 && unitIndex < units.length - 1) {
+        amount /= 1024
+        unitIndex += 1
+    }
+    return `${amount.toFixed(amount >= 100 ? 0 : 1)} ${units[unitIndex]}`
+}
+
+async function clearImageCache() {
+    if (clearingImageCache.value || !getUserId()) return
+    const accepted = window.confirm(t('settings.advanced.imageCacheConfirm'))
+    if (!accepted) return
+
+    clearingImageCache.value = true
+    imageCacheMessage.value = ''
+    try {
+        await imageCacheService.clearCurrentUser()
+        await refreshImageCacheStats()
+        imageCacheMessage.value = t('settings.advanced.imageCacheCleared')
+    } catch (error) {
+        console.warn('[Image Cache] Failed to clear current-user image cache:', error)
+        imageCacheMessage.value = t('settings.advanced.imageCacheFailed')
+    } finally {
+        clearingImageCache.value = false
+    }
+}
+
 function formatInstalledTime(value) {
     if (!value) return '-'
     const date = new Date(value)
@@ -920,6 +1120,28 @@ function openRepository() {
     }
 
     window.open(appRepositoryUrl, '_blank')
+}
+
+async function checkForUpdatesManually() {
+    if (!window.electron?.checkForUpdates || isCheckingUpdates.value) return
+    isCheckingUpdates.value = true
+    updateCheckMessage.value = ''
+    try {
+        const result = await window.electron.checkForUpdates(locale.value === 'en-US' ? 'en-US' : 'zh-CN')
+        if (result.status === 'up-to-date') {
+            updateCheckMessage.value = t('settings.updates.upToDate', { version: result.currentVersion })
+        } else if (result.status === 'update-available' && result.update) {
+            updateCheckMessage.value = t('settings.updates.available', { version: result.update.latestVersion })
+            window.dispatchEvent(new CustomEvent('constella-update-available', { detail: result.update }))
+        } else {
+            updateCheckMessage.value = t('settings.updates.failed')
+        }
+    } catch (error) {
+        console.warn('[Updates] Manual update check failed:', error)
+        updateCheckMessage.value = t('settings.updates.failed')
+    } finally {
+        isCheckingUpdates.value = false
+    }
 }
 
 async function syncWindowState() {
@@ -957,6 +1179,9 @@ function selectWindowSizePreset(preset) {
     settingsData.windowSize = {
         width: preset.width,
         height: preset.height
+    }
+    if (window.electron?.setWindowSize) {
+        void window.electron.setWindowSize(preset.width, preset.height)
     }
 }
 
@@ -1043,14 +1268,6 @@ function getCategoryLabel(categoryKey) {
 // 点击遮罩层关闭
 const handleOverlayClick = () => {
     closePanel()
-}
-
-// 清除缓存
-const clearCache = () => {
-    if (confirm(locale.value === 'zh-CN' ? '确定要清除缓存吗？' : 'Are you sure to clear cache?')) {
-        localStorage.clear()
-        alert(locale.value === 'zh-CN' ? '缓存已清除，请重启应用' : 'Cache cleared, please restart the app')
-    }
 }
 
 const resetShortcuts = () => {

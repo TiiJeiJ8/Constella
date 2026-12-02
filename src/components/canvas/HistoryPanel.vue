@@ -3,7 +3,7 @@
         <div class="snapshot-actions">
             <button class="snapshot-btn" :disabled="isCreateDisabled" @click="createSnapshot">
                 <span class="icon">+</span>
-                <span class="text">{{ isCreating ? t('canvas.history.creating') : t('canvas.history.createSnapshot') }}</span>
+                <span class="text">{{ t('canvas.history.createSnapshot') }}</span>
             </button>
             <span v-if="autoSaveEnabled" class="auto-save-hint">
                 {{ t('canvas.history.autoSaveEnabled') }} ({{ autoSaveInterval }}s)
@@ -11,7 +11,16 @@
             <span v-if="!canCreateSnapshots" class="readonly-hint">{{ readOnlyHint }}</span>
         </div>
 
-        <div v-if="snapshots.length > 0" class="snapshots-list">
+        <div v-if="isLoading" class="ct-panel-empty" role="status">
+            <span class="ct-panel-empty-text">{{ t('canvas.history.loading') }}</span>
+        </div>
+
+        <div v-else-if="loadError" class="ct-panel-empty" role="alert">
+            <span class="ct-panel-empty-text">{{ loadError }}</span>
+            <button class="snapshot-btn" @click="$emit('retry')">{{ t('common.retry') }}</button>
+        </div>
+
+        <div v-else-if="snapshots.length > 0" class="snapshots-list">
             <h4 class="list-title">{{ t('canvas.history.snapshotList') }}</h4>
             <div
                 v-for="snapshot in sortedSnapshots"
@@ -33,7 +42,7 @@
                 <div class="snapshot-actions-inline">
                     <button
                         class="action-btn small"
-                        :disabled="!canManageSnapshots"
+                        :disabled="isBusy || !canManageSnapshots"
                         :title="t('canvas.history.restore')"
                         :aria-label="t('canvas.history.restore')"
                         @click.stop="showRestoreConfirm(snapshot)"
@@ -47,7 +56,7 @@
                     </button>
                     <button
                         class="action-btn small danger"
-                        :disabled="!canManageSnapshots"
+                        :disabled="isBusy || !canManageSnapshots"
                         :title="t('canvas.history.delete')"
                         :aria-label="t('canvas.history.delete')"
                         @click.stop="showDeleteConfirm(snapshot.id)"
@@ -137,12 +146,23 @@ const props = defineProps({
     canManageSnapshots: {
         type: Boolean,
         default: true
+    },
+    isBusy: {
+        type: Boolean,
+        default: false
+    },
+    isLoading: {
+        type: Boolean,
+        default: false
+    },
+    loadError: {
+        type: String,
+        default: ''
     }
 })
 
-const emit = defineEmits(['create-snapshot', 'restore-snapshot', 'delete-snapshot', 'preview-snapshot'])
+const emit = defineEmits(['create-snapshot', 'restore-snapshot', 'delete-snapshot', 'preview-snapshot', 'retry'])
 
-const isCreating = ref(false)
 const activeSnapshotId = ref(null)
 const autoSaveEnabled = ref(false)
 const autoSaveInterval = ref(15)
@@ -152,7 +172,7 @@ const pendingRestoreSnapshot = ref(null)
 const pendingDeleteId = ref(null)
 let autoSaveTimer = null
 
-const isCreateDisabled = computed(() => isCreating.value || !props.canCreateSnapshots)
+const isCreateDisabled = computed(() => props.isBusy || props.isLoading || !props.canCreateSnapshots)
 const sortedSnapshots = computed(() => (
     [...props.snapshots].sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
 ))
@@ -162,31 +182,20 @@ const readOnlyHint = computed(() => (
         : 'Read-only mode: snapshot changes are disabled.'
 ))
 
-async function createSnapshot() {
-    if (!props.canCreateSnapshots) return
+function createSnapshot() {
+    if (isCreateDisabled.value) return
 
-    isCreating.value = true
-    try {
-        const snapshotId = `snapshot-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
-        emit('create-snapshot', {
-            id: snapshotId,
-            name: `${t('canvas.history.snapshot')} ${formatTime(new Date().toISOString())}`,
-            createdAt: new Date().toISOString(),
-            auto: false
-        })
-    } finally {
-        isCreating.value = false
-    }
+    emit('create-snapshot', {
+        name: `${t('canvas.history.snapshot')} ${formatTime(new Date().toISOString())}`,
+        auto: false
+    })
 }
 
 function autoCreateSnapshot() {
-    if (!autoSaveEnabled.value || !props.canCreateSnapshots) return
+    if (!autoSaveEnabled.value || isCreateDisabled.value) return
 
-    const snapshotId = `snapshot-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
     emit('create-snapshot', {
-        id: snapshotId,
         name: `${t('canvas.history.autoSave')} ${formatTime(new Date().toISOString())}`,
-        createdAt: new Date().toISOString(),
         auto: true
     })
 }
@@ -197,25 +206,25 @@ function previewSnapshot(snapshot) {
 }
 
 function showRestoreConfirm(snapshot) {
-    if (!props.canManageSnapshots) return
+    if (props.isBusy || !props.canManageSnapshots) return
     pendingRestoreSnapshot.value = snapshot
     isRestoreDialogOpen.value = true
 }
 
 function confirmRestore() {
-    if (!props.canManageSnapshots || !pendingRestoreSnapshot.value) return
+    if (props.isBusy || !props.canManageSnapshots || !pendingRestoreSnapshot.value) return
     emit('restore-snapshot', pendingRestoreSnapshot.value)
     pendingRestoreSnapshot.value = null
 }
 
 function showDeleteConfirm(snapshotId) {
-    if (!props.canManageSnapshots) return
+    if (props.isBusy || !props.canManageSnapshots) return
     pendingDeleteId.value = snapshotId
     isDeleteDialogOpen.value = true
 }
 
 function confirmDelete() {
-    if (!props.canManageSnapshots || !pendingDeleteId.value) return
+    if (props.isBusy || !props.canManageSnapshots || !pendingDeleteId.value) return
     emit('delete-snapshot', pendingDeleteId.value)
     if (activeSnapshotId.value === pendingDeleteId.value) {
         activeSnapshotId.value = null

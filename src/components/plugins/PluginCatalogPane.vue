@@ -75,7 +75,6 @@
         <div class="plugin-scroll-shell">
             <div v-if="errorMessage" class="plugin-callout plugin-callout-error">{{ errorMessage }}</div>
             <div v-else-if="!supportsPluginManagement" class="plugin-callout">{{ text.desktopOnly }}</div>
-
             <div class="plugin-market-shelf">
                 <div class="plugin-market-copy">
                     <div class="plugin-market-eyebrow">{{ text.marketEyebrow }}</div>
@@ -112,8 +111,8 @@
                             <label class="plugin-toggle">
                                 <input
                                     type="checkbox"
-                                    :checked="plugin.enabled"
-                                    :disabled="busy"
+                                    :checked="plugin.enabled && pluginCompatibility(plugin.manifest).compatible"
+                                    :disabled="busy || !pluginCompatibility(plugin.manifest).compatible"
                                     @change="toggleInstalledPlugin(plugin.id, ($event.target as HTMLInputElement).checked)"
                                 />
                                 <span class="plugin-toggle-track"></span>
@@ -131,6 +130,10 @@
                             <div>{{ text.author }}: {{ plugin.author || '-' }}</div>
                             <div>{{ text.installedAt }}: {{ formatInstalledTime(plugin.installedAt) }}</div>
                             <div>{{ text.nodeKinds }}: {{ plugin.manifest.nodes.map(node => node.kind).join(', ') }}</div>
+                            <div>{{ text.permissions }}: {{ plugin.manifest.permissions?.join(', ') || text.noPermissions }}</div>
+                        </div>
+                        <div v-if="pluginCompatibilityMessage(plugin.manifest)" class="plugin-callout" :class="{ 'plugin-callout-error': !pluginCompatibility(plugin.manifest).compatible }">
+                            {{ pluginCompatibilityMessage(plugin.manifest) }}
                         </div>
 
                         <div class="plugin-card-actions">
@@ -155,6 +158,7 @@
                         </div>
                         <div class="plugin-compact-body">
                             <p class="plugin-description plugin-compact-description">{{ localizedPluginDescription(plugin) }}</p>
+                            <span class="plugin-tag">{{ text.applicationTrusted }}</span>
                         </div>
                     </article>
                 </div>
@@ -206,8 +210,8 @@
                             <label class="plugin-toggle">
                                 <input
                                     type="checkbox"
-                                    :checked="plugin.enabled"
-                                    :disabled="busy"
+                                    :checked="plugin.enabled && pluginCompatibility(plugin.manifest).compatible"
+                                    :disabled="busy || !pluginCompatibility(plugin.manifest).compatible"
                                     @change="toggleDevelopmentPlugin(plugin.id, ($event.target as HTMLInputElement).checked)"
                                 />
                                 <span class="plugin-toggle-track"></span>
@@ -223,6 +227,12 @@
                         </div>
 
                         <div class="plugin-development-path">{{ plugin.sourcePath }}</div>
+                        <div class="plugin-meta-stack">
+                            <div>{{ text.permissions }}: {{ plugin.manifest.permissions?.join(', ') || text.noPermissions }}</div>
+                        </div>
+                        <div v-if="pluginCompatibilityMessage(plugin.manifest)" class="plugin-callout" :class="{ 'plugin-callout-error': !pluginCompatibility(plugin.manifest).compatible }">
+                            {{ pluginCompatibilityMessage(plugin.manifest) }}
+                        </div>
 
                         <div class="plugin-development-footer">
                             <div class="plugin-development-kinds">
@@ -256,7 +266,7 @@ import {
     setDevelopmentPluginEnabled,
     setInstalledPluginEnabled
 } from '@/plugins/installed'
-import type { DevelopmentPluginRecord, InstalledPluginRecord, PluginDiagnosticRecord } from '@/plugins/package'
+import { assessPluginCompatibility, CONSTELLA_PLUGIN_API_VERSION, type DevelopmentPluginRecord, type InstalledPluginRecord, type PluginDiagnosticRecord, type PluginPackageManifest } from '@/plugins/package'
 
 const { locale, t, te } = useI18n()
 
@@ -307,6 +317,12 @@ const text = computed(() => locale.value === 'zh-CN'
         refresh: '刷新',
         remove: '移除',
         desktopOnly: '插件安装与开发加载仅在 Electron 桌面版中可用。',
+        applicationTrusted: '应用信任',
+        permissions: '声明权限',
+        noPermissions: '未声明',
+        legacyCompatibility: '未声明插件 API 版本；按旧版 API 兼容处理。建议联系作者补充兼容声明。',
+        incompatible: '插件已停用：兼容要求',
+        hostVersion: '当前宿主',
         builtinTitle: '内置节点',
         developmentListTitle: '开发插件',
         installedTitle: '已安装插件',
@@ -353,6 +369,12 @@ const text = computed(() => locale.value === 'zh-CN'
         refresh: 'Refresh',
         remove: 'Remove',
         desktopOnly: 'Plugin installation and development loading are only available in the Electron desktop app.',
+        applicationTrusted: 'Application trusted',
+        permissions: 'Declared permissions',
+        noPermissions: 'Not declared',
+        legacyCompatibility: 'No plugin API version is declared; treated as legacy API compatible. Ask the author to add a compatibility declaration.',
+        incompatible: 'Plugin disabled: requires',
+        hostVersion: 'Current host',
         builtinTitle: 'Built-in',
         developmentListTitle: 'Dev',
         installedTitle: 'Installed',
@@ -394,6 +416,22 @@ const text = computed(() => locale.value === 'zh-CN'
         unknownPlugin: 'Unknown plugin'
     }
 )
+function pluginCompatibility(manifest: PluginPackageManifest) {
+    return assessPluginCompatibility(manifest, __APP_VERSION__)
+}
+
+function pluginCompatibilityMessage(manifest: PluginPackageManifest): string {
+    const compatibility = pluginCompatibility(manifest)
+    if (!compatibility.compatible) {
+        const requirements = [
+            manifest.engine?.constella ? `Constella ${manifest.engine.constella}` : '',
+            manifest.engine?.pluginApi !== undefined ? `Plugin API ${manifest.engine.pluginApi}` : ''
+        ].filter(Boolean).join(' / ')
+        return `${text.value.incompatible} ${requirements}; ${text.value.hostVersion}: Constella ${__APP_VERSION__} / Plugin API ${CONSTELLA_PLUGIN_API_VERSION}`
+    }
+    return compatibility.missingPluginApiDeclaration ? text.value.legacyCompatibility : ''
+}
+
 function localizedPluginName(plugin: PluginMeta) {
     const key = `canvas.nodeTypes.${plugin.kind}`
     return te(key) ? t(key) : plugin.label

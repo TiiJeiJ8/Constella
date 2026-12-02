@@ -53,6 +53,22 @@ function removeDirWithRetry(target, retries = 6, delayMs = 300) {
     }
 }
 
+function renameDirWithRetry(from, to, retries = 6, delayMs = 300) {
+    const allowed = [runtimeRoot, runtimeNextRoot, runtimePrevRoot]
+    if (!allowed.includes(path.resolve(from)) || !allowed.includes(path.resolve(to))) {
+        throw new Error('Unexpected runtime rename path')
+    }
+    for (let i = 0; i < retries; i += 1) {
+        try {
+            fs.renameSync(from, to)
+            return
+        } catch (error) {
+            if (i === retries - 1 || !['EPERM', 'EBUSY', 'EACCES'].includes(error.code)) throw error
+            sleep(delayMs * (i + 1))
+        }
+    }
+}
+
 removeDirWithRetry(runtimeNextRoot)
 removeDirWithRetry(runtimePrevRoot)
 fs.mkdirSync(runtimeNextRoot, { recursive: true })
@@ -75,7 +91,14 @@ try {
 pruneServerRuntime(runtimeNextRoot)
 
 if (fs.existsSync(runtimeRoot)) {
-    fs.renameSync(runtimeRoot, runtimePrevRoot)
+    renameDirWithRetry(runtimeRoot, runtimePrevRoot)
 }
-fs.renameSync(runtimeNextRoot, runtimeRoot)
+try {
+    renameDirWithRetry(runtimeNextRoot, runtimeRoot)
+} catch (error) {
+    if (!fs.existsSync(runtimeRoot) && fs.existsSync(runtimePrevRoot)) {
+        renameDirWithRetry(runtimePrevRoot, runtimeRoot)
+    }
+    throw error
+}
 removeDirWithRetry(runtimePrevRoot)

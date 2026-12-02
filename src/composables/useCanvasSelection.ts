@@ -29,9 +29,9 @@ export function useCanvasSelection<NodeType extends SelectableItem, EdgeType ext
 ) {
     const { canvasNodes, canvasEdges, awareness, canvasStageRef, yjsEdges } = options
 
-    const selectedCount = ref(0)
     const selectedNodeIdList = ref<string[]>([])
     const selectedEdgeIdList = ref<string[]>([])
+    const selectedCount = computed(() => selectedNodeIdList.value.length + selectedEdgeIdList.value.length)
 
     const selectedNodes = computed(() => {
         return selectedNodeIdList.value
@@ -46,7 +46,6 @@ export function useCanvasSelection<NodeType extends SelectableItem, EdgeType ext
     })
 
     function handleNodeSelect(selectedNodeIds: string[]) {
-        selectedCount.value = selectedNodeIds.length
         selectedNodeIdList.value = selectedNodeIds
         awareness?.updateSelection?.(selectedNodeIds)
         console.log('[Canvas] Nodes selected:', selectedNodeIds)
@@ -54,7 +53,6 @@ export function useCanvasSelection<NodeType extends SelectableItem, EdgeType ext
 
     function handleNodeSelectFromPanel(nodeId: string) {
         selectedNodeIdList.value = [nodeId]
-        selectedCount.value = 1
         awareness?.updateSelection?.([nodeId])
         canvasStageRef.value?.selectNode?.(nodeId)
         console.log('[Canvas] Node selected from panel:', nodeId)

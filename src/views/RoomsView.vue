@@ -34,7 +34,7 @@
             </div>
 
             <div v-else-if="filteredRooms.length === 0" class="empty-state">
-                <div class="empty-icon">...</div>
+                <div class="empty-icon" style="user-select: none;">...</div>
                 <p>{{ t('rooms.empty') }}</p>
                 <button @click="handleCreateRoom" class="create-button">{{ t('rooms.createFirst') }}</button>
             </div>
@@ -63,8 +63,9 @@ import DirectJoinRoomDialog from '@/components/rooms/DirectJoinRoomDialog.vue'
 import JoinRoomDialog from '@/components/rooms/JoinRoomDialog.vue'
 import DeleteRoomDialog from '@/components/rooms/DeleteRoomDialog.vue'
 import { apiService } from '@/services/api'
+import { imageCacheService } from '@/services/imageCache'
 import { useRoomsList } from '@/composables/useRoomsList'
-import { removeRoomFromLocalCollections, removeTodoCache } from '@/utils/storage'
+import { getUserId, removeRoomFromLocalCollections, removeTodoCache } from '@/utils/storage'
 import { getErrorMessage } from '@/utils/errorHandler'
 const { t } = useI18n()
 const props = defineProps({
@@ -172,6 +173,11 @@ async function handleDeleteConfirm({ roomId, password, callback }) {
             removeRoom(roomId)
             removeRoomFromLocalCollections(roomId)
             removeTodoCache(apiService.getBaseUrl(), roomId)
+            void imageCacheService.clear({
+                serverUrl: apiService.getBaseUrl(),
+                userId: getUserId() || undefined,
+                roomId
+            }).catch(() => undefined)
             await loadRooms(true)
             return
         }

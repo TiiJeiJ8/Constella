@@ -27,7 +27,13 @@ export function useYjsChat(options: UseYjsChatOptions) {
     let observer: ((event: any) => void) | null = null
     
     function initialize() {
-        doc = getDoc()
+        const nextDoc = getDoc()
+        if (messagesArray && doc === nextDoc) {
+            syncFromYjs()
+            return
+        }
+        destroy()
+        doc = nextDoc
         if (!doc) {
             console.warn('[useYjsChat] Document not available')
             return
@@ -100,6 +106,9 @@ export function useYjsChat(options: UseYjsChatOptions) {
         if (messagesArray && observer) {
             messagesArray.unobserve(observer)
         }
+        observer = null
+        messagesArray = null
+        doc = null
     }
     
     onMounted(initialize)

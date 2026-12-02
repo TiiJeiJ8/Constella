@@ -161,6 +161,9 @@ const tools = computed(() => {
     color: #fff;
     box-shadow: 0 4px 12px rgba(102, 126, 234, 0.4);
 }
+.tool-btn.active .hotkey {
+    color: currentColor;
+}
 .tool-btn.disabled,
 .tool-btn:disabled {
     opacity: 0.4;

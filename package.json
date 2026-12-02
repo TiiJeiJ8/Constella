@@ -1,7 +1,7 @@
 {
   "name": "web",
   "private": true,
-  "version": "v1.4.1",
+  "version": "v1.4.2",
   "description": "Constella - A visual workflow and node-based editing application",
   "author": "Constella Team",
   "type": "module",
@@ -25,6 +25,18 @@
     "build:electron:portable": "npm run build:server && npm run prepare:server-runtime && npm run prepare:node-runtime && npm run build && electron-builder --win portable --x64 --config.artifactName=Constella_${version}_${arch}-portable.${ext}",
     "build:electron:release": "npm run build:electron:installer && npm run build:electron:zip",
     "build:electron:dir": "npm run build:server && npm run prepare:server-runtime && npm run prepare:node-runtime && npm run build && electron-builder --dir",
+    "test:release-updates": "node scripts/validate-release-updates.cjs",
+    "test:product-ui": "node scripts/validate-product-ui.cjs",
+    "test:editor-cursors": "node scripts/validate-editor-cursors.cjs",
+    "test:product-packages": "node scripts/validate-product-packages.cjs",
+    "test:image-cache": "node scripts/validate-image-cache.cjs",
+    "test:yjs-document": "node --experimental-strip-types scripts/validate-yjs-document.mjs",
+    "test:yjs-collaboration": "node scripts/validate-yjs-collaboration.cjs",
+    "test:yjs-persistence": "node scripts/validate-yjs-persistence.cjs",
+    "test:editor-collaboration": "node scripts/validate-editor-collaboration.cjs",
+    "test:plugin-compatibility": "node scripts/validate-plugin-compatibility.cjs",
+    "test:canvas-geometry": "node scripts/validate-canvas-geometry.cjs",
+    "test:feature-gap-ui": "node scripts/validate-feature-gap-ui.cjs",
     "preview": "vite preview",
     "styles:format": "node scripts/format-styles.cjs",
     "styles:check": "node scripts/format-styles.cjs --check"
@@ -142,6 +154,7 @@
     "vue-tsc": "^3.2.2",
     "wait-on": "^9.0.3",
     "webfontloader": "^1.6.28",
+    "y-indexeddb": "^9.0.12",
     "y-websocket": "^3.0.0",
     "yjs": "^13.6.29"
   }

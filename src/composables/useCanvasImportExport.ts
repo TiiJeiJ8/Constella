@@ -1,6 +1,8 @@
 ﻿import * as Y from 'yjs'
-import { ref, type ComputedRef, type Ref } from 'vue'
+import { onUnmounted, ref, watch, type ComputedRef, type Ref } from 'vue'
 import { exportCanvas } from '@/utils/canvasExport'
+import { apiService, type RoomSnapshotItem, type RoomSnapshotState, type RoomSnapshotSummary } from '@/services/api'
+import { getErrorMessage } from '@/utils/errorHandler'
 
 interface PointLike {
     x: number
@@ -14,6 +16,10 @@ interface NodeLike {
     width: number
     height: number
     content?: any
+    shape?: 'rect' | 'ellipse' | 'diamond'
+    fill?: string
+    stroke?: string
+    rotation?: number
     zIndex?: number
     rectConfig?: {
         fill?: string
@@ -39,13 +45,15 @@ interface EdgeLike {
 }
 
 interface UseCanvasImportExportOptions {
+    roomId: string
+    isRoomReady: Ref<boolean>
     roomName: Ref<string>
     canvasNodes: ComputedRef<NodeLike[]>
     canvasEdges: ComputedRef<EdgeLike[]>
     canvasStageRef: Ref<any>
     stagePosition: Ref<PointLike>
     stageScale: Ref<number>
-    yjs: { doc: Y.Doc | null }
+    yjs: { doc: Y.Doc | null; isSynced: Ref<boolean> }
     yjsNodes: any
     yjsEdges: any
     canEditCanvas?: Ref<boolean>
@@ -56,6 +64,8 @@ interface UseCanvasImportExportOptions {
 
 export function useCanvasImportExport(options: UseCanvasImportExportOptions) {
     const {
+        roomId,
+        isRoomReady,
         roomName,
         canvasNodes,
         canvasEdges,
@@ -71,128 +81,174 @@ export function useCanvasImportExport(options: UseCanvasImportExportOptions) {
         toast
     } = options
 
-    const roomSnapshots = ref<any[]>([])
+    const roomSnapshots = ref<RoomSnapshotSummary[]>([])
+    const isSnapshotBusy = ref(false)
+    const snapshotsLoading = ref(false)
+    const snapshotsError = ref('')
+    let isDisposed = false
+    let latestListRequest = 0
 
-    function handleSnapshotCreate(snapshotData: any) {
-        if (canEditCanvas && !canEditCanvas.value) {
-            toast.error(t('canvas.permissionDenied'))
-            return
-        }
-        const snapshot = {
-            ...snapshotData,
-            state: {
-                nodes: JSON.parse(JSON.stringify(canvasNodes.value)),
-                edges: JSON.parse(JSON.stringify(canvasEdges.value))
-            }
-        }
-
-        roomSnapshots.value.push(snapshot)
-
-        if (roomSnapshots.value.length > 50) {
-            const autoSnapshots = roomSnapshots.value.filter(item => item.auto)
-            if (autoSnapshots.length > 0) {
-                const oldestAuto = autoSnapshots[0]
-                const index = roomSnapshots.value.findIndex(item => item.id === oldestAuto.id)
-                if (index !== -1) {
-                    roomSnapshots.value.splice(index, 1)
-                }
-            }
-        }
-
-        if (!snapshotData.auto && snapshotData.silentToast !== true) {
-            toast.success(t('canvas.toast.snapshotCreated'))
-        }
-    }
-
-    function handleSnapshotRestore(snapshot: any) {
-        if (canManageSnapshots && !canManageSnapshots.value) {
-            toast.error(t('canvas.permissionDenied'))
-            return
-        }
-        if (!snapshot.state) {
-            console.warn('[Canvas] Snapshot has no state data')
-            return
-        }
-
+    function createSnapshotState(): RoomSnapshotState {
         const doc = yjs.doc
-        if (!doc) {
-            console.warn('[Canvas] Doc not available')
+        if (!doc) throw new Error('Yjs document is unavailable')
+
+        const serializeMap = (mapName: 'nodes' | 'edges'): RoomSnapshotItem[] => {
+            const map = doc.getMap(mapName)
+
+            return Array.from(map.entries()).map(([id, value]) => {
+                const rawData: unknown = value instanceof Y.Map ? value.toJSON() : value
+                if (!rawData || typeof rawData !== 'object' || Array.isArray(rawData)) {
+                    throw new Error(`Invalid ${mapName} record`)
+                }
+                const data = rawData as Record<string, unknown>
+                if (mapName === 'nodes' && typeof data.contentText === 'string') {
+                    const content = data.content && typeof data.content === 'object'
+                        ? data.content as Record<string, unknown>
+                        : {}
+                    data.content = { ...content, data: data.contentText }
+                    delete data.contentText
+                }
+                return JSON.parse(JSON.stringify({ ...data, id }))
+            })
+        }
+
+        return {
+            nodes: serializeMap('nodes'),
+            edges: serializeMap('edges')
+        }
+    }
+
+    async function loadSnapshots() {
+        if (!isRoomReady.value || isDisposed) return
+
+        const requestId = ++latestListRequest
+        snapshotsLoading.value = true
+        snapshotsError.value = ''
+        const response = await apiService.getRoomSnapshots(roomId)
+        if (isDisposed || requestId !== latestListRequest) return
+
+        snapshotsLoading.value = false
+        if (!response.success) {
+            snapshotsError.value = getErrorMessage(response.errorCode, t('canvas.history.loadFailed'))
             return
         }
 
-        const { nodes, edges } = snapshot.state
-
-        doc.transact(() => {
-            const nodesMap = doc.getMap('nodes')
-            const edgesMap = doc.getMap('edges')
-
-            nodesMap.forEach((_, id) => nodesMap.delete(id))
-            edgesMap.forEach((_, id) => edgesMap.delete(id))
-
-            nodes.forEach((node: NodeLike) => {
-                const yNode = new Y.Map()
-                yNode.set('x', node.x)
-                yNode.set('y', node.y)
-                yNode.set('width', node.width)
-                yNode.set('height', node.height)
-                yNode.set('fill', node.rectConfig?.fill || '#667eea')
-                yNode.set('stroke', node.rectConfig?.stroke || '#5568d3')
-                yNode.set('zIndex', node.zIndex ?? 0)
-
-                if (node.content) {
-                    const yContent = new Y.Map()
-                    yContent.set('kind', node.content.kind || 'blank')
-                    yContent.set('data', node.content.data || '')
-                    if (node.content.displayMode) yContent.set('displayMode', node.content.displayMode)
-                    if (node.content.metadata) yContent.set('metadata', node.content.metadata)
-                    yNode.set('content', yContent)
-                }
-
-                nodesMap.set(node.id, yNode)
-            })
-
-            edges.forEach((edge: EdgeLike) => {
-                const yEdge = new Y.Map()
-                yEdge.set('sourceId', edge.sourceId)
-                yEdge.set('targetId', edge.targetId)
-                yEdge.set('sourceAnchor', edge.sourceAnchor || 'center')
-                yEdge.set('targetAnchor', edge.targetAnchor || 'center')
-                yEdge.set('type', edge.type || 'bezier')
-                yEdge.set('color', edge.color || '#667eea')
-                yEdge.set('strokeWidth', edge.strokeWidth || 2)
-                if (edge.dashArray) yEdge.set('dashArray', edge.dashArray)
-                yEdge.set('startArrow', edge.startArrow || 'none')
-                yEdge.set('endArrow', edge.endArrow || 'arrow')
-                if (edge.label) yEdge.set('label', edge.label)
-                yEdge.set('labelPosition', edge.labelPosition ?? 0.5)
-                yEdge.set('zIndex', edge.zIndex ?? 0)
-
-                edgesMap.set(edge.id || `edge-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`, yEdge)
-            })
-        })
-
-        toast.success(t('canvas.toast.snapshotRestored'))
+        roomSnapshots.value = response.data?.snapshots || []
     }
 
-    function handleSnapshotDelete(snapshotId: string) {
+    watch(isRoomReady, ready => {
+        if (ready) void loadSnapshots()
+    }, { immediate: true })
+
+    onUnmounted(() => {
+        isDisposed = true
+    })
+
+    async function handleSnapshotCreate(snapshotData: { name: string; auto?: boolean }, silentToast = false): Promise<boolean> {
+        if (isSnapshotBusy.value || !isRoomReady.value || isDisposed) return false
+        if (canManageSnapshots && !canManageSnapshots.value) {
+            toast.error(t('canvas.permissionDenied'))
+            return false
+        }
+        if (!yjs.isSynced.value) {
+            if (!snapshotData.auto) toast.error(t('canvas.history.waitForSync'))
+            return false
+        }
+
+        isSnapshotBusy.value = true
+        try {
+            const response = await apiService.createRoomSnapshot(roomId, {
+                name: snapshotData.name,
+                auto: Boolean(snapshotData.auto),
+                state: createSnapshotState()
+            })
+            const snapshot = response.data?.snapshot
+            if (isDisposed) return false
+            if (!response.success || !snapshot) {
+                toast.error(getErrorMessage(response.errorCode, t('canvas.history.createFailed')))
+                return false
+            }
+
+            roomSnapshots.value = [
+                { id: snapshot.id, name: snapshot.name, createdAt: snapshot.createdAt, auto: snapshot.auto },
+                ...roomSnapshots.value.filter(item => item.id !== snapshot.id)
+            ].sort((left, right) => new Date(right.createdAt).getTime() - new Date(left.createdAt).getTime())
+            await loadSnapshots()
+            if (isDisposed) return false
+
+            if (!snapshot.auto && !silentToast) {
+                toast.success(t('canvas.toast.snapshotCreated'))
+            }
+            return true
+        } catch (error) {
+            console.error('[Canvas] Failed to create snapshot:', error)
+            toast.error(t('canvas.history.createFailed'))
+            return false
+        } finally {
+            isSnapshotBusy.value = false
+        }
+    }
+
+    async function handleSnapshotRestore(snapshot: RoomSnapshotSummary) {
+        if (isSnapshotBusy.value || !isRoomReady.value || isDisposed) return
         if (canManageSnapshots && !canManageSnapshots.value) {
             toast.error(t('canvas.permissionDenied'))
             return
         }
-        const index = roomSnapshots.value.findIndex(snapshot => snapshot.id === snapshotId)
-        if (index !== -1) {
-            roomSnapshots.value.splice(index, 1)
+        if (!yjs.isSynced.value) {
+            toast.error(t('canvas.history.waitForSync'))
+            return
+        }
+
+        isSnapshotBusy.value = true
+        try {
+            const response = await apiService.restoreRoomSnapshot(roomId, snapshot.id)
+            if (isDisposed) return
+            if (!response.success || !response.data?.success) {
+                toast.error(getErrorMessage(response.errorCode, t('canvas.history.restoreFailed')))
+                return
+            }
+            toast.success(t('canvas.toast.snapshotRestored'))
+        } catch (error) {
+            console.error('[Canvas] Failed to restore snapshot:', error)
+            toast.error(t('canvas.history.restoreFailed'))
+        } finally {
+            isSnapshotBusy.value = false
         }
     }
 
-    function handleTopBarSnapshot() {
-        handleSnapshotCreate({
-            id: `snapshot-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+    async function handleSnapshotDelete(snapshotId: string) {
+        if (isSnapshotBusy.value || !isRoomReady.value || isDisposed) return
+        if (canManageSnapshots && !canManageSnapshots.value) {
+            toast.error(t('canvas.permissionDenied'))
+            return
+        }
+
+        isSnapshotBusy.value = true
+        try {
+            const response = await apiService.deleteRoomSnapshot(roomId, snapshotId)
+            if (isDisposed) return
+            if (!response.success) {
+                toast.error(getErrorMessage(response.errorCode, t('canvas.history.deleteFailed')))
+                return
+            }
+
+            ++latestListRequest
+            snapshotsLoading.value = false
+            roomSnapshots.value = roomSnapshots.value.filter(snapshot => snapshot.id !== snapshotId)
+        } catch (error) {
+            console.error('[Canvas] Failed to delete snapshot:', error)
+            toast.error(t('canvas.history.deleteFailed'))
+        } finally {
+            isSnapshotBusy.value = false
+        }
+    }
+
+    async function handleTopBarSnapshot(): Promise<boolean> {
+        return handleSnapshotCreate({
             name: `${t('canvas.history.snapshot')} ${new Date().toLocaleTimeString(localStorage.getItem('locale') === 'zh-CN' ? 'zh-CN' : 'en-US')}`,
-            createdAt: new Date().toISOString(),
-            auto: false,
-            silentToast: true
-        })
+            auto: false
+        }, true)
     }
 
     async function handleExport(options: { format: 'json' | 'png' | 'svg' }) {
@@ -209,6 +265,10 @@ export function useCanvasImportExport(options: UseCanvasImportExportOptions) {
                         width: node.width,
                         height: node.height,
                         content: node.content,
+                        shape: node.shape || 'rect',
+                        fill: node.rectConfig?.fill || '#667eea',
+                        stroke: node.rectConfig?.stroke || '#5568d3',
+                        rotation: node.rotation,
                         zIndex: node.zIndex || 0
                     })),
                     edges: canvasEdges.value.map(edge => ({
@@ -310,6 +370,10 @@ export function useCanvasImportExport(options: UseCanvasImportExportOptions) {
                     width: node.width || 200,
                     height: node.height || 120,
                     content: node.content || { kind: 'blank' },
+                    shape: node.shape || 'rect',
+                    fill: node.fill || '#667eea',
+                    stroke: node.stroke || '#5568d3',
+                    rotation: node.rotation || 0,
                     zIndex: node.zIndex || 0
                 })
             })
@@ -346,6 +410,10 @@ export function useCanvasImportExport(options: UseCanvasImportExportOptions) {
 
     return {
         roomSnapshots,
+        isSnapshotBusy,
+        snapshotsLoading,
+        snapshotsError,
+        loadSnapshots,
         handleSnapshotCreate,
         handleSnapshotRestore,
         handleSnapshotDelete,

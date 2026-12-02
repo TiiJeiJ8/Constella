@@ -189,7 +189,30 @@
   "canvas": {
     "loading": "加载画布中...",
     "loadError": "加载画布失败",
+    "roomUnavailable": "房间不存在或已无法访问。若这是本地开发环境，请确认服务端使用持久化 SQLite 数据库，然后返回房间列表。",
+    "imageViewer": {
+      "zoomIn": "放大",
+      "zoomOut": "缩小",
+      "fit": "适合窗口",
+      "reset": "还原",
+      "copy": "复制图片",
+      "loadFailed": "图片加载失败"
+    },
     "permissionDenied": "权限不足",
+    "collaboration": {
+      "conflictTitle": "本地协作数据需要处理",
+      "generationConflict": "服务器文档已恢复（代数 {serverGeneration}）。本地数据尚未合并或上传。",
+      "permissionConflict": "存在本地待同步修改时，您的编辑权限发生了变化。在您决定如何处理之前，这些修改会保持离线。",
+      "accessRevoked": "当前无法获得此房间的访问授权。本地待同步修改仍保留在此设备，尚未上传。",
+      "revokedChoices": "可导出本地 JSON 副本、保留离线副本，或丢弃本地副本。此操作不会连接或载入服务器文档。",
+      "discardLocal": "丢弃本地副本",
+      "conflictChoices": "可随时导出 JSON 副本；也可以丢弃本地待同步副本并采用服务器版本，或保留本地数据且暂不同步。",
+      "keepOffline": "保留离线副本",
+      "exportLocal": "导出本地 JSON",
+      "useServer": "丢弃本地并采用服务器",
+      "conflictExport": "服务器快照已恢复，本地缓存的协作代数落后。是否先导出本地数据 JSON？取消将保留本地待同步数据并保持断开。",
+      "conflictDiscard": "本地 JSON 已导出。是否丢弃此旧缓存并载入服务器状态（代数 {serverGeneration}）？取消会保留本地数据并保持断开。"
+    },
     "toolbar": {
       "select": "选择工具",
       "pan": "抓手工具",
@@ -299,6 +322,7 @@
       "edgeLabelUpdated": "连线标签已更新"
     },
     "node": {
+      "openPreview": "打开预览的节点",
       "defaultContent": "新节点\n\n选择节点类型",
       "emptyContent": "[空内容]双击编辑"
     },
@@ -489,6 +513,12 @@
       "autoSaveEnabled": "自动保存已开启",
       "snapshotList": "快照列表",
       "snapshot": "快照",
+      "loadFailed": "加载快照失败",
+      "loading": "正在加载快照...",
+      "createFailed": "创建快照失败",
+      "deleteFailed": "删除快照失败",
+      "restoreFailed": "恢复快照失败",
+      "waitForSync": "请等待画布同步完成后再操作快照",
       "restore": "恢复到此快照",
       "delete": "删除快照",
       "empty": "暂无快照",
@@ -644,6 +674,14 @@
       "plugins": "插件",
       "about": "关于"
     },
+    "updates": {
+      "title": "软件更新",
+      "check": "检查更新",
+      "checking": "正在检查…",
+      "available": "发现新版本 v{version}",
+      "upToDate": "当前已是最新版本（{version}）",
+      "failed": "暂时无法检查更新，请稍后重试。"
+    },
     "account": {
       "title": "账户设置",
       "avatar": "头像",
@@ -682,17 +720,29 @@
     "editor": {
       "title": "编辑器设置",
       "defaultFormat": "默认格式",
-      "spellCheck": "拼写检查"
+      "markdownFormat": "Markdown",
+      "textFormat": "纯文本",
+      "defaultFormatHint": "用于新建节点。Markdown 支持常用标记语法和 LaTeX 数学公式，纯文本适合不需要格式的内容。",
+      "spellCheck": "拼写检查",
+      "spellCheckHint": "控制文本和 Markdown 编辑器的浏览器拼写提示；是否支持某种语言取决于系统词典。"
     },
     "collaboration": {
       "title": "协作设置",
       "showCursors": "显示其他用户光标",
-      "showPresence": "显示在线状态"
+      "showCursorsHint": "显示协作者在画布上的指针及 Markdown/文本编辑器中的编辑光标，不影响实时同步。",
+      "showPresence": "显示在线状态",
+      "showPresenceHint": "在顶部栏和成员列表显示在线人数及在线/离线状态，不影响协作连接。"
     },
     "advanced": {
       "title": "高级设置",
-      "debugMode": "调试模式",
-      "clearCache": "清除缓存"
+      "debugModeHint": "应用没有独立的“调试模式”开关。开发插件入口、诊断信息和性能面板选项位于“开发者”分类。",
+      "imageCache": "图片缓存",
+      "imageCacheUsage": "当前用户：{usage} / {limit}，{entries} 张图片",
+      "imageCacheClear": "清除图片缓存",
+      "imageCacheClearing": "正在清除…",
+      "imageCacheConfirm": "确定清除当前用户的图片缓存吗？其他应用数据不会受影响。",
+      "imageCacheCleared": "当前用户的图片缓存已清除。",
+      "imageCacheFailed": "清除图片缓存失败，请重试。"
     },
     "plugins": {
       "removeInstalledConfirm": "确认移除已安装插件“{name}”吗？",
@@ -739,7 +789,7 @@
     "title": "关于 Constella",
     "subtitle": "开源 ⦁ 协作 ⦁ 无限可能",
     "version": "版本",
-    "description": "Constella 是一个可部署到自有服务器的安全实时协作无限画布应用，用于连接笔记、图形与多媒体。",
+    "description": "Constella 是一款可部署到自有服务器的实时协作画布，用于整理笔记、图形与多媒体内容。",
     "features": {
       "title": "功能特色",
       "crossPlatform": "跨平台桌面应用",
@@ -760,8 +810,9 @@
     },
     "tech": {
       "title": "技术栈",
-      "frontend": "前端：Vue 3 + Electron + TypeScript",
-      "backend": "后端：Node.js + Express + PostgreSQL",
+      "frontend": "前端：Vue 3 + Konva + TypeScript",
+      "desktop": "桌面端：Electron",
+      "backend": "后端：Node.js + Express + SQLite",
       "realtime": "实时协作：Yjs CRDT"
     },
     "authors": {

@@ -37,20 +37,31 @@ const baseFontSize = computed(() => {
     return fontSizeFromMetadata.value ?? 14
 })
 
+// The HTML overlay is sized in screen pixels by NodeContentOverlay. Keep the
+// renderer's typography in the same coordinate space so text scales together
+// with the Konva card while the camera zooms.
+const renderScale = computed(() => {
+    const value = Number(props.scale)
+    return Number.isFinite(value) && value > 0 ? value : 1
+})
+
+const scaledBaseFontSize = computed(() => baseFontSize.value * renderScale.value)
+
 const previewFontSize = computed(() => {
-    return Math.max(10, Math.round(baseFontSize.value * 0.8))
+    return scaledBaseFontSize.value * 0.8
 })
 
 const panelPadding = computed(() => {
-    return Math.max(6, Math.min(14, Math.round(baseFontSize.value * 0.6)))
+    return Math.max(0, Math.min(14 * renderScale.value, baseFontSize.value * 0.6 * renderScale.value))
 })
 
 const cardStyle = computed(() => ({
-    padding: `${panelPadding.value}px`
+    padding: `${panelPadding.value}px`,
+    gap: `${4 * renderScale.value}px`
 }))
 
 const textStyle = computed(() => ({
-    fontSize: `${baseFontSize.value}px`
+    fontSize: `${scaledBaseFontSize.value}px`
 }))
 
 const previewStyle = computed(() => ({
@@ -59,7 +70,7 @@ const previewStyle = computed(() => ({
 
 const fullStyle = computed(() => ({
     padding: `${panelPadding.value}px`,
-    fontSize: `${baseFontSize.value}px`
+    fontSize: `${scaledBaseFontSize.value}px`
 }))
 
 // 提取标题（第一行）

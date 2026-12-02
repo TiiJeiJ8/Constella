@@ -11,6 +11,42 @@ export interface ApiResponse<T = any> {
     errorCode?: string  // 错误码，用于前端多语言映射
 }
 
+export interface RoomSnapshotItem extends Record<string, unknown> {
+    id: string
+}
+
+export interface RoomSnapshotState {
+    nodes: RoomSnapshotItem[]
+    edges: RoomSnapshotItem[]
+}
+
+export interface RoomSnapshotSummary {
+    id: string
+    name: string
+    createdAt: string
+    auto: boolean
+}
+
+export interface RoomSnapshot extends RoomSnapshotSummary {
+    state: RoomSnapshotState
+}
+
+// HTTP response examples, inside the existing { code, message, data } envelope.
+// List: { code: 200, message: 'Snapshots retrieved', data: { snapshots: [
+//     { id: '<uuid>', name: 'Snapshot', createdAt: '<ISO date>', auto: false }
+// ] } }
+// Detail/create: { code: 200, message: 'Snapshot retrieved', data: { snapshot: {
+//     id: '<uuid>', name: 'Snapshot', createdAt: '<ISO date>', auto: false,
+//     state: { nodes: [{ id: 'node-1', x: 0, y: 0, width: 180, height: 120 }], edges: [] }
+// } } }
+export interface RoomSnapshotListData {
+    snapshots: RoomSnapshotSummary[]
+}
+
+export interface RoomSnapshotDetailData {
+    snapshot: RoomSnapshot
+}
+
 import { getAccessToken, getRefreshToken, getUserId, setAuthTokens } from '@/utils/storage'
 
 class ApiService {
@@ -108,6 +144,18 @@ class ApiService {
         }
 
         return response
+    }
+
+    /** Fetches an asset through an authenticated room route; callers cannot supply arbitrary URLs. */
+    async fetchAssetBlob(roomId: string, assetId: string, variant: 'original' | 'preview' = 'original'): Promise<Blob> {
+        const endpoint = variant === 'preview' ? 'preview' : 'file'
+        const url = `${this.baseUrl}/api/v1/rooms/${encodeURIComponent(roomId)}/assets/${encodeURIComponent(assetId)}/${endpoint}`
+        const response = await this.fetchWithAuth(url, {
+            method: 'GET',
+            headers: this.getAuthHeaders()
+        })
+        if (!response.ok) throw new Error(`Unable to fetch asset (${response.status})`)
+        return response.blob()
     }
 
     /**
@@ -226,14 +274,14 @@ class ApiService {
     /**
      * 用户登录
      */
-    async login(email: string, password: string): Promise<ApiResponse> {
+    async login(username: string, password: string): Promise<ApiResponse> {
         try {
             const response = await fetch(`${this.baseUrl}/api/v1/auth/login`, {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json'
                 },
-                body: JSON.stringify({ email, password })
+                body: JSON.stringify({ username, password })
             })
 
             const result = await response.json()
@@ -510,6 +558,24 @@ class ApiService {
                 success: false,
                 message: error.message || 'Network error'
             }
+        }
+    }
+
+    async getRoomCollaborationState(roomId: string): Promise<ApiResponse<{
+        generation: number
+        protocolVersion: number
+        authorization: { can_view: boolean; can_edit: boolean; role: string | null }
+    }>> {
+        try {
+            const response = await this.fetchWithAuth(`${this.baseUrl}/api/v1/rooms/${encodeURIComponent(roomId)}/collaboration-state`, {
+                method: 'GET',
+                headers: { Authorization: `Bearer ${getAccessToken()}` }
+            })
+            const result = await response.json()
+            if (!response.ok) return { success: false, code: response.status, message: result.message || 'Failed to get collaboration state' }
+            return { success: true, code: response.status, data: result.data }
+        } catch (error) {
+            return { success: false, message: error instanceof Error ? error.message : 'Failed to get collaboration state' }
         }
     }
 
@@ -1127,6 +1193,44 @@ class ApiService {
         } catch (error: any) {
             return { success: false, message: error.message || 'Network error' }
         }
+    }
+
+    private async requestRoomSnapshot<T>(roomId: string, suffix: string, options: RequestInit): Promise<ApiResponse<T>> {
+        try {
+            const response = await this.fetchWithAuth(
+                `${this.baseUrl}/api/v1/rooms/${encodeURIComponent(roomId)}/snapshots${suffix}`,
+                { ...options, headers: this.getAuthHeaders() }
+            )
+            const result = await response.json()
+            return response.ok
+                ? { success: true, code: result.code, message: result.message, data: result.data }
+                : { success: false, code: result.code || response.status, message: result.message, errorCode: result.data }
+        } catch (error: unknown) {
+            return { success: false, message: error instanceof Error ? error.message : 'Network error' }
+        }
+    }
+
+    async getRoomSnapshots(roomId: string): Promise<ApiResponse<RoomSnapshotListData>> {
+        return this.requestRoomSnapshot(roomId, '', { method: 'GET' })
+    }
+
+    async createRoomSnapshot(roomId: string, snapshot: Pick<RoomSnapshot, 'name' | 'auto' | 'state'>): Promise<ApiResponse<RoomSnapshotDetailData>> {
+        return this.requestRoomSnapshot(roomId, '', {
+            method: 'POST',
+            body: JSON.stringify(snapshot)
+        })
+    }
+
+    async getRoomSnapshot(roomId: string, snapshotId: string): Promise<ApiResponse<RoomSnapshotDetailData>> {
+        return this.requestRoomSnapshot(roomId, `/${encodeURIComponent(snapshotId)}`, { method: 'GET' })
+    }
+
+    async deleteRoomSnapshot(roomId: string, snapshotId: string): Promise<ApiResponse<{ success: boolean }>> {
+        return this.requestRoomSnapshot(roomId, `/${encodeURIComponent(snapshotId)}`, { method: 'DELETE' })
+    }
+
+    async restoreRoomSnapshot(roomId: string, snapshotId: string): Promise<ApiResponse<{ success: boolean; snapshotId: string }>> {
+        return this.requestRoomSnapshot(roomId, `/${encodeURIComponent(snapshotId)}/restore`, { method: 'POST' })
     }
 }
 

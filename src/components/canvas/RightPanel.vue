@@ -348,7 +348,7 @@
                 <div v-else-if="activePanel === 'history'" class="panel-section">
                     <h3 class="section-title">{{ t('canvas.panels.history') }}</h3>
                     <div class="section-content">
-                        <HistoryPanel :snapshots="snapshots" :can-create-snapshots="canManageSnapshots" :can-manage-snapshots="canManageSnapshots" @create-snapshot="$emit('snapshot-create', $event)" @restore-snapshot="$emit('snapshot-restore', $event)" @delete-snapshot="$emit('snapshot-delete', $event)" @preview-snapshot="$emit('snapshot-preview', $event)" />
+                        <HistoryPanel :snapshots="snapshots" :is-busy="snapshotBusy" :is-loading="snapshotsLoading" :load-error="snapshotsError" :can-create-snapshots="canManageSnapshots" :can-manage-snapshots="canManageSnapshots" @create-snapshot="$emit('snapshot-create', $event)" @restore-snapshot="$emit('snapshot-restore', $event)" @delete-snapshot="$emit('snapshot-delete', $event)" @preview-snapshot="$emit('snapshot-preview', $event)" @retry="$emit('snapshot-retry')" />
                     </div>
                 </div>
             </div>
@@ -377,10 +377,13 @@ const props = defineProps({
     allNodes: { type: Array, default: () => [] },
     allEdges: { type: Array, default: () => [] },
     assets: { type: Array, default: () => [] },
-    snapshots: { type: Array, default: () => [] }
+    snapshots: { type: Array, default: () => [] },
+    snapshotBusy: { type: Boolean, default: false },
+    snapshotsLoading: { type: Boolean, default: false },
+    snapshotsError: { type: String, default: '' }
 })
 
-const emit = defineEmits(['panel-change', 'toggle-collapse', 'node-kind-change', 'node-property-change', 'node-display-mode-change', 'node-content-metadata-change', 'node-select', 'node-zindex-change', 'edge-property-change', 'edge-select', 'edge-delete', 'asset-upload', 'asset-delete', 'asset-insert', 'asset-select', 'snapshot-create', 'snapshot-restore', 'snapshot-delete', 'snapshot-preview'])
+const emit = defineEmits(['panel-change', 'toggle-collapse', 'node-kind-change', 'node-property-change', 'node-display-mode-change', 'node-content-metadata-change', 'node-select', 'node-zindex-change', 'edge-property-change', 'edge-select', 'edge-delete', 'asset-upload', 'asset-delete', 'asset-insert', 'asset-select', 'snapshot-create', 'snapshot-restore', 'snapshot-delete', 'snapshot-preview', 'snapshot-retry'])
 
 const collapseTitle = computed(() => (locale.value === 'zh-CN' ? '切换右侧面板' : 'Toggle right panel'))
 const propertiesReadOnlyHint = computed(() => (locale.value === 'zh-CN' ? '当前为只读模式，可以查看属性，但不能修改画布内容。' : 'Read-only mode: you can inspect properties, but cannot edit the canvas.'))

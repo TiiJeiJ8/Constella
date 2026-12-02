@@ -2,7 +2,7 @@
     <div class="image-renderer" :class="displayMode">
         <img 
             v-if="imageSrc"
-            :src="imageSrc" 
+            :src="imageSrc"
             :alt="altText"
             @load="handleLoad"
             @error="handleError"
@@ -18,27 +18,98 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, watch } from 'vue'
+import { ref, computed, watch, onBeforeUnmount } from 'vue'
 import type { RendererProps } from '../index'
 import { apiService } from '../../services/api'
+import { imageCacheService } from '../../services/imageCache'
+import { getUserId } from '../../utils/storage'
 
 const props = defineProps<RendererProps>()
 
 const loading = ref(true)
 const error = ref(false)
+const imageSrc = ref('')
+let objectUrl = ''
+let requestId = 0
 
-// 处理 constella:// 协议为后端地址，动态获取 baseUrl
-function resolveConstellaUrl(url: string): string {
-    const backendPrefix = apiService.getBaseUrl();
-    if (url?.startsWith("constella://")) {
-        return backendPrefix + url.replace("constella://", "/");
-    }
-    return url;
+function revokeObjectUrl() {
+    if (objectUrl) URL.revokeObjectURL(objectUrl)
+    objectUrl = ''
+    imageSrc.value = ''
 }
 
-const imageSrc = computed(() => {
-    return resolveConstellaUrl(props.content?.data || '');
-})
+function legacyAssetIdentity() {
+    const metadata = props.content?.metadata || {}
+    const raw = props.content?.data || ''
+    const path = raw.replace(/^constella:\/\//, '/').replace(/^https?:\/\/[^/]+/, '')
+    const match = path.match(/\/uploads\/assets\/([^/]+)\/([^/.]+)/)
+    return {
+        roomId: String(metadata.roomId || match?.[1] || ''),
+        assetId: String(metadata.assetId || match?.[2] || '')
+    }
+}
+
+async function loadImage() {
+    const currentRequest = ++requestId
+    loading.value = true
+    error.value = false
+    revokeObjectUrl()
+    const metadata = props.content?.metadata || {}
+    const { roomId, assetId } = legacyAssetIdentity()
+    if (roomId && assetId) {
+        try {
+            let blob: Blob
+            const type = typeof metadata.type === 'string' ? metadata.type.toLowerCase() : ''
+            const previewCandidate = Boolean(metadata.previewUrl)
+                || !type
+                || ['image/jpeg', 'image/png', 'image/webp'].includes(type)
+            if (previewCandidate) {
+                try {
+                    blob = await imageCacheService.getOrFetch({
+                        serverUrl: apiService.getBaseUrl(),
+                        userId: getUserId() || 'anonymous',
+                        roomId,
+                        assetId,
+                        version: String(metadata.originalHash || metadata.version || metadata.uploadedAt || 'current'),
+                        variant: 'preview',
+                        fetchBlob: () => apiService.fetchAssetBlob(roomId, assetId, 'preview')
+                    })
+                } catch {
+                    blob = await imageCacheService.getOrFetch({
+                        serverUrl: apiService.getBaseUrl(),
+                        userId: getUserId() || 'anonymous',
+                        roomId,
+                        assetId,
+                        version: String(metadata.originalHash || metadata.version || metadata.uploadedAt || 'current'),
+                        variant: 'original',
+                        fetchBlob: () => apiService.fetchAssetBlob(roomId, assetId, 'original')
+                    })
+                }
+            } else {
+                blob = await imageCacheService.getOrFetch({
+                    serverUrl: apiService.getBaseUrl(),
+                    userId: getUserId() || 'anonymous',
+                    roomId,
+                    assetId,
+                    version: String(metadata.originalHash || metadata.version || metadata.uploadedAt || 'current'),
+                    variant: 'original',
+                    fetchBlob: () => apiService.fetchAssetBlob(roomId, assetId, 'original')
+                })
+            }
+            if (currentRequest !== requestId) return
+            objectUrl = URL.createObjectURL(blob)
+            imageSrc.value = objectUrl
+            return
+        } catch {
+            // Old node records may only have a static asset URL; fall back below.
+        }
+    }
+    if (currentRequest !== requestId) return
+    const raw = props.content?.data || ''
+    imageSrc.value = raw.startsWith('constella://')
+        ? `${apiService.getBaseUrl()}/${raw.replace(/^constella:\/\//, '')}`
+        : raw
+}
 
 // 替代文本
 const altText = computed(() => {
@@ -51,22 +122,27 @@ const displayMode = computed(() => {
     return props.displayMode || 'full'
 })
 
-// 图片加载成功
 function handleLoad() {
     loading.value = false
     error.value = false
 }
 
-// 图片加载失败
 function handleError() {
     loading.value = false
     error.value = true
 }
 
-// 监听 src 变化重置状态
-watch(imageSrc, () => {
-    loading.value = true
-    error.value = false
+watch([
+    () => props.content?.data,
+    () => props.content?.metadata?.assetId,
+    () => props.content?.metadata?.originalHash,
+    () => props.content?.metadata?.version,
+    () => props.content?.metadata?.uploadedAt,
+    () => props.content?.metadata?.previewUrl
+], loadImage, { immediate: true })
+onBeforeUnmount(() => {
+    requestId += 1
+    revokeObjectUrl()
 })
 </script>
 
@@ -78,7 +154,8 @@ watch(imageSrc, () => {
     align-items: center;
     justify-content: center;
     overflow: hidden;
-    background: rgba(0, 0, 0, 0.02);
+    /* Keep transparent images legible in both themes without changing their pixels. */
+    background: var(--image-node-bg, rgba(0, 0, 0, 0.02));
     border-radius: 4px;
 }
 
@@ -112,10 +189,5 @@ watch(imageSrc, () => {
 
 .error-text {
     font-size: 12px;
-}
-
-/* 深色主题适配 */
-html[data-theme='dark'] .image-renderer {
-    background: rgba(255, 255, 255, 0.02);
 }
 </style>

@@ -21,11 +21,14 @@ import { Editor } from './editor/index';
 
 import EventCenter from './event/index';
 import I18n from './i18n/index';
+import { getNodeAndOffset } from './selection/dom';
 import {
     injectSentinels,
     injectStateSentinels,
     locateSentinelOffsets,
     resolveSentinelCursor,
+    resolveStateSentinelCursor,
+    stripCursorSentinels,
 } from './selection/offsetCursor';
 import { getTOC } from './state/getTOC';
 import { isAnyListState, isAtxHeadingState, isCodeBlockState } from './state/types';
@@ -1229,6 +1232,53 @@ export class Muya {
             = this.editor.jsonState.getMarkdownFromState(sentinelState);
 
         return locateSentinelOffsets(sentinelMarkdown);
+    }
+
+    /**
+     * Resolve remote source positions to a detached DOM Range for measurement.
+     * Parsing occurs only in a throwaway state: no editor rebuild, history
+     * mutation, focus call or browser Selection update occurs here.
+     */
+    getRangeByOffset(indexCursor: IIndexCursor): Range | null {
+        const scrollPage = this.editor.scrollPage;
+        if (!scrollPage) return null;
+        const sentinelMarkdown = injectSentinels(this.getMarkdown(), indexCursor);
+        if (sentinelMarkdown == null) return null;
+        const state = this.editor.jsonState.markdownToState(sentinelMarkdown);
+        const cursor = resolveStateSentinelCursor(state);
+        if (!cursor) return null;
+        const resolve = (path: TBlockPath, offset: number) => {
+            const block = scrollPage.queryBlock([...path]);
+            if (!block?.isContent() || !block.domNode) return null;
+            let parsedText: unknown = state;
+            for (const segment of path) {
+                if (parsedText == null || typeof parsedText !== 'object') return null;
+                parsedText = (parsedText as Record<string | number, unknown>)[segment];
+            }
+            // A cursor inside structural syntax may change the throwaway parse.
+            // Never attach its coordinates to an unrelated live content block.
+            if (typeof parsedText !== 'string' || stripCursorSentinels(parsedText) !== block.text) return null;
+            const endpoint = getNodeAndOffset(block.domNode, Math.max(0, Math.min(block.text.length, offset)));
+            const maximum = endpoint.node.nodeType === Node.TEXT_NODE
+                ? endpoint.node.textContent?.length || 0 : endpoint.node.childNodes.length;
+            return { node: endpoint.node, offset: Math.min(maximum, endpoint.offset) };
+        };
+        const anchor = resolve(cursor.anchorPath, cursor.anchor.offset);
+        const focus = resolve(cursor.focusPath, cursor.focus.offset);
+        if (!anchor || !focus) return null;
+        const anchorRange = document.createRange();
+        anchorRange.setStart(anchor.node, anchor.offset);
+        anchorRange.collapse(true);
+        const focusRange = document.createRange();
+        focusRange.setStart(focus.node, focus.offset);
+        focusRange.collapse(true);
+        const backwards = anchorRange.compareBoundaryPoints(Range.START_TO_START, focusRange) > 0;
+        const result = document.createRange();
+        const start = backwards ? focus : anchor;
+        const end = backwards ? anchor : focus;
+        result.setStart(start.node, start.offset);
+        result.setEnd(end.node, end.offset);
+        return result;
     }
 
     /**

@@ -1,5 +1,8 @@
 <template>
-    <v-group>
+    <v-group
+        :config="{ name: 'canvas-edge', edgeId: edge.id }"
+        @contextmenu="handleContextMenu"
+    >
         <v-line
             v-if="edge.type === 'straight'"
             :config="straightLineConfig"
@@ -52,8 +55,9 @@ const props = defineProps<{
 }>()
 
 const emit = defineEmits<{
-    (e: 'click', edgeId: string): void
+    (e: 'click', edgeId: string, event: MouseEvent): void
     (e: 'dblclick', edgeId: string): void
+    (e: 'contextmenu', edgeId: string, event: MouseEvent): void
 }>()
 
 const sourcePoint = computed(() => {
@@ -274,11 +278,18 @@ const labelBgConfig = computed(() => {
     }
 })
 
-function handleClick() {
-    emit('click', props.edge.id)
+function handleClick(event: any) {
+    event.cancelBubble = true
+    emit('click', props.edge.id, event.evt)
 }
 
 function handleDblClick() {
     emit('dblclick', props.edge.id)
+}
+
+function handleContextMenu(event: any) {
+    event.cancelBubble = true
+    event.evt?.preventDefault?.()
+    if (event.evt) emit('contextmenu', props.edge.id, event.evt)
 }
 </script>

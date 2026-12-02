@@ -8,7 +8,7 @@
                         <div class="header-main">
                             <h3 class="members-title">{{ t('canvas.topBar.members') }}</h3>
                             <span class="members-count">{{ roomMembers.length }} {{ t('rooms.members') }}</span>
-                            <span class="header-presence">{{ presenceSummary }}</span>
+                            <span v-if="isPresenceVisible" class="header-presence">{{ presenceSummary }}</span>
                         </div>
                         <button class="close-btn" @click="$emit('update:modelValue', false)">
                             <svg class="close-icon" viewBox="0 0 24 24" aria-hidden="true">
@@ -38,7 +38,7 @@
                                 class="member-section"
                             >
                                 <div class="member-section-title">
-                                    <span class="section-dot" :class="{ online: section.key === 'online' }" />
+                                    <span v-if="isPresenceVisible" class="section-dot" :class="{ online: section.key === 'online' }" />
                                     <span>{{ section.label }}</span>
                                     <span class="section-count">{{ section.members.length }}</span>
                                 </div>
@@ -47,13 +47,14 @@
                                     v-for="member in section.members"
                                     :key="member.id"
                                     class="member-item"
-                                    :class="{ me: member.user_id === currentUserId, offline: !isMemberOnline(member) }"
+                                    :class="{ me: member.user_id === currentUserId, offline: isPresenceVisible && !isMemberOnline(member) }"
                                 >
                                     <div class="member-avatar-wrap">
                                         <div class="member-avatar" :style="{ background: getRandomColor(getMemberStableId(member)) }">
                                             {{ getMemberDisplayName(member).charAt(0).toUpperCase() }}
                                         </div>
                                         <span
+                                            v-if="isPresenceVisible"
                                             class="presence-dot"
                                             :class="{ online: isMemberOnline(member) }"
                                             :title="presenceLabel(member)"
@@ -167,11 +168,13 @@ const props = defineProps<{
     canManageMembers?: boolean
     canEditCanvas?: boolean
     canManageSnapshots?: boolean
+    showPresence?: boolean
 }>()
 
 defineEmits<{ (e: 'update:modelValue', value: boolean): void }>()
 
 const currentUserId = getUserId() || ''
+const isPresenceVisible = computed(() => props.showPresence !== false)
 const currentStoredUser = getStoredUser()
 const currentUsername = getUsername()?.trim() || ''
 
@@ -284,6 +287,10 @@ const onlineMembers = computed(() => filteredMembers.value.filter(member => isMe
 const offlineMembers = computed(() => filteredMembers.value.filter(member => !isMemberOnline(member)))
 
 const memberSections = computed(() => {
+    if (!isPresenceVisible.value) {
+        return [{ key: 'all' as const, label: t('rooms.members'), members: filteredMembers.value }]
+    }
+
     const sections: Array<{ key: 'online' | 'offline'; label: string; members: RoomMemberItem[] }> = []
 
     if (onlineMembers.value.length) {

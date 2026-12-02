@@ -1,10 +1,11 @@
 <template>
     <Teleport to="body">
-        <div class="quote-editor-overlay" tabindex="-1" @click.self="$emit('close')" @keydown.esc.stop="$emit('close')">
+        <Transition name="plugin-editor" appear @after-leave="$emit('close')">
+        <div v-if="isOpen" class="quote-editor-overlay" tabindex="-1" @click.self="closeEditor" @keydown.esc.stop="closeEditor">
             <div class="quote-editor">
                 <div class="editor-header">
                     <h3>{{ t('plugins.quoteCard.editor.title') }}</h3>
-                    <button class="close-btn" :title="t('plugins.quoteCard.editor.close')" @click="$emit('close')">×</button>
+                    <button class="close-btn" :title="t('plugins.quoteCard.editor.close')" @click="closeEditor">×</button>
                 </div>
 
                 <div class="editor-body">
@@ -20,11 +21,12 @@
                 </div>
 
                 <div class="editor-footer">
-                    <button class="btn btn-secondary" @click="$emit('close')">{{ t('plugins.quoteCard.editor.cancel') }}</button>
+                    <button class="btn btn-secondary" @click="closeEditor">{{ t('plugins.quoteCard.editor.cancel') }}</button>
                     <button v-if="!readOnly" class="btn btn-primary" @click="save">{{ t('plugins.quoteCard.editor.save') }}</button>
                 </div>
             </div>
         </div>
+        </Transition>
     </Teleport>
 </template>
 
@@ -47,6 +49,12 @@ const emit = defineEmits<{
 const { t } = useI18n()
 const draft = ref(String(props.content?.data || ''))
 const author = ref(String(props.content?.metadata?.author || ''))
+const isOpen = ref(true)
+
+function closeEditor() {
+    if (!isOpen.value) return
+    isOpen.value = false
+}
 
 function save() {
     if (props.readOnly) return
@@ -58,7 +66,7 @@ function save() {
             author: author.value
         }
     })
-    emit('close')
+    closeEditor()
 }
 </script>
 
@@ -72,7 +80,25 @@ function save() {
     justify-content: center;
     padding: 24px;
     background: var(--dialog-backdrop);
-    backdrop-filter: blur(8px);
+    backdrop-filter: blur(var(--modal-backdrop-blur, 8px));
+    -webkit-backdrop-filter: blur(var(--modal-backdrop-blur, 8px));
+}
+
+.plugin-editor-enter-active,
+.plugin-editor-leave-active {
+    transition: opacity 180ms ease;
+}
+.plugin-editor-enter-active .quote-editor,
+.plugin-editor-leave-active .quote-editor {
+    transition: transform 180ms cubic-bezier(0.2, 0.9, 0.2, 1);
+}
+.plugin-editor-enter-from,
+.plugin-editor-leave-to {
+    opacity: 0;
+}
+.plugin-editor-enter-from .quote-editor,
+.plugin-editor-leave-to .quote-editor {
+    transform: translateY(10px) scale(0.98);
 }
 
 .quote-editor {

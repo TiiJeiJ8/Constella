@@ -77,41 +77,32 @@
 
 .header-section {
     text-align: center;
-    margin-bottom: 48px;
-}
-
-.title-icon-row {
-    display: inline-flex;
-    align-items: center;
-    gap: 10px;
-    padding: 6px 12px;
-    margin-bottom: 14px;
-    border-radius: 999px;
-    background: var(--bg-secondary);
-    color: var(--text-secondary);
-    font-size: 0.86rem;
-    font-weight: 700;
+    margin-bottom: 42px;
 }
 
 .title {
-    font-size: 3.5rem;
+    font-size: clamp(2rem, 5vw, 3rem);
     font-weight: 700;
     color: var(--text-primary);
-    margin-bottom: 12px;
+    margin: 0 0 8px;
     letter-spacing: -0.02em;
+    user-select: none;
 }
 
 .subtitle {
-    font-size: 1.25rem;
+    font-size: 1.05rem;
     color: var(--text-secondary);
     font-weight: 400;
-    margin-bottom: 8px;
+    margin: 0 0 8px;
+    user-select: none;
 }
 
 .version {
     font-size: 0.9rem;
     color: var(--text-tertiary);
     font-weight: 500;
+    margin: 0;
+    user-select: none;
 }
 
 .description-section,
@@ -132,13 +123,21 @@
 .section-title {
     display: flex;
     align-items: center;
-    justify-content: center;
-    gap: 8px;
-    font-size: 1.5rem;
+    gap: 12px;
+    font-size: 1.35rem;
     font-weight: 600;
     color: var(--text-primary);
     margin-bottom: 24px;
-    text-align: center;
+    text-align: left;
+}
+
+.section-title::before {
+    content: '';
+    width: 4px;
+    height: 22px;
+    flex: 0 0 auto;
+    border-radius: 999px;
+    background: var(--accent-primary);
 }
 
 /* ==================== 功能介绍 ==================== */
@@ -174,7 +173,12 @@
     align-items: center;
     justify-content: center;
     flex-shrink: 0;
-    font-size: 1.25rem;
+    color: var(--text-primary);
+}
+
+.feature-icon svg {
+    width: 21px;
+    height: 21px;
 }
 
 .feature-canvas {
@@ -206,12 +210,6 @@
     font-size: 0.92rem;
     color: var(--text-primary);
     font-weight: 700;
-}
-
-.feature-desc {
-    color: var(--text-secondary);
-    font-size: 0.82rem;
-    line-height: 1.5;
 }
 
 /* ==================== 技术与作者 ==================== */
@@ -410,12 +408,8 @@
         padding: 60px 20px 40px;
     }
 
-    .title {
-        font-size: 2.5rem;
-    }
-
     .subtitle {
-        font-size: 1rem;
+        font-size: 0.95rem;
     }
 
     .features-grid {
@@ -431,5 +425,24 @@
         left: 12px;
         padding: 8px 16px;
         font-size: 0.85rem;
+    }
+}
+
+@media (max-width: 520px) {
+    .main-content {
+        padding: 64px 16px 32px;
+    }
+
+    .header-section {
+        margin-bottom: 36px;
+    }
+
+    .section-title {
+        font-size: 1.2rem;
+    }
+
+    .features-grid,
+    .license-list {
+        grid-template-columns: 1fr;
     }
 }

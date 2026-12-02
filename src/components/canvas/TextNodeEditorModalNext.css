@@ -20,8 +20,8 @@
     justify-content: center;
     padding: 24px;
     background: var(--text-editor-backdrop);
-    backdrop-filter: blur(8px);
-    animation: text-next-fade-in 140ms ease-out;
+    backdrop-filter: blur(var(--modal-backdrop-blur, 8px));
+    -webkit-backdrop-filter: blur(var(--modal-backdrop-blur, 8px));
 }
 
 .text-next-dialog {
@@ -36,7 +36,32 @@
     background: var(--text-editor-shell);
     color: var(--text-editor-text);
     box-shadow: var(--text-editor-shadow);
-    animation: text-next-pop-in 180ms cubic-bezier(0.2, 0.9, 0.2, 1);
+}
+
+.text-next-enter-active,
+.text-next-leave-active {
+    transition: opacity 180ms ease;
+}
+.text-next-enter-active .text-next-dialog,
+.text-next-leave-active .text-next-dialog {
+    transition: transform 180ms cubic-bezier(0.2, 0.9, 0.2, 1);
+}
+.text-next-enter-from,
+.text-next-leave-to {
+    opacity: 0;
+}
+.text-next-enter-from .text-next-dialog,
+.text-next-leave-to .text-next-dialog {
+    transform: translateY(10px) scale(0.98);
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .text-next-enter-active,
+    .text-next-leave-active,
+    .text-next-enter-active .text-next-dialog,
+    .text-next-leave-active .text-next-dialog {
+        transition-duration: 1ms;
+    }
 }
 
 .text-next-header {
@@ -60,6 +85,39 @@
     margin-top: 2px;
     color: var(--text-editor-muted);
     font-size: 12px;
+}
+
+.text-next-remote-cursors {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+    margin-top: 6px;
+}
+
+.text-next-remote-cursor {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    max-width: 220px;
+    padding: 2px 7px 2px 5px;
+    border: 1px solid color-mix(in srgb, var(--remote-cursor-color) 35%, var(--text-editor-border));
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--remote-cursor-color) 11%, transparent);
+    color: var(--text-editor-muted);
+    font-size: 11px;
+    line-height: 1.35;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.text-next-remote-dot {
+    width: 7px;
+    height: 7px;
+    flex: 0 0 auto;
+    border-radius: 50%;
+    background: var(--remote-cursor-color);
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--remote-cursor-color) 17%, transparent);
 }
 
 .text-next-actions,
@@ -166,6 +224,7 @@
 }
 
 .text-next-body {
+    position: relative;
     flex: 1 1 auto;
     min-height: 0;
     padding: 0;

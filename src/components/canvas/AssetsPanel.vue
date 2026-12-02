@@ -326,7 +326,7 @@ function formatSize(bytes) {
     align-items: center;
     gap: 8px;
     padding: 16px;
-    background: var(--bg-secondary);
+    background: var(--assets-upload-bg, var(--bg-secondary));
     border: 2px dashed var(--border-color);
     border-radius: 8px;
     transition: all 0.2s;
@@ -334,7 +334,7 @@ function formatSize(bytes) {
 
 .upload-area:hover {
     border-color: var(--color-primary);
-    background: var(--color-primary-hover-bg);
+    background: var(--assets-upload-hover-bg, var(--color-primary-hover-bg));
 }
 
 .upload-area.disabled {
@@ -344,7 +344,7 @@ function formatSize(bytes) {
 
 .upload-area.disabled:hover {
     border-color: var(--border-color);
-    background: var(--bg-secondary);
+    background: var(--assets-upload-bg, var(--bg-secondary));
 }
 
 .file-input {
@@ -424,7 +424,7 @@ function formatSize(bytes) {
     position: relative;
     display: flex;
     flex-direction: column;
-    background: var(--bg-secondary);
+    background: var(--assets-card-bg, var(--bg-secondary));
     border: 1px solid var(--border-color);
     border-radius: 8px;
     overflow: hidden;
@@ -455,7 +455,7 @@ function formatSize(bytes) {
     display: flex;
     align-items: center;
     justify-content: center;
-    background: var(--bg-tertiary);
+    background: var(--assets-preview-bg, var(--bg-tertiary));
     overflow: hidden;
 }
 
@@ -500,7 +500,7 @@ function formatSize(bytes) {
     display: flex;
     align-items: center;
     justify-content: center;
-    background: rgba(0, 0, 0, 0.5);
+    background: var(--assets-delete-bg, rgba(0, 0, 0, 0.5));
     color: white;
     border: none;
     border-radius: 4px;
@@ -538,7 +538,7 @@ function formatSize(bytes) {
     justify-content: center;
     gap: 6px;
     padding: 8px 12px;
-    background: var(--bg-secondary);
+    background: var(--assets-action-bg, var(--bg-secondary));
     border: 1px solid var(--border-color);
     border-radius: 6px;
     font-size: 12px;

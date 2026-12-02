@@ -76,6 +76,7 @@ import RoomsView from '@/views/RoomsView.vue'
 import RecentView from '@/views/RecentView.vue'
 import FavoritesView from '@/views/FavoritesView.vue'
 import { clearAuthStorage } from '@/utils/storage'
+import { imageCacheService } from '@/services/imageCache'
 
 const { t } = useI18n()
 
@@ -153,11 +154,13 @@ function handleDisconnect() {
 }
 
 function confirmLogout() {
+    void imageCacheService.clearCurrentUser().catch(() => undefined)
     clearAuthStorage()
     emit('navigate', 'login')
 }
 
 function confirmDisconnect() {
+    void imageCacheService.clearCurrentUser().catch(() => undefined)
     localStorage.removeItem('serverUrl')
     clearAuthStorage()
     emit('navigate', 'home')

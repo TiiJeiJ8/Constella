@@ -81,13 +81,20 @@ export function useYjsEdges(options: UseYjsEdgesOptions) {
      * 初始化
      */
     function initialize() {
+        const nextDoc = getDoc()
+        if (edgesMap && doc !== nextDoc) {
+            // Move the deep observer if the owning room composable provides
+            // a replacement Y.Doc instance.
+            destroy()
+        }
+
         if (edgesMap) {
             // 已初始化，仅同步数据
             syncFromYjs()
             return
         }
 
-        doc = getDoc()
+        doc = nextDoc
         if (!doc) {
             console.warn('[useYjsEdges] Doc not available')
             return

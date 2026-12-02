@@ -43,6 +43,7 @@
     --color-primary-selected-bg: rgba(var(--color-primary-rgb), 0.1);
     --color-primary-selection-ring: rgba(var(--color-primary-rgb), 0.2);
     --modal-backdrop: rgba(0, 0, 0, 0.5);
+    --modal-backdrop-blur: 8px;
     --control-hover-bg: rgba(0, 0, 0, 0.05);
     --control-muted-bg: rgba(0, 0, 0, 0.05);
 
@@ -64,6 +65,15 @@
     --canvas-panel-bg: rgba(255, 255, 255, 0.95);
     --canvas-toolbar-bg: rgba(255, 255, 255, 0.9);
     --canvas-statusbar-bg: rgba(255, 255, 255, 0.85);
+
+    /* 图片节点与资源面板表面。单独命名后由明暗主题统一调整，避免组件内散落半透明黑白值。 */
+    --image-node-bg: #f3f5f8;
+    --assets-upload-bg: rgba(255, 255, 255, 0.72);
+    --assets-upload-hover-bg: rgba(var(--color-primary-rgb), 0.07);
+    --assets-card-bg: rgba(255, 255, 255, 0.72);
+    --assets-preview-bg: #f5f7fa;
+    --assets-delete-bg: rgba(15, 23, 42, 0.62);
+    --assets-action-bg: rgba(255, 255, 255, 0.72);
 
     --dialog-backdrop: rgba(15, 23, 42, 0.5);
     --dialog-bg: #ffffff;
@@ -117,6 +127,15 @@ html[data-theme='dark'] {
     --canvas-panel-bg: rgba(30, 30, 30, 0.95);
     --canvas-toolbar-bg: rgba(30, 30, 30, 0.9);
     --canvas-statusbar-bg: rgba(30, 30, 30, 0.85);
+
+    /* 深色表面保持与画布节点、右侧面板的层级差异，并为透明图片提供稳定背景。 */
+    --image-node-bg: #24272b;
+    --assets-upload-bg: rgba(45, 45, 45, 0.9);
+    --assets-upload-hover-bg: rgba(var(--color-primary-rgb), 0.16);
+    --assets-card-bg: rgba(45, 45, 45, 0.88);
+    --assets-preview-bg: #232529;
+    --assets-delete-bg: rgba(0, 0, 0, 0.72);
+    --assets-action-bg: rgba(45, 45, 45, 0.88);
 
     --dialog-backdrop: rgba(10, 10, 10, 0.68);
     --dialog-bg: #2d2d2d;

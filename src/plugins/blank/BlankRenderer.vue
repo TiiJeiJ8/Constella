@@ -1,8 +1,8 @@
 <template>
     <div class="blank-renderer" :style="containerStyle">
-        <div class="blank-placeholder">
-            <span class="icon">+</span>
-            <span class="hint">{{ t('canvas.node.defaultContent') }}</span>
+        <div class="blank-placeholder" :style="placeholderStyle">
+            <span class="icon" :style="iconStyle">+</span>
+            <span class="hint" :style="hintStyle">{{ t('canvas.node.defaultContent') }}</span>
         </div>
     </div>
 </template>
@@ -18,11 +18,29 @@ const props = defineProps<{
     content: NodeContent
     width: number
     height: number
+    scale?: number
 }>()
+
+const renderScale = computed(() => {
+    const value = Number(props.scale)
+    return Number.isFinite(value) && value > 0 ? value : 1
+})
 
 const containerStyle = computed(() => ({
     width: `${props.width}px`,
     height: `${props.height}px`
+}))
+
+const iconStyle = computed(() => ({
+    fontSize: `${24 * renderScale.value}px`
+}))
+
+const hintStyle = computed(() => ({
+    fontSize: `${11 * renderScale.value}px`
+}))
+
+const placeholderStyle = computed(() => ({
+    gap: `${4 * renderScale.value}px`
 }))
 </script>
 

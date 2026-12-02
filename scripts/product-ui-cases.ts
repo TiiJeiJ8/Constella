@@ -1,0 +1,119 @@
+import { createApp, h, nextTick, reactive } from 'vue'
+import ContextMenu from '../src/components/base/ContextMenu.vue'
+import UpdateNotice from '../src/components/base/UpdateNotice.vue'
+import {
+    extractReleaseSummary, readUpdateReminderPreferences, saveUpdateReminderPreferences,
+    shouldShowAutomaticUpdateNotice
+} from '../src/utils/releaseUpdates'
+import { clearCanvasSession, readCanvasSession, saveCanvasSession } from '../src/utils/canvasSession'
+import '../src/style.css'
+
+function assert(condition: unknown, label: string): asserts condition {
+    if (!condition) throw new Error(label)
+}
+// Hidden Chromium windows may suppress animation frames. Vue's update queue
+// plus a timer covers DOM/focus work without depending on compositor visibility.
+const settle = async () => { await nextTick(); await new Promise(resolve => setTimeout(resolve, 40)) }
+const key = (value: string) => {
+    const event = new KeyboardEvent('keydown', { key: value, bubbles: true, cancelable: true })
+    window.dispatchEvent(event)
+    return event
+}
+
+let snapshotApp: ReturnType<typeof createApp> | null = null
+export async function showUpdateSnapshot(locale: string, theme: string) {
+    snapshotApp?.unmount()
+    document.documentElement.setAttribute('data-theme', theme)
+    const host = document.createElement('div'); document.body.append(host)
+    snapshotApp = createApp(UpdateNotice, { modelValue: true, locale, update: {
+        currentVersion: '1.4.2', latestVersion: '1.5.0', publishedAt: '2026-12-01T00:00:00Z',
+        summary: locale === 'zh-CN' ? ['• 图片查看器支持缩放、平移和原图缓存。', '• 改善多人文本协作与离线恢复。'] : ['• Zoom, pan and cache original images in the image viewer.', '• Improved collaborative editing and offline recovery.'],
+        releaseTag: 'v1.5.0', releaseUrl: 'https://github.com/TiiJeiJ8/Constella/releases/tag/v1.5.0'
+    } })
+    snapshotApp.mount(host); await settle()
+}
+
+export async function run(capture: (name: string) => Promise<void> = async () => {}) {
+    document.documentElement.setAttribute('data-theme', 'light')
+    const root = document.createElement('div')
+    document.body.append(root)
+    const menu = reactive({ open: false, x: innerWidth - 1, y: innerHeight - 1 })
+    const selections: string[] = []
+    let dismissals = 0
+    const app = createApp({ render: () => h(ContextMenu, {
+        ...menu,
+        items: [{ id: 'first', label: 'Copy' }, { id: 'disabled', label: 'Disabled', disabled: true }, { id: 'last', label: 'Delete', danger: true }],
+        onSelect: (id: string) => selections.push(id),
+        onDismiss: () => { dismissals++; menu.open = false }
+    }) })
+    app.mount(root)
+    await settle()
+    for (const value of ['ArrowDown', 'ArrowUp', 'Home', 'End', 'Enter', ' ', 'Escape']) {
+        assert(!key(value).defaultPrevented, `Closed menu consumed ${value}`)
+    }
+    assert(!selections.length && dismissals === 0, 'Closed menu activated actions')
+    menu.open = true
+    await settle()
+    const box = document.querySelector('.ct-context-menu')!.getBoundingClientRect()
+    assert(box.left >= 0 && box.top >= 0 && box.right <= innerWidth && box.bottom <= innerHeight, 'Menu overflowed screen edge')
+    assert(document.activeElement?.textContent?.includes('Copy'), 'Initial menu focus missing')
+    await capture('menu-edge-light')
+    assert(key('ArrowDown').defaultPrevented, 'Open menu did not handle ArrowDown')
+    assert(document.activeElement?.textContent?.includes('Delete'), 'Disabled item was not skipped')
+    key('Home'); assert(document.activeElement?.textContent?.includes('Copy'), 'Home focus failed')
+    key('End'); key('Enter')
+    await settle()
+    assert(selections.join(',') === 'last' && !menu.open, 'Enter did not select and close menu')
+    menu.open = true; await settle(); key('Escape'); await settle()
+    assert(!menu.open && selections.length === 1, 'Escape selected an action')
+    menu.open = true; await settle()
+    document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))
+    await settle(); assert(!menu.open, 'Outside click did not close menu')
+    app.unmount(); root.remove()
+
+    const updateRoot = document.createElement('div'); document.body.append(updateRoot)
+    const state = reactive({ modelValue: true, locale: 'zh-CN' })
+    const actions: Array<{ action: string; remindTomorrow: boolean; ignoreVersion: boolean; version: string }> = []
+    const update = {
+        currentVersion: '1.4.2', latestVersion: '1.5.0', publishedAt: '2026-12-01T00:00:00Z',
+        summary: ['<img src=x onerror=window.__unsafe=1>', '**literal**'], releaseTag: 'v1.5.0',
+        releaseUrl: 'https://github.com/TiiJeiJ8/Constella/releases/tag/v1.5.0'
+    }
+    const updateApp = createApp({ render: () => h(UpdateNotice, {
+        ...state, update,
+        onDismiss: (value: object) => { actions.push({ action: 'dismiss', ...value } as typeof actions[number]); state.modelValue = false },
+        onOpenRelease: (value: object) => { actions.push({ action: 'release', ...value } as typeof actions[number]); state.modelValue = false }
+    }) })
+    updateApp.mount(updateRoot); await settle()
+    assert(document.querySelector('.update-dialog h2')?.textContent === '发现新版本', 'Chinese update dialog missing')
+    assert(document.querySelectorAll('.update-notes img,.update-notes script').length === 0, 'Release text created unsafe HTML')
+    await capture('update-zh-light')
+    const checks = Array.from(document.querySelectorAll<HTMLInputElement>('.update-reminders input'))
+    checks.forEach(input => input.click())
+    document.querySelector<HTMLButtonElement>('.update-button.secondary')!.click()
+    await settle()
+    assert(actions[0]?.remindTomorrow && actions[0]?.ignoreVersion && actions[0]?.version === '1.5.0', 'Reminder choices missing')
+    saveUpdateReminderPreferences({ remindAfterDate: '2026-12-01', ignoredVersion: '1.5.0' })
+    const persisted = readUpdateReminderPreferences()
+    assert(!shouldShowAutomaticUpdateNotice(persisted, '1.5.0', new Date(2026, 11, 2)), 'Ignored release reappeared')
+    assert(shouldShowAutomaticUpdateNotice(persisted, '1.5.1', new Date(2026, 11, 2)), 'New release was suppressed')
+    state.locale = 'en-US'; state.modelValue = true
+    await settle()
+    assert(document.querySelector('.update-dialog h2')?.textContent === 'A new version is available', 'English dialog missing')
+    document.documentElement.setAttribute('data-theme', 'dark')
+    await capture('update-en-dark')
+    assert(Array.from(document.querySelectorAll<HTMLInputElement>('.update-reminders input')).every(input => !input.checked), 'Reminder choices leaked into reopened dialog')
+    document.querySelector<HTMLButtonElement>('.update-button.primary')!.click()
+    await settle(); assert(actions[1]?.action === 'release', 'Full release action missing')
+    updateApp.unmount(); updateRoot.remove()
+
+    const scope = { serverUrl: 'https://server.test/', userId: 'test-user' }
+    saveCanvasSession(scope, 'offline-room')
+    assert(readCanvasSession(scope) === 'offline-room', 'Canvas session not persisted')
+    assert(!readCanvasSession({ ...scope, userId: 'another-user' }), 'Canvas session crossed user boundary')
+    assert(!readCanvasSession({ ...scope, serverUrl: 'https://other.test' }), 'Canvas session crossed server boundary')
+    clearCanvasSession(); assert(!readCanvasSession(scope), 'Canvas session not cleared')
+    assert(extractReleaseSummary("## What's changed\n- viewer\n## Downloads\nignored", 'en-US').join() === '• viewer', 'English section extraction failed')
+    return { menuKeyboard: true, menuClosedKeyboard: true, menuEdgePosition: true, menuOutsideEscape: true,
+        releaseDialogLocales: true, safeReleaseText: true, reminderPersistence: true, manualReopen: true, canvasSessionIsolation: true }
+}

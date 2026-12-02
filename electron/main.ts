@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, shell, screen } from 'electron'
+import { app, BrowserWindow, clipboard, dialog, ipcMain, nativeImage, shell, screen } from 'electron'
 import path from 'path'
 import fs from 'fs'
 import os from 'os'
@@ -6,6 +6,13 @@ import { fileURLToPath } from 'url'
 import { dirname } from 'path'
 import { spawn, ChildProcess } from 'child_process'
 import Bonjour, { Service } from 'bonjour-service'
+import {
+    createReleaseUrl,
+    lookupLatestRelease,
+    type GithubReleaseResponse,
+    type ReleaseLocale,
+    type UpdateCheckResult
+} from '../src/utils/releaseUpdates'
 import type {
     DevelopmentPluginRecord,
     InstalledPluginRecord,
@@ -13,10 +20,12 @@ import type {
     PluginPackageManifest
 } from '../src/plugins/package'
 import {
+    CONSTELLA_PLUGIN_API_VERSION,
     PLUGIN_ARCHIVE_EXTENSION,
     PLUGIN_DEVELOPMENT_FILE,
     PLUGIN_INSTALLATION_FILE,
-    PLUGIN_MANIFEST_FILE
+    PLUGIN_MANIFEST_FILE,
+    isConstellaVersionCompatible
 } from '../src/plugins/package'
 
 const __filename = fileURLToPath(import.meta.url)
@@ -32,6 +41,70 @@ const DISCOVERY_FALLBACK_TIMEOUT_MS = 220
 const PLUGIN_SCAN_DIR = 'plugins'
 const PLUGIN_INSTALL_DIR = 'installed'
 const PLUGIN_ARCHIVE_DIR = 'archives'
+const MAX_CLIPBOARD_IMAGE_BYTES = 20 * 1024 * 1024
+const GITHUB_LATEST_RELEASE_API = 'https://api.github.com/repos/TiiJeiJ8/Constella/releases/latest'
+
+interface GithubReleaseCache {
+    etag: string | null
+    release: GithubReleaseResponse
+    checkedAt: string
+}
+
+function getUpdateCachePath(): string {
+    return path.join(app.getPath('userData'), 'update-check-cache.json')
+}
+
+function readUpdateCache(): GithubReleaseCache | null {
+    try {
+        const parsed = JSON.parse(fs.readFileSync(getUpdateCachePath(), 'utf8')) as Partial<GithubReleaseCache>
+        if (!parsed.release || typeof parsed.release.tag_name !== 'string') return null
+        return {
+            etag: typeof parsed.etag === 'string' ? parsed.etag : null,
+            release: parsed.release,
+            checkedAt: typeof parsed.checkedAt === 'string' ? parsed.checkedAt : ''
+        }
+    } catch {
+        return null
+    }
+}
+
+async function checkForApplicationUpdate(localeInput: unknown): Promise<UpdateCheckResult> {
+    const locale: ReleaseLocale = localeInput === 'en-US' ? 'en-US' : 'zh-CN'
+    const cached = readUpdateCache()
+    const lookup = await lookupLatestRelease({
+        url: GITHUB_LATEST_RELEASE_API,
+        currentVersion: app.getVersion(),
+        locale,
+        fetcher: (url, init) => fetch(url, init),
+        cached: cached ? { etag: cached.etag, release: cached.release } : null,
+        signal: AbortSignal.timeout(10000)
+    })
+
+    if (lookup.cacheUpdated && lookup.cache) {
+        const nextCache: GithubReleaseCache = {
+            ...lookup.cache,
+            checkedAt: new Date().toISOString()
+        }
+        const cachePath = getUpdateCachePath()
+        const tempPath = `${cachePath}.tmp`
+        try {
+            fs.writeFileSync(tempPath, JSON.stringify(nextCache), 'utf8')
+            fs.renameSync(tempPath, cachePath)
+        } catch (error) {
+            console.warn('[Updates] Could not persist update-check cache:', error)
+            try {
+                fs.rmSync(tempPath, { force: true })
+            } catch {
+                // The update result remains usable even if cache cleanup fails.
+            }
+        }
+    }
+
+    if (lookup.result.status === 'unavailable') {
+        console.warn('[Updates] GitHub release check unavailable')
+    }
+    return lookup.result
+}
 
 interface LanServerDescriptor {
     id: string
@@ -320,6 +393,26 @@ function parsePluginManifest(raw: unknown): PluginPackageManifest {
         throw new Error('Plugin manifest must include at least one node definition')
     }
 
+    if (raw.engine !== undefined && !isPlainObject(raw.engine)) {
+        throw new Error('Plugin engine must be an object')
+    }
+    if (isPlainObject(raw.engine) && raw.engine.constella !== undefined && typeof raw.engine.constella !== 'string') {
+        throw new Error('Plugin engine.constella must be a version range string')
+    }
+
+    if (raw.permissions !== undefined && !Array.isArray(raw.permissions)) {
+        throw new Error('Plugin permissions must be an array')
+    }
+
+    const permissions = raw.permissions === undefined
+        ? undefined
+        : raw.permissions.map((permission, index) => {
+            if (typeof permission !== 'string' || !permission.trim()) {
+                throw new Error(`Plugin permission #${index + 1} must be a non-empty string`)
+            }
+            return permission.trim()
+        })
+
     const manifest: PluginPackageManifest = {
         id: String(raw.id || '').trim(),
         name: String(raw.name || '').trim(),
@@ -327,8 +420,11 @@ function parsePluginManifest(raw: unknown): PluginPackageManifest {
         description: typeof raw.description === 'string' ? raw.description : undefined,
         author: typeof raw.author === 'string' ? raw.author : undefined,
         homepage: typeof raw.homepage === 'string' ? raw.homepage : undefined,
-        engine: isPlainObject(raw.engine) && typeof raw.engine.constella === 'string'
-            ? { constella: raw.engine.constella }
+        engine: isPlainObject(raw.engine)
+            ? {
+                constella: typeof raw.engine.constella === 'string' ? raw.engine.constella : undefined,
+                pluginApi: typeof raw.engine.pluginApi === 'number' ? raw.engine.pluginApi : undefined
+            }
             : undefined,
         nodes: nodes.map((node, index) => {
             if (!isPlainObject(node)) {
@@ -365,9 +461,12 @@ function parsePluginManifest(raw: unknown): PluginPackageManifest {
                     .map(([locale, filePath]) => [locale, filePath as string])
             )
             : undefined,
-        permissions: Array.isArray(raw.permissions)
-            ? raw.permissions.map(permission => String(permission))
-            : undefined
+        permissions
+    }
+
+    if (isPlainObject(raw.engine) && raw.engine.pluginApi !== undefined &&
+        (typeof raw.engine.pluginApi !== 'number' || !Number.isInteger(raw.engine.pluginApi) || raw.engine.pluginApi < 1)) {
+        throw new Error('Plugin engine.pluginApi must be a positive integer')
     }
 
     if (!manifest.id || !manifest.name || !manifest.version) {
@@ -380,6 +479,41 @@ function parsePluginManifest(raw: unknown): PluginPackageManifest {
 async function readPluginManifest(manifestPath: string): Promise<PluginPackageManifest> {
     const raw = JSON.parse(await fs.promises.readFile(manifestPath, 'utf8'))
     return parsePluginManifest(raw)
+}
+
+function assertPluginCompatibility(manifest: PluginPackageManifest): void {
+    const requestedApi = manifest.engine?.pluginApi
+    if (requestedApi !== undefined && requestedApi !== CONSTELLA_PLUGIN_API_VERSION) {
+        throw new Error(`Plugin requires Constella plugin API ${requestedApi}; this app supports ${CONSTELLA_PLUGIN_API_VERSION}`)
+    }
+    if (!isConstellaVersionCompatible(manifest.engine?.constella, app.getVersion())) {
+        throw new Error(`Plugin requires Constella ${manifest.engine?.constella}; current version is ${app.getVersion()}`)
+    }
+}
+
+async function confirmPluginTrust(ownerWindow: BrowserWindow | null, manifest: PluginPackageManifest): Promise<boolean> {
+    const isChinese = app.getLocale().toLowerCase().startsWith('zh')
+    const declaredPermissions = manifest.permissions?.length
+        ? manifest.permissions.join(', ')
+        : (isChinese ? '无' : 'None')
+    const options = {
+        type: 'warning' as const,
+        title: isChinese ? '安装第三方插件' : 'Install third-party plugin',
+        message: isChinese
+            ? `确定信任并安装“${manifest.name}”吗？`
+            : `Do you trust and want to install “${manifest.name}”?`,
+        detail: isChinese
+            ? `插件代码会在应用渲染进程中运行，目前没有独立沙箱隔离。插件声明的权限仅供说明，当前不会由宿主强制执行。请只安装来自可信来源的插件。\n\n声明权限：${declaredPermissions}`
+            : `Plugin code runs in the application's renderer without an isolated sandbox. Declared permissions are informational and are not enforced by the host. Only install plugins from sources you trust.\n\nDeclared permissions: ${declaredPermissions}`,
+        buttons: [isChinese ? '取消' : 'Cancel', isChinese ? '安装并信任' : 'Install and trust'],
+        defaultId: 0,
+        cancelId: 0,
+        noLink: true
+    }
+    const result = ownerWindow
+        ? await dialog.showMessageBox(ownerWindow, options)
+        : await dialog.showMessageBox(options)
+    return result.response === 1
 }
 
 async function readInstalledPluginRecord(installDir: string): Promise<InstalledPluginRecord | null> {
@@ -679,6 +813,7 @@ async function installPluginPackageInternal(ownerWindow: BrowserWindow | null, e
 
     let workingDir = sourceType === 'directory' ? sourcePath : sourceType === 'manifest' ? path.dirname(sourcePath) : tempRoot
     let archiveTargetPath: string | undefined
+    let installationCompleted = false
 
     try {
         if (sourceType === 'archive') {
@@ -686,7 +821,6 @@ async function installPluginPackageInternal(ownerWindow: BrowserWindow | null, e
                 getPluginArchiveRootDir(),
                 `${Date.now()}-${sanitizeSegment(path.basename(sourcePath))}`
             )
-            await fs.promises.copyFile(sourcePath, archiveTargetPath)
             await extractArchiveToDirectory(sourcePath, tempRoot)
         }
 
@@ -706,6 +840,14 @@ async function installPluginPackageInternal(ownerWindow: BrowserWindow | null, e
         }
 
         const manifest = await readPluginManifest(finalManifestPath)
+        assertPluginCompatibility(manifest)
+        if (!await confirmPluginTrust(ownerWindow, manifest)) {
+            throw new Error('Plugin installation cancelled because trust was not granted')
+        }
+        if (sourceType === 'archive' && archiveTargetPath) {
+            await fs.promises.mkdir(path.dirname(archiveTargetPath), { recursive: true })
+            await fs.promises.copyFile(sourcePath, archiveTargetPath)
+        }
         const installDir = path.join(getInstalledPluginRootDir(), buildInstalledPluginFolderName(manifest))
 
         await fs.promises.rm(installDir, { recursive: true, force: true })
@@ -720,9 +862,14 @@ async function installPluginPackageInternal(ownerWindow: BrowserWindow | null, e
             archivePath: archiveTargetPath
         }
 
-        return await writeInstalledPluginRecord(installDir, manifest, installation)
+        const installedPlugin = await writeInstalledPluginRecord(installDir, manifest, installation)
+        installationCompleted = true
+        return installedPlugin
     } finally {
         await fs.promises.rm(tempRoot, { recursive: true, force: true })
+        if (!installationCompleted && archiveTargetPath) {
+            await fs.promises.rm(archiveTargetPath, { force: true })
+        }
     }
 }
 
@@ -768,6 +915,10 @@ async function addDevelopmentPluginInternal(ownerWindow: BrowserWindow | null, e
     }
 
     const manifest = await readPluginManifest(manifestPath)
+    assertPluginCompatibility(manifest)
+    if (!await confirmPluginTrust(ownerWindow, manifest)) {
+        throw new Error('Development plugin loading cancelled because trust was not granted')
+    }
     const state = await readDevelopmentPluginState()
     const nextEntry: DevelopmentPluginPayload = {
         id: manifest.id,
@@ -1228,6 +1379,49 @@ ipcMain.on('open-external', (_event, url) => {
     shell.openExternal(url)
 })
 
+ipcMain.handle('updates-check', async (_event, locale: unknown) => {
+    return checkForApplicationUpdate(locale)
+})
+
+ipcMain.handle('updates-open-release', async (_event, releaseTag: unknown) => {
+    if (typeof releaseTag !== 'string') {
+        throw new Error('Invalid release tag')
+    }
+    const releaseUrl = createReleaseUrl(releaseTag)
+    if (!releaseUrl) {
+        throw new Error('Invalid release tag')
+    }
+    await shell.openExternal(releaseUrl)
+})
+
+ipcMain.handle('clipboard-copy-image', (event, payload: unknown) => {
+    const senderWindow = BrowserWindow.fromWebContents(event.sender)
+    if (!senderWindow || senderWindow !== mainWindow) {
+        throw new Error('Image clipboard access is only available to the main application window')
+    }
+    if (!isPlainObject(payload) || payload.mimeType !== 'image/png' || !(payload.bytes instanceof Uint8Array)) {
+        throw new Error('Clipboard image must be supplied as PNG bytes')
+    }
+
+    const bytes = payload.bytes
+    if (bytes.byteLength === 0 || bytes.byteLength > MAX_CLIPBOARD_IMAGE_BYTES) {
+        throw new Error('Clipboard image must be between 1 byte and 20 MiB')
+    }
+    if (bytes[0] !== 0x89 || bytes[1] !== 0x50 || bytes[2] !== 0x4e || bytes[3] !== 0x47 ||
+        bytes[4] !== 0x0d || bytes[5] !== 0x0a || bytes[6] !== 0x1a || bytes[7] !== 0x0a) {
+        throw new Error('Clipboard image data is not a PNG')
+    }
+
+    const image = nativeImage.createFromBuffer(Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength))
+    const dimensions = image.getSize()
+    if (image.isEmpty() || dimensions.width <= 0 || dimensions.height <= 0 || dimensions.width * dimensions.height > 100_000_000) {
+        throw new Error('Clipboard image could not be decoded safely')
+    }
+
+    clipboard.writeImage(image)
+    return true
+})
+
 ipcMain.handle('window-get-state', (event) => {
     const targetWindow = BrowserWindow.fromWebContents(event.sender) ?? mainWindow
     const activeWindow = targetWindow && !targetWindow.isDestroyed() ? targetWindow : null
@@ -1494,7 +1688,8 @@ function startBackendServer() {
         }
     } else {
         const serverJsPath = path.join(process.resourcesPath, 'server', 'dist', 'server.js')
-        serverCwd = path.join(process.resourcesPath, 'server')
+        // Keep mutable backend data outside the installed application directory.
+        serverCwd = ensureDir(path.join(app.getPath('userData'), 'backend'))
         const bundledNodePath = resolveBundledNodePath()
         const expectedNodePath = path.join(process.resourcesPath, 'node-runtime', 'win-x64', 'node.exe')
 
@@ -1512,6 +1707,8 @@ function startBackendServer() {
                 NODE_ENV: 'production',
                 CONSTELLA_VERSION: appVersion,
                 CONSTELLA_BUNDLED_NODE: bundledNodePath,
+                CONSTELLA_CONFIG_DIR: path.join(process.resourcesPath, 'server', 'config'),
+                CONSTELLA_USER_CONFIG_DIR: app.getPath('userData'),
                 PATH: `${path.dirname(bundledNodePath)}${path.delimiter}${process.env.PATH || ''}`
             }
         } else {

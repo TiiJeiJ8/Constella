@@ -1,11 +1,24 @@
 <template>
     <Teleport to="body">
+        <Transition name="text-next" @after-leave="emit('close')">
         <div v-if="isOpen" class="text-next-layer" @click.self="closeEditor">
             <section class="text-next-dialog" :aria-label="t('canvas.textEditor.title')">
                 <header class="text-next-header">
                     <div>
                         <div class="text-next-title">{{ t('canvas.textEditor.title') }}</div>
                         <div class="text-next-meta">{{ t('canvas.textEditor.stats', { lines: lineCount, chars: charCount }) }}</div>
+                        <div v-if="remoteTextCursors.length" class="text-next-remote-cursors" aria-live="polite">
+                            <span
+                                v-for="cursor in remoteTextCursors"
+                                :key="cursor.clientId"
+                                class="text-next-remote-cursor"
+                                :style="{ '--remote-cursor-color': cursor.user.color }"
+                                :title="cursor.positionLabel"
+                            >
+                                <span class="text-next-remote-dot" aria-hidden="true" />
+                                {{ cursor.user.name }} · {{ cursor.positionLabel }}
+                            </span>
+                        </div>
                     </div>
                     <div class="text-next-actions">
                         <div class="text-next-action-group">
@@ -50,24 +63,32 @@
                         class="text-next-textarea"
                         :readonly="readOnlyMode"
                         :placeholder="t('canvas.textEditor.placeholder')"
-                        spellcheck="true"
+                        :spellcheck="spellCheck ? 'true' : 'false'"
                         @input="handleInput"
+                        @click="emitSelection"
+                        @keyup="emitSelection"
+                        @select="emitSelection"
                         @keydown="handleTextareaKeydown"
                     />
+                    <RemoteTextCursorLayer v-if="showRemoteCursors" :cursors="remoteTextCursors" :text="localText" :target="textareaRef" />
                 </main>
             </section>
         </div>
+        </Transition>
     </Teleport>
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, watch, type Ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { CloseIcon, DownloadIcon, RollbackIcon, UploadIcon } from 'tdesign-icons-vue-next'
 import type { NodeContent } from '@/plugins'
 import { exportDocument, type DocumentExportFormat } from '@/utils/documentExport'
 import { deriveDocumentTitle, sanitizeFilename } from '@/utils/markdownRender'
 import { useToast } from '@/utils/useToast'
+import type { ResolvedTextCursor, TextCursor, UserState } from '@/composables/useAwareness'
+import RemoteTextCursorLayer from '@/components/canvas/RemoteTextCursorLayer.vue'
+import { mapTextOffset } from '@/utils/remoteTextGeometry'
 
 const { t } = useI18n()
 const toast = useToast()
@@ -76,10 +97,22 @@ const props = defineProps<{
     nodeId: string
     content: NodeContent
     readOnly?: boolean
+    spellCheck?: boolean
+    showRemoteCursors?: boolean
 }>()
+
+interface CollaborationContext {
+    otherUsers: Ref<UserState[]>
+    getNodeText?: (nodeId: string) => import('yjs').Text | null
+    resolveTextCursor?: (cursor: TextCursor | null | undefined, text: import('yjs').Text | null | undefined) => ResolvedTextCursor | null
+    textHistory?: { undo: () => void; redo: () => void; canUndo: Ref<boolean>; canRedo: Ref<boolean> }
+}
+
+const collaboration = inject<CollaborationContext | null>('awareness', null)
 
 const emit = defineEmits<{
     (e: 'update', nodeId: string, data: string): void
+    (e: 'selection-change', nodeId: string, position: number, selectionEnd: number): void
     (e: 'close'): void
 }>()
 
@@ -105,8 +138,31 @@ let applyingHistory = false
 const readOnlyMode = computed(() => Boolean(props.readOnly))
 const charCount = computed(() => localText.value.length)
 const lineCount = computed(() => localText.value ? localText.value.split(/\r\n|\r|\n/).length : 0)
-const canUndo = computed(() => undoStack.value.length > 0 || localText.value !== lastHistoryValue)
-const canRedo = computed(() => redoStack.value.length > 0)
+const canUndo = computed(() => collaboration?.textHistory?.canUndo.value ?? (undoStack.value.length > 0 || localText.value !== lastHistoryValue))
+const canRedo = computed(() => collaboration?.textHistory?.canRedo.value ?? (redoStack.value.length > 0))
+
+const remoteTextCursors = computed(() => {
+    if (props.showRemoteCursors === false) return []
+    const context = collaboration
+    if (!context) return []
+    const text = context.getNodeText?.(props.nodeId)
+    if (!text) return []
+
+    return (context.otherUsers.value || []).flatMap(user => {
+        if (user.textCursor?.nodeId !== props.nodeId) return []
+        const resolved = context.resolveTextCursor?.(user.textCursor, text)
+        if (!resolved) return []
+        const position = resolved.absolutePosition
+        const before = localText.value.slice(0, position)
+        const line = before.split(/\r\n|\r|\n/).length
+        const column = position - Math.max(before.lastIndexOf('\n'), before.lastIndexOf('\r')) - 1
+        return [{
+            ...user,
+            cursor: resolved,
+            positionLabel: `L${line}:${Math.max(1, column + 1)}`
+        }]
+    })
+})
 
 onMounted(() => {
     window.addEventListener('keydown', handleWindowKeydown, true)
@@ -127,15 +183,36 @@ onBeforeUnmount(() => {
 watch(() => props.content.data, value => {
     const nextText = value || ''
     if (nextText === localText.value) return
+    const textarea = textareaRef.value
+    const selection = textarea && document.activeElement === textarea ? {
+        start: mapTextOffset(localText.value, nextText, textarea.selectionStart),
+        end: mapTextOffset(localText.value, nextText, textarea.selectionEnd),
+        direction: textarea.selectionDirection,
+        scrollTop: textarea.scrollTop,
+        scrollLeft: textarea.scrollLeft
+    } : null
     localText.value = nextText
     committedText.value = nextText
     resetHistory(nextText)
+    if (selection && textarea) nextTick(() => {
+        if (textarea.value !== nextText || document.activeElement !== textarea) return
+        textarea.setSelectionRange(selection.start, selection.end, selection.direction)
+        textarea.scrollTop = selection.scrollTop
+        textarea.scrollLeft = selection.scrollLeft
+    })
 })
 
 function handleInput() {
     if (readOnlyMode.value || applyingHistory) return
+    emitSelection()
     scheduleHistoryCheckpoint()
     scheduleSave()
+}
+
+function emitSelection() {
+    const textarea = textareaRef.value
+    if (!textarea) return
+    emit('selection-change', props.nodeId, textarea.selectionStart, textarea.selectionEnd)
 }
 
 function handleTextareaKeydown(event: KeyboardEvent) {
@@ -186,6 +263,11 @@ function handleWindowPointerDown(event: PointerEvent) {
 }
 
 function scheduleSave() {
+    if (collaboration?.getNodeText?.(props.nodeId)) {
+        clearScheduledSave()
+        flushChanges()
+        return
+    }
     if (saveTimer != null) window.clearTimeout(saveTimer)
     saveTimer = window.setTimeout(() => {
         saveTimer = null
@@ -249,6 +331,11 @@ function applyHistoryValue(value: string) {
 
 function runUndo() {
     if (readOnlyMode.value) return
+    if (collaboration?.textHistory) {
+        flushChanges()
+        collaboration.textHistory.undo()
+        return
+    }
     commitHistoryCheckpoint()
     const previous = undoStack.value.pop()
     if (previous == null) return
@@ -258,6 +345,11 @@ function runUndo() {
 
 function runRedo() {
     if (readOnlyMode.value) return
+    if (collaboration?.textHistory) {
+        flushChanges()
+        collaboration.textHistory.redo()
+        return
+    }
     const next = redoStack.value.pop()
     if (next == null) return
     pushUndoValue(localText.value)
@@ -384,7 +476,6 @@ function closeEditor() {
     commitHistoryCheckpoint()
     flushChanges()
     isOpen.value = false
-    window.setTimeout(() => emit('close'), 100)
 }
 </script>
 

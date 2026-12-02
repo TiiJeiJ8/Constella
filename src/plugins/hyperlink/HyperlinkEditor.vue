@@ -3,11 +3,12 @@
 */
 <template>
     <Teleport to="body">
-        <div class="hyperlink-overlay" @click.self="$emit('close')" @keydown.esc.stop="$emit('close')" tabindex="-1" ref="overlayRef">
+        <Transition name="plugin-editor" appear @after-leave="$emit('close')">
+        <div v-if="isOpen" class="hyperlink-overlay" @click.self="closeEditor" @keydown.esc.stop="closeEditor" tabindex="-1" ref="overlayRef">
             <div class="hyperlink-dialog">
                 <div class="dialog-header">
                     <span class="dialog-title">{{ t('plugins.hyperlink.editor.title') }}</span>
-                    <button class="close-btn" @click="$emit('close')">✕</button>
+                    <button class="close-btn" @click="closeEditor">✕</button>
                 </div>
 
                 <div class="dialog-body">
@@ -21,7 +22,7 @@
                             :readonly="readOnly"
                             :placeholder="t('plugins.hyperlink.editor.urlPlaceholder')"
                             @keydown.enter="handleSave"
-                            @keydown.esc.stop="$emit('close')"
+                            @keydown.esc.stop="closeEditor"
                         />
                         <span v-if="urlErrorMessage" class="field-error">{{ urlErrorMessage }}</span>
                     </div>
@@ -34,7 +35,7 @@
                             :readonly="readOnly"
                             :placeholder="t('plugins.hyperlink.editor.titlePlaceholder')"
                             @keydown.enter="handleSave"
-                            @keydown.esc.stop="$emit('close')"
+                            @keydown.esc.stop="closeEditor"
                         />
                     </div>
                 </div>
@@ -44,12 +45,13 @@
                         ↗ {{ t('plugins.hyperlink.editor.open') }}
                     </button>
                     <div class="footer-right">
-                        <button class="btn btn-cancel" @click="$emit('close')">{{ t('plugins.hyperlink.editor.cancel') }}</button>
+                        <button class="btn btn-cancel" @click="closeEditor">{{ t('plugins.hyperlink.editor.cancel') }}</button>
                         <button v-if="!readOnly" class="btn btn-save" @click="handleSave" :disabled="!url.trim()">{{ t('plugins.hyperlink.editor.save') }}</button>
                     </div>
                 </div>
             </div>
         </div>
+        </Transition>
     </Teleport>
 </template>
 
@@ -67,10 +69,16 @@ const emit = defineEmits(['update', 'close'])
 const { t } = useI18n()
 
 const urlInputRef = ref(null)
+const isOpen = ref(true)
 const url = ref(props.content.data || '')
 const title = ref(props.content?.metadata?.title || '')
 const urlErrorKey = ref('')
 const urlErrorMessage = computed(() => (urlErrorKey.value ? t(urlErrorKey.value) : ''))
+
+function closeEditor() {
+    if (!isOpen.value) return
+    isOpen.value = false
+}
 
 onMounted(() => {
     urlInputRef.value?.focus()
@@ -91,6 +99,7 @@ function handleSave() {
             data: normalized,
             metadata: { ...(props.content.metadata || {}), title: title.value.trim() }
         })
+        closeEditor()
     } catch {
         urlErrorKey.value = 'plugins.hyperlink.editor.invalidUrl'
     }
@@ -118,7 +127,25 @@ function handleOpen() {
     justify-content: center;
     z-index: 9999;
     padding: 24px;
-    backdrop-filter: blur(8px);
+    backdrop-filter: blur(var(--modal-backdrop-blur, 8px));
+    -webkit-backdrop-filter: blur(var(--modal-backdrop-blur, 8px));
+}
+
+.plugin-editor-enter-active,
+.plugin-editor-leave-active {
+    transition: opacity 180ms ease;
+}
+.plugin-editor-enter-active .hyperlink-dialog,
+.plugin-editor-leave-active .hyperlink-dialog {
+    transition: transform 180ms cubic-bezier(0.2, 0.9, 0.2, 1);
+}
+.plugin-editor-enter-from,
+.plugin-editor-leave-to {
+    opacity: 0;
+}
+.plugin-editor-enter-from .hyperlink-dialog,
+.plugin-editor-leave-to .hyperlink-dialog {
+    transform: translateY(10px) scale(0.98);
 }
 
 .hyperlink-dialog {

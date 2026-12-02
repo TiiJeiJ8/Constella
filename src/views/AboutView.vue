@@ -11,14 +11,9 @@
             <Transition name="fade-slide" mode="out-in">
                 <div :key="currentLocale" class="content-wrapper">
                     <div class="header-section">
-                        <div class="title-icon-row" aria-hidden="true">
-                            <span>✨</span>
-                            <span>Constella</span>
-                            <span>🌌</span>
-                        </div>
-                        <h1 class="title" style="user-select: none;">{{ t('about.title') }}</h1>
-                        <p class="subtitle" style="user-select: none;">{{ t('about.subtitle') }}</p>
-                        <p class="version" style="user-select: none;">{{ t('about.version') }}: {{ appVersion }}</p>
+                        <h1 class="title">{{ t('about.title') }}</h1>
+                        <p class="subtitle">{{ t('about.subtitle') }}</p>
+                        <p class="version">{{ t('about.version') }}: {{ appVersion }}</p>
                     </div>
 
                     <div class="description-section">
@@ -26,31 +21,60 @@
                     </div>
 
                     <div class="features-section">
-                        <h2 class="section-title"><span aria-hidden="true">🧩</span>{{ t('about.features.title') }}</h2>
+                        <h2 class="section-title">{{ t('about.features.title') }}</h2>
                         <div class="features-grid">
-                            <div v-for="feature in featureItems" :key="feature.title" class="feature-item">
+                            <div v-for="feature in featureItems" :key="feature.titleKey" class="feature-item">
                                 <span class="feature-icon" :class="`feature-${feature.iconKey}`" aria-hidden="true">
-                                    {{ feature.emoji }}
+                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+                                        <template v-if="feature.iconKey === 'canvas'">
+                                            <rect x="4.5" y="4.5" width="6" height="6" rx="1" />
+                                            <rect x="13.5" y="4.5" width="6" height="6" rx="1" />
+                                            <rect x="4.5" y="13.5" width="6" height="6" rx="1" />
+                                            <rect x="13.5" y="13.5" width="6" height="6" rx="1" />
+                                        </template>
+                                        <template v-else-if="feature.iconKey === 'collab'">
+                                            <circle cx="9" cy="8" r="3" />
+                                            <circle cx="17" cy="9" r="2.5" />
+                                            <path d="M3.8 19c.5-3 2.3-4.5 5.2-4.5s4.7 1.5 5.2 4.5M14 15c2.9-.3 4.9 1 5.8 3.8" />
+                                        </template>
+                                        <template v-else-if="feature.iconKey === 'permissions'">
+                                            <path d="M12 3.5 19 6v5.3c0 4.3-2.9 7.4-7 9.2-4.1-1.8-7-4.9-7-9.2V6l7-2.5Z" />
+                                            <path d="m9 12 2 2 4-4" />
+                                        </template>
+                                        <template v-else-if="feature.iconKey === 'network'">
+                                            <circle cx="12" cy="5.5" r="2.2" />
+                                            <circle cx="5.5" cy="17.5" r="2.2" />
+                                            <circle cx="18.5" cy="17.5" r="2.2" />
+                                            <path d="m10.9 7.5-4.3 8M13.1 7.5l4.3 8M7.8 17.5h8.4" />
+                                        </template>
+                                        <template v-else-if="feature.iconKey === 'assets'">
+                                            <path d="M3.8 7.5h6l1.8 2h8.6v8.8a1.7 1.7 0 0 1-1.7 1.7H5.5a1.7 1.7 0 0 1-1.7-1.7V7.5Z" />
+                                            <path d="M4 9.5h15.5" />
+                                        </template>
+                                        <template v-else>
+                                            <path d="M9 4.5v3a2 2 0 1 1-4 0v-3h-1v7h3a2 2 0 1 1 0 4H4v4h7v-3a2 2 0 1 1 4 0v3h5v-7h-3a2 2 0 1 1 0-4h3v-7h-7v3a2 2 0 1 1-4 0v-3H9Z" />
+                                        </template>
+                                    </svg>
                                 </span>
                                 <div class="feature-content">
-                                    <span class="feature-text">{{ feature.title }}</span>
-                                    <span class="feature-desc">{{ feature.desc }}</span>
+                                    <span class="feature-text">{{ t(`about.features.${feature.titleKey}`) }}</span>
                                 </div>
                             </div>
                         </div>
                     </div>
 
                     <div class="tech-section">
-                        <h2 class="section-title"><span aria-hidden="true">⚙️</span>{{ t('about.tech.title') }}</h2>
+                        <h2 class="section-title">{{ t('about.tech.title') }}</h2>
                         <div class="tech-list">
-                            <p class="tech-item">🎨 {{ t('about.tech.frontend') }}</p>
-                            <p class="tech-item">🖥️ {{ t('about.tech.backend') }}</p>
-                            <p class="tech-item">🔄 {{ t('about.tech.realtime') }}</p>
+                            <p class="tech-item">{{ t('about.tech.frontend') }}</p>
+                            <p class="tech-item">{{ t('about.tech.desktop') }}</p>
+                            <p class="tech-item">{{ t('about.tech.backend') }}</p>
+                            <p class="tech-item">{{ t('about.tech.realtime') }}</p>
                         </div>
                     </div>
 
                     <div class="authors-section">
-                        <h2 class="section-title"><span aria-hidden="true">👥</span>{{ t('about.authors.title') }}</h2>
+                        <h2 class="section-title">{{ t('about.authors.title') }}</h2>
                         <div class="authors-container">
                             <button class="author-item" @click="openAuthorGithub('TiiJeiJ8')">
                                 <div class="author-avatar">
@@ -69,7 +93,7 @@
                     </div>
 
                     <div class="licenses-section">
-                        <h2 class="section-title"><span aria-hidden="true">📜</span>{{ t('about.licenses.title') }}</h2>
+                        <h2 class="section-title">{{ t('about.licenses.title') }}</h2>
                         <p class="licenses-intro">{{ t('about.licenses.intro') }}</p>
                         <div class="license-list">
                             <article v-for="item in licenseItems" :key="item.name" class="license-card">
@@ -106,9 +130,7 @@ import WindowControls from '@/components/base/WindowControls.vue'
 
 interface FeatureItem {
     iconKey: 'canvas' | 'collab' | 'permissions' | 'network' | 'assets' | 'plugins'
-    emoji: string
-    title: string
-    desc: string
+    titleKey: 'structuredCanvas' | 'collaboration' | 'roomPermissions' | 'lanDiscovery' | 'assetsSnapshots' | 'pluginsExport'
 }
 
 interface LicenseItem {
@@ -126,25 +148,14 @@ const appVersion = __APP_VERSION__
 const isElectron = ref(!!(window as Window & { electron?: unknown }).electron)
 const currentLocale = computed(() => locale.value)
 
-const featureItems = computed<FeatureItem[]>(() =>
-    locale.value === 'zh-CN'
-        ? [
-              { iconKey: 'canvas', emoji: '🧠', title: '结构化画布编辑', desc: '用节点与连线组织想法和内容。' },
-              { iconKey: 'collab', emoji: '🤝', title: '多人实时协作', desc: '基于 Yjs 的实时同步机制。' },
-              { iconKey: 'permissions', emoji: '🔐', title: '房间权限控制', desc: '清晰区分成员角色与协作边界。' },
-              { iconKey: 'network', emoji: '📡', title: '局域网服务发现', desc: '自动发现附近可连接的服务端。' },
-              { iconKey: 'assets', emoji: '🗂️', title: '资源与快照工作流', desc: '方便迭代、恢复与回滚。' },
-              { iconKey: 'plugins', emoji: '🧩', title: '插件扩展与导出', desc: '支持节点扩展和多格式导出。' }
-          ]
-        : [
-              { iconKey: 'canvas', emoji: '🧠', title: 'Structured canvas editing', desc: 'Organize ideas with nodes and edges.' },
-              { iconKey: 'collab', emoji: '🤝', title: 'Real-time collaboration', desc: 'Powered by Yjs synchronization.' },
-              { iconKey: 'permissions', emoji: '🔐', title: 'Room permissions', desc: 'Clear roles and collaboration boundaries.' },
-              { iconKey: 'network', emoji: '📡', title: 'LAN discovery', desc: 'Find nearby servers automatically.' },
-              { iconKey: 'assets', emoji: '🗂️', title: 'Assets and snapshots', desc: 'Iterate, restore, and roll back safely.' },
-              { iconKey: 'plugins', emoji: '🧩', title: 'Plugins and export', desc: 'Extend nodes and export in multiple formats.' }
-          ]
-)
+const featureItems: FeatureItem[] = [
+    { iconKey: 'canvas', titleKey: 'structuredCanvas' },
+    { iconKey: 'collab', titleKey: 'collaboration' },
+    { iconKey: 'permissions', titleKey: 'roomPermissions' },
+    { iconKey: 'network', titleKey: 'lanDiscovery' },
+    { iconKey: 'assets', titleKey: 'assetsSnapshots' },
+    { iconKey: 'plugins', titleKey: 'pluginsExport' }
+]
 
 const licenseItems = computed<LicenseItem[]>(() => [
     {

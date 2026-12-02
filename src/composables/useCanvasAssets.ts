@@ -1,5 +1,7 @@
 import { onMounted, onUnmounted, ref, type Ref } from 'vue'
 import { apiService } from '@/services/api'
+import { imageCacheService } from '@/services/imageCache'
+import { getUserId } from '@/utils/storage'
 
 interface AssetLike {
     id: string
@@ -8,7 +10,51 @@ interface AssetLike {
     size?: number
     url: string
     uploadedAt?: string
+    originalUrl?: string
+    originalHash?: string
+    originalWidth?: number
+    originalHeight?: number
+    previewUrl?: string
+    previewWidth?: number
+    previewHeight?: number
+    previewReady?: boolean
     [key: string]: unknown
+}
+
+/** Overlay-only catalogue metadata; never write polling results into Yjs. */
+export function withCurrentImageAsset<T extends { content?: { kind?: string; data?: string; metadata?: Record<string, unknown> } }>(
+    node: T,
+    assets: ReadonlyArray<AssetLike>
+): T {
+    if (node.content?.kind !== 'image') return node
+    const metadata = node.content.metadata || {}
+    const storedPath = String(node.content.data || '')
+    const legacyMatch = storedPath.match(/\/(?:uploads\/assets|rooms\/[^/]+\/assets)\/([^/?#]+)/)
+    const legacyUploadMatch = storedPath.match(/\/uploads\/assets\/[^/]+\/([^/?#]+)/)
+    const assetId = String(metadata.assetId || legacyUploadMatch?.[1] || legacyMatch?.[1] || '').replace(/\.[a-z0-9]+$/i, '')
+    const asset = assets.find(item => item.id === assetId)
+    if (!asset) return node
+    return {
+        ...node,
+        content: {
+            ...node.content,
+            metadata: {
+                ...metadata,
+                assetId: asset.id,
+                name: asset.name,
+                type: asset.type,
+                originalHash: asset.originalHash,
+                originalWidth: asset.originalWidth,
+                originalHeight: asset.originalHeight,
+                previewUrl: asset.previewUrl,
+                previewWidth: asset.previewWidth,
+                previewHeight: asset.previewHeight,
+                uploadedAt: asset.uploadedAt,
+                size: asset.size,
+                version: asset.originalHash || asset.uploadedAt || metadata.version
+            }
+        }
+    }
 }
 
 interface PointLike {
@@ -72,12 +118,21 @@ export function useCanvasAssets(options: UseCanvasAssetsOptions) {
             const response = await apiService.getAssets(roomId)
 
             if (response.success && Array.isArray(response.data)) {
-                roomAssets.value = response.data.map((asset: AssetLike) => ({
+                const nextAssets = response.data.map((asset: AssetLike) => ({
                     ...asset,
                     url: toAbsoluteAssetUrl(asset.url),
                     type: asset.type || getMimeTypeFromUrl(asset.url)
                 }))
+                await imageCacheService.retainRoomAssets({
+                    serverUrl: apiService.getBaseUrl(), userId: getUserId() || 'anonymous', roomId
+                }, nextAssets.map(asset => asset.id)).catch(() => undefined)
+                roomAssets.value = nextAssets
                 console.log('[Canvas] Loaded', roomAssets.value.length, 'assets')
+            } else if (response.code === 403 || response.code === 404) {
+                await imageCacheService.clear({
+                    serverUrl: apiService.getBaseUrl(), userId: getUserId() || undefined, roomId
+                }).catch(() => undefined)
+                roomAssets.value = []
             }
         } catch (error) {
             console.error('[Canvas] Failed to load assets:', error)
@@ -101,7 +156,15 @@ export function useCanvasAssets(options: UseCanvasAssetsOptions) {
                 type: serverAsset.type,
                 size: serverAsset.size,
                 url: fullUrl,
-                uploadedAt: serverAsset.uploadedAt
+                uploadedAt: serverAsset.uploadedAt,
+                originalUrl: serverAsset.originalUrl,
+                originalHash: serverAsset.originalHash,
+                originalWidth: serverAsset.originalWidth,
+                originalHeight: serverAsset.originalHeight,
+                previewUrl: serverAsset.previewUrl,
+                previewWidth: serverAsset.previewWidth,
+                previewHeight: serverAsset.previewHeight,
+                previewReady: serverAsset.previewReady
             })
 
             await loadRoomAssets()
@@ -176,6 +239,12 @@ export function useCanvasAssets(options: UseCanvasAssetsOptions) {
             URL.revokeObjectURL(asset.url)
         }
 
+        await imageCacheService.clear({
+            serverUrl: apiService.getBaseUrl(),
+            userId: getUserId() || undefined,
+            roomId,
+            assetId
+        }).catch(() => undefined)
         roomAssets.value.splice(index, 1)
         console.log('[Canvas] Asset deleted:', assetId)
         await loadRoomAssets()
@@ -234,7 +303,17 @@ export function useCanvasAssets(options: UseCanvasAssetsOptions) {
                 metadata: {
                     assetId: asset.id,
                     name: asset.name,
-                    type: asset.type
+                    type: asset.type,
+                    roomId,
+                    originalHash: asset.originalHash,
+                    originalWidth: asset.originalWidth,
+                    originalHeight: asset.originalHeight,
+                    previewUrl: asset.previewUrl,
+                    previewWidth: asset.previewWidth,
+                    previewHeight: asset.previewHeight,
+                    version: asset.originalHash,
+                    uploadedAt: asset.uploadedAt,
+                    size: asset.size
                 }
             }
         })
