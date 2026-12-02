@@ -206,13 +206,6 @@ Constella 同时支持内置节点插件与可安装运行时插件。
 
 </details>
 
-<details>
-<summary><strong>插件开发 · 调试界面</strong></summary>
-
-![Constella 插件开发调试界面](IMG/plugin_developer_error.jpg)
-
-</details>
-
 ## 项目结构
 
 ```text

@@ -37,14 +37,14 @@ Constella focuses on structured thinking, connecting nodes, content, and collabo
 
 ## Core Features
 
-| Feature | Description |
-| --- | --- |
-| Infinite canvas | Nodes, edges, free dragging, and zooming |
+| Feature                 | Description                                                                                 |
+| ----------------------- | ------------------------------------------------------------------------------------------- |
+| Infinite canvas         | Nodes, edges, free dragging, and zooming                                                    |
 | Real-time collaboration | CRDT-based synchronization with Yjs + y-websocket for simultaneous editing and shared state |
-| Plugin-based nodes | Text, Markdown, Image, Hyperlink, and more, with support for importing node plugins |
-| Room permissions | Defined member roles and collaboration boundaries |
-| Languages and themes | Chinese and English, with light and dark themes |
-| Data persistence | IndexedDB on the Web and electron-store on desktop |
+| Plugin-based nodes      | Text, Markdown, Image, Hyperlink, and more, with support for importing node plugins         |
+| Room permissions        | Defined member roles and collaboration boundaries                                           |
+| Languages and themes    | Chinese and English, with light and dark themes                                             |
+| Data persistence        | IndexedDB on the Web and electron-store on desktop                                          |
 
 ## Quick Start
 
@@ -70,12 +70,12 @@ On first launch, enter your backend URL on the home page. The address is saved l
 
 ### Common Commands
 
-| Purpose | Command | Output Directory |
-| --- | --- | --- |
-| Start the Web development server | `npm run dev` | — |
-| Start Electron in development mode | `npm run dev:electron` | — |
-| Build Web assets | `npm run build` | `dist/` |
-| Build the Electron client (includes the Node runtime) | `npm run build:electron` | `release/` |
+| Purpose                                               | Command                  | Output Directory |
+| ----------------------------------------------------- | ------------------------ | ---------------- |
+| Start the Web development server                      | `npm run dev`            | —                |
+| Start Electron in development mode                    | `npm run dev:electron`   | —                |
+| Build Web assets                                      | `npm run build`          | `dist/`          |
+| Build the Electron client (includes the Node runtime) | `npm run build:electron` | `release/`       |
 
 ## Build and Deployment
 
@@ -93,11 +93,11 @@ This command updates `web/package.json` and `web/package-lock.json`, then attemp
 
 **2. Choose a build option**
 
-| Build Option | Command |
-| --- | --- |
-| Generate both installer and zip | `npm run build:electron:release` |
-| Generate the installer only | `npm run build:electron:installer` |
-| Generate the zip only | `npm run build:electron:zip` |
+| Build Option                    | Command                            |
+| ------------------------------- | ---------------------------------- |
+| Generate both installer and zip | `npm run build:electron:release`   |
+| Generate the installer only     | `npm run build:electron:installer` |
+| Generate the zip only           | `npm run build:electron:zip`       |
 
 Build artifacts are generated in `release/`.
 
@@ -121,10 +121,10 @@ VITE_WS_URL=localhost:3000
 
 ### Backend JWT Secret Configuration
 
-| Scenario | Configuration |
-| --- | --- |
-| Packaged desktop release (Electron app) | No manual configuration is required. On first startup, the backend generates a random secret and saves it to the local configuration directory. |
-| Self-hosted deployment | Set the secret through the `JWT_SECRET` environment variable or a configuration file. See the [backend documentation](https://github.com/TiiJeiJ8/Constella_CORE/blob/master/README-en.md). |
+| Scenario                                | Configuration                                                                                                                                                                               |
+| --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Packaged desktop release (Electron app) | No manual configuration is required. On first startup, the backend generates a random secret and saves it to the local configuration directory.                                             |
+| Self-hosted deployment                  | Set the secret through the `JWT_SECRET` environment variable or a configuration file. See the [backend documentation](https://github.com/TiiJeiJ8/Constella_CORE/blob/master/README-en.md). |
 
 ## Plugin Ecosystem
 
@@ -132,11 +132,11 @@ Constella supports both built-in node plugins and installable runtime plugins.
 
 ### Plugin Types
 
-| Type | Description |
-| --- | --- |
-| Built-in official plugins | Located in `src/plugins/` and shipped as part of the application |
-| User-installed plugins | Distributed primarily as `.constella-plugin` packages, with `.zip` supported for compatibility |
-| Development plugins | Imported from a plugin folder when `Developer Mode` is enabled in Settings |
+| Type                      | Description                                                                                    |
+| ------------------------- | ---------------------------------------------------------------------------------------------- |
+| Built-in official plugins | Located in `src/plugins/` and shipped as part of the application                               |
+| User-installed plugins    | Distributed primarily as `.constella-plugin` packages, with `.zip` supported for compatibility |
+| Development plugins       | Imported from a plugin folder when `Developer Mode` is enabled in Settings                     |
 
 Keep these three plugin categories separate so that each directory has a clear responsibility.
 
@@ -199,13 +199,6 @@ Expand an item below to view the corresponding interface.
 ### Plugin Settings
 
 ![Constella plugin settings panel](IMG/plugin_panel_setting_panel.jpg)
-
-</details>
-
-<details>
-<summary><strong>Plugin Development · Debugging Interface</strong></summary>
-
-![Constella plugin debugging interface](IMG/plugin_developer_error.jpg)
 
 </details>
 
