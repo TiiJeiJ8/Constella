@@ -45,6 +45,7 @@ import { computed } from 'vue'
 // @ts-ignore
 import type { RenderEdge, ArrowType } from '@/composables/useYjsEdges'
 import { getAnchorPoint, type EdgeAnchorNodeRect as NodeRect } from '@/utils/edgeAnchors'
+import { DEFAULT_CANVAS_EDGE_COLOR, resolveCanvasEdgeColor } from '@/utils/canvasEdgeDefaults'
 
 const props = defineProps<{
     edge: RenderEdge
@@ -52,6 +53,7 @@ const props = defineProps<{
     targetNode: NodeRect | null
     stageScale?: number
     isSelected?: boolean
+    defaultEdgeColor?: string
 }>()
 
 const emit = defineEmits<{
@@ -59,6 +61,12 @@ const emit = defineEmits<{
     (e: 'dblclick', edgeId: string): void
     (e: 'contextmenu', edgeId: string, event: MouseEvent): void
 }>()
+
+const edgeColor = computed(() => resolveCanvasEdgeColor(
+    props.edge.color,
+    props.edge.colorMode,
+    props.defaultEdgeColor || DEFAULT_CANVAS_EDGE_COLOR
+))
 
 const sourcePoint = computed(() => {
     if (!props.sourceNode) return { x: 0, y: 0 }
@@ -76,7 +84,7 @@ const targetPoint = computed(() => {
 
 const straightLineConfig = computed(() => ({
     points: [sourcePoint.value.x, sourcePoint.value.y, targetPoint.value.x, targetPoint.value.y],
-    stroke: props.edge.color,
+    stroke: edgeColor.value,
     strokeWidth: props.edge.strokeWidth,
     dash: props.edge.dashArray,
     lineCap: 'round' as const,
@@ -144,7 +152,7 @@ const bezierPath = computed(() => {
 
 const bezierPathConfig = computed(() => ({
     data: bezierPath.value,
-    stroke: props.edge.color,
+    stroke: edgeColor.value,
     strokeWidth: props.edge.strokeWidth,
     dash: props.edge.dashArray,
     fill: 'transparent',
@@ -162,7 +170,7 @@ const stepLineConfig = computed(() => {
 
     return {
         points: [sx, sy, midX, sy, midX, ty, tx, ty],
-        stroke: props.edge.color,
+        stroke: edgeColor.value,
         strokeWidth: props.edge.strokeWidth,
         dash: props.edge.dashArray,
         lineCap: 'round' as const,
@@ -225,15 +233,15 @@ const endArrowPath = computed(() => {
 
 const startArrowConfig = computed(() => ({
     data: startArrowPath.value,
-    fill: props.edge.color,
-    stroke: props.edge.color,
+    fill: edgeColor.value,
+    stroke: edgeColor.value,
     strokeWidth: 1
 }))
 
 const endArrowConfig = computed(() => ({
     data: endArrowPath.value,
-    fill: props.edge.color,
-    stroke: props.edge.color,
+    fill: edgeColor.value,
+    stroke: edgeColor.value,
     strokeWidth: 1
 }))
 
@@ -272,7 +280,7 @@ const labelBgConfig = computed(() => {
         y: -10,
         width: textWidth,
         height: 20,
-        fill: props.edge.color,
+        fill: edgeColor.value,
         cornerRadius: 4,
         opacity: 0.9
     }

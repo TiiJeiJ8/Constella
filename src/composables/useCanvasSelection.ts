@@ -69,7 +69,9 @@ export function useCanvasSelection<NodeType extends SelectableItem, EdgeType ext
     }
 
     function handleEdgePropertyChange(edgeId: string, property: string, value: unknown) {
-        yjsEdges.updateEdge(edgeId, { [property]: value })
+        yjsEdges.updateEdge(edgeId, property === 'color'
+            ? { color: value, colorMode: 'custom' }
+            : { [property]: value })
         console.log('[Canvas] Edge property changed:', edgeId, property, '->', value)
     }
 

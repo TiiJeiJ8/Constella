@@ -1,5 +1,7 @@
 import { ref, onUnmounted } from 'vue'
 import * as Y from 'yjs'
+import { normalizeCanvasEdgeColorMode, resolveCanvasEdgeColor } from '@/utils/canvasEdgeDefaults'
+import { inferMindmapRelationKindFromArrows } from '@/features/mindmap/relationRules'
 
 /**
  * 连线类型
@@ -10,6 +12,8 @@ export type EdgeType = 'straight' | 'bezier' | 'step'
  * 箭头类型
  */
 export type ArrowType = 'none' | 'arrow' | 'diamond' | 'circle'
+export type MindmapRelationKind = 'parent-child' | 'bidirectional'
+export type CanvasEdgeColorMode = 'default' | 'custom'
 
 /**
  * 连线数据结构
@@ -22,13 +26,17 @@ export interface CanvasEdge {
     targetAnchor?: string      // 目标锚点
     type: EdgeType             // 连线类型
     color: string              // 颜色
+    colorMode?: CanvasEdgeColorMode // default 跟随当前主题；custom 为用户指定颜色
     strokeWidth: number        // 线宽
     dashArray?: number[]       // 虚线数组 [线长, 间隔]
     startArrow: ArrowType      // 起始箭头
     endArrow: ArrowType        // 结束箭头
+    /** Actual persisted markers, distinct from renderer fallbacks. */
+    storedArrows?: { start?: ArrowType; end?: ArrowType }
     label?: string             // 标签文本
     labelPosition?: number     // 标签位置 (0-1)
     zIndex?: number            // 层级
+    relationKind?: MindmapRelationKind // MindMap 关系语义；旧边按实际存储的箭头推导
 }
 
 /**
@@ -122,6 +130,8 @@ export function useYjsEdges(options: UseYjsEdgesOptions) {
 
         edgesMap.forEach((yEdge, edgeId) => {
             if (yEdge instanceof Y.Map) {
+                const storedStartArrow = yEdge.get('startArrow') as ArrowType | undefined
+                const storedEndArrow = yEdge.get('endArrow') as ArrowType | undefined
                 const edge: CanvasEdge = {
                     id: edgeId,
                     sourceId: yEdge.get('sourceId') || '',
@@ -129,14 +139,19 @@ export function useYjsEdges(options: UseYjsEdgesOptions) {
                     sourceAnchor: yEdge.get('sourceAnchor') || 'center',
                     targetAnchor: yEdge.get('targetAnchor') || 'center',
                     type: yEdge.get('type') || 'bezier',
-                    color: yEdge.get('color') || '#667eea',
+                    color: resolveCanvasEdgeColor(yEdge.get('color'), yEdge.get('colorMode')),
+                    colorMode: normalizeCanvasEdgeColorMode(yEdge.get('colorMode'), yEdge.get('color')),
                     strokeWidth: yEdge.get('strokeWidth') || 2,
                     dashArray: yEdge.get('dashArray'),
-                    startArrow: yEdge.get('startArrow') || 'none',
-                    endArrow: yEdge.get('endArrow') || 'arrow',
+                    startArrow: storedStartArrow || 'none',
+                    endArrow: storedEndArrow || 'arrow',
+                    storedArrows: { start: storedStartArrow, end: storedEndArrow },
                     label: yEdge.get('label'),
                     labelPosition: yEdge.get('labelPosition') ?? 0.5,
-                    zIndex: yEdge.get('zIndex') ?? 0
+                    zIndex: yEdge.get('zIndex') ?? 0,
+                    relationKind: yEdge.get('relationKind') === 'parent-child' || yEdge.get('relationKind') === 'bidirectional'
+                        ? yEdge.get('relationKind')
+                        : undefined
                 }
 
                 newEdges.push({
@@ -158,7 +173,14 @@ export function useYjsEdges(options: UseYjsEdgesOptions) {
     /**
      * 创建连线
      */
-    function createEdge(edge: Omit<CanvasEdge, 'id'> & { id?: string }): string {
+    type CreateEdgeInput = Omit<CanvasEdge, 'id' | 'startArrow' | 'endArrow' | 'storedArrows'> & {
+        id?: string
+        startArrow?: ArrowType
+        endArrow?: ArrowType
+        storedArrows?: { start?: ArrowType; end?: ArrowType }
+    }
+
+    function createEdge(edge: CreateEdgeInput): string {
         if (!doc || !edgesMap) {
             console.warn('[useYjsEdges] Cannot create edge: not initialized')
             return ''
@@ -173,14 +195,18 @@ export function useYjsEdges(options: UseYjsEdgesOptions) {
             yEdge.set('sourceAnchor', edge.sourceAnchor || 'center')
             yEdge.set('targetAnchor', edge.targetAnchor || 'center')
             yEdge.set('type', edge.type)
-            yEdge.set('color', edge.color)
+            yEdge.set('color', edge.color || '#000000')
+            yEdge.set('colorMode', normalizeCanvasEdgeColorMode(edge.colorMode, edge.color))
             yEdge.set('strokeWidth', edge.strokeWidth)
             if (edge.dashArray) yEdge.set('dashArray', edge.dashArray)
-            yEdge.set('startArrow', edge.startArrow)
-            yEdge.set('endArrow', edge.endArrow)
+            const startArrow = edge.storedArrows ? edge.storedArrows.start : edge.startArrow
+            const endArrow = edge.storedArrows ? edge.storedArrows.end : edge.endArrow
+            if (startArrow !== undefined) yEdge.set('startArrow', startArrow)
+            if (endArrow !== undefined) yEdge.set('endArrow', endArrow)
             if (edge.label) yEdge.set('label', edge.label)
             yEdge.set('labelPosition', edge.labelPosition ?? 0.5)
             yEdge.set('zIndex', edge.zIndex ?? 0)
+            yEdge.set('relationKind', edge.relationKind || inferMindmapRelationKindFromArrows(startArrow, endArrow))
 
             edgesMap!.set(edgeId, yEdge)
         })
@@ -195,8 +221,24 @@ export function useYjsEdges(options: UseYjsEdgesOptions) {
 
         const yEdge = edgesMap.get(edgeId)
         if (yEdge && yEdge instanceof Y.Map) {
+            const normalizedUpdates: Partial<CanvasEdge> = { ...updates }
+            if (Object.prototype.hasOwnProperty.call(updates, 'color') && !Object.prototype.hasOwnProperty.call(updates, 'colorMode')) {
+                normalizedUpdates.colorMode = 'custom'
+            }
+            const changesArrow = Object.prototype.hasOwnProperty.call(updates, 'startArrow')
+                || Object.prototype.hasOwnProperty.call(updates, 'endArrow')
+            if (changesArrow) {
+                // Arrow controls edit the visible endpoints. Persist both values so
+                // changing either endpoint cannot leave stale relation metadata.
+                const startArrow = updates.startArrow ?? yEdge.get('startArrow') ?? 'none'
+                const endArrow = updates.endArrow ?? yEdge.get('endArrow') ?? 'arrow'
+                normalizedUpdates.startArrow = startArrow as ArrowType
+                normalizedUpdates.endArrow = endArrow as ArrowType
+                normalizedUpdates.relationKind = inferMindmapRelationKindFromArrows(startArrow, endArrow)
+                delete normalizedUpdates.storedArrows
+            }
             doc.transact(() => {
-                Object.entries(updates).forEach(([key, value]) => {
+                Object.entries(normalizedUpdates).forEach(([key, value]) => {
                     if (key !== 'id' && value !== undefined) {
                         yEdge.set(key, value)
                     }

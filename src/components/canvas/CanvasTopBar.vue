@@ -28,6 +28,22 @@
                     </div>
                 </div>
             </div>
+            <div class="workspace-mode-switch" role="group" :aria-label="t('mindmap.modeSwitch')">
+                <button
+                    type="button"
+                    class="workspace-mode-option"
+                    :class="{ active: workspaceMode === 'canvas' }"
+                    :aria-pressed="workspaceMode === 'canvas'"
+                    @click="$emit('workspace-mode-change', 'canvas')"
+                >{{ t('mindmap.modeCanvas') }}</button>
+                <button
+                    type="button"
+                    class="workspace-mode-option"
+                    :class="{ active: workspaceMode === 'mindmap' }"
+                    :aria-pressed="workspaceMode === 'mindmap'"
+                    @click="$emit('workspace-mode-change', 'mindmap')"
+                >{{ t('mindmap.modeMindmap') }}</button>
+            </div>
                 <TodoPanel :members="currentUsers" :room-id="roomId" />
         </div>
 
@@ -161,10 +177,11 @@ const props = defineProps({
     showPresence: { type: Boolean, default: true },
     canEditCanvas: { type: Boolean, default: true },
     canManageSnapshots: { type: Boolean, default: true },
-    canManageRoom: { type: Boolean, default: false }
+    canManageRoom: { type: Boolean, default: false },
+    workspaceMode: { type: String, default: 'canvas' }
 })
 
-const emit = defineEmits(['exit', 'export', 'import', 'create-snapshot', 'members-click', 'room-settings-click'])
+const emit = defineEmits(['exit', 'export', 'import', 'create-snapshot', 'members-click', 'room-settings-click', 'workspace-mode-change'])
 
 const isMenuExpanded = ref(false)
 const isSettingsPanelOpen = ref(false)
@@ -342,6 +359,44 @@ onUnmounted(() => {
 }
 .topbar-left {
     gap: 12px;
+}
+.workspace-mode-switch {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    padding: 3px;
+    border: 1px solid var(--border-color);
+    border-radius: 14px;
+    background: var(--canvas-toolbar-bg);
+    box-shadow: var(--shadow-sm);
+    backdrop-filter: blur(16px);
+}
+.workspace-mode-option {
+    min-height: 32px;
+    padding: 0 11px;
+    border: 0;
+    border-radius: 10px;
+    background: transparent;
+    color: var(--text-secondary);
+    font-size: 12px;
+    font-weight: 600;
+    white-space: nowrap;
+    cursor: pointer;
+    transition:
+        background-color 0.18s ease,
+        color 0.18s ease;
+}
+.workspace-mode-option:hover {
+    background: var(--control-hover-bg);
+    color: var(--text-primary);
+}
+.workspace-mode-option.active {
+    background: var(--color-primary);
+    color: #fff;
+}
+.workspace-mode-option:focus-visible {
+    outline: 2px solid var(--accent-primary);
+    outline-offset: 2px;
 }
 .topbar-right {
     user-select: none;
@@ -668,9 +723,18 @@ html[data-theme='dark'] .role-viewer {
     }
     .room-info-card {
         min-width: 0;
-        max-width: calc(100vw - 176px);
+        max-width: calc(100vw - 300px);
         padding: 6px 10px;
         border-radius: 16px;
+    }
+    .workspace-mode-switch {
+        gap: 1px;
+        padding: 2px;
+    }
+    .workspace-mode-option {
+        min-height: 30px;
+        padding: 0 7px;
+        font-size: 11px;
     }
     .room-title-row {
         gap: 5px;
@@ -687,6 +751,23 @@ html[data-theme='dark'] .role-viewer {
     .menu-group,
     .menu-buttons {
         gap: 6px;
+    }
+}
+@media (max-width: 540px) {
+    .canvas-topbar {
+        right: 8px;
+        left: 8px;
+    }
+    .topbar-left {
+        gap: 5px;
+    }
+    .room-info-card {
+        max-width: calc(100vw - 252px);
+        padding: 5px 7px;
+    }
+    .workspace-mode-option {
+        padding: 0 5px;
+        font-size: 10px;
     }
 }
 </style>

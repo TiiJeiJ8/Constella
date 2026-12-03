@@ -4,12 +4,19 @@
             <!-- 左侧：统计信息 -->
             <div class="status-section">
                 <span class="status-item">
-                    <span class="status-icon">🔍</span>
-                    <span class="status-text">{{ t('canvas.statusBar.zoom') }}: {{ zoom }}%</span>
+                    <span class="status-text">{{ t('canvas.statusBar.zoom') }}</span>
+                    <button class="zoom-control" type="button" :title="t('mindmap.zoomOut')" :aria-label="t('mindmap.zoomOut')" @click="$emit('zoom-out')">−</button>
+                    <span class="zoom-value">{{ zoom }}%</span>
+                    <button class="zoom-control" type="button" :title="t('mindmap.zoomIn')" :aria-label="t('mindmap.zoomIn')" @click="$emit('zoom-in')">+</button>
+                    <button class="zoom-fit" type="button" :title="t('mindmap.fit')" :aria-label="t('mindmap.fit')" @click="$emit('fit-view')">
+                        <svg viewBox="0 0 24 24" aria-hidden="true">
+                            <path d="M8 4.75H5.75v4.5M16 4.75h2.25v4.5M8 19.25H5.75v-4.5M16 19.25h2.25v-4.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+                            <path d="M9 8.5h6v7H9z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" />
+                        </svg>
+                    </button>
                 </span>
                 <span class="status-divider">|</span>
                 <span class="status-item">
-                    <span class="status-icon">📍</span>
                     <span class="status-text">{{ t('canvas.statusBar.position') }}: ({{ position.x }}, {{ position.y }})</span>
                 </span>
                 <span v-if="selectedCount > 0" class="status-divider">|</span>
@@ -86,7 +93,7 @@ const props = defineProps({
     }
 })
 
-defineEmits(['toggleChat', 'sendMessage'])
+defineEmits(['toggleChat', 'sendMessage', 'zoom-in', 'zoom-out', 'fit-view'])
 
 const connectionStatus = computed(() => {
     if (props.isOffline) return 'offline'
@@ -170,8 +177,41 @@ const connectionText = computed(() => {
     gap: 6px;
 }
 
-.status-icon {
-    font-size: 14px;
+.zoom-control,
+.zoom-fit {
+    height: 25px;
+    min-width: 26px;
+    padding: 0 6px;
+    border: 1px solid var(--border-color);
+    border-radius: 6px;
+    background: var(--bg-secondary);
+    color: var(--text-primary);
+    cursor: pointer;
+}
+.zoom-fit {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    padding: 0;
+}
+.zoom-fit svg {
+    width: 16px;
+    height: 16px;
+    display: block;
+}
+
+.zoom-control:hover,
+.zoom-fit:hover {
+    border-color: var(--color-primary);
+    color: var(--color-primary);
+}
+
+.zoom-value {
+    min-width: 38px;
+    color: var(--text-primary);
+    font-weight: 600;
+    text-align: center;
 }
 
 .status-text {
@@ -214,10 +254,6 @@ const connectionText = computed(() => {
     .status-bar {
         padding: 0 12px;
         font-size: 11px;
-    }
-
-    .status-icon {
-        display: none;
     }
 
     .status-section:first-child .status-item:last-child {

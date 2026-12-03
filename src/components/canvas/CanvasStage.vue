@@ -42,6 +42,7 @@
                     :edge="edge"
                     :source-node="getNodeRect(edge.sourceId)"
                     :target-node="getNodeRect(edge.targetId)"
+                    :default-edge-color="props.defaultEdgeColor"
                     :stage-scale="stageConfig.scaleX"
                     :is-selected="selectedEdgeIds.has(edge.id)"
                     @click="handleEdgeClick"
@@ -56,6 +57,7 @@
                     :edge="edge"
                     :source-node="getNodeRect(edge.sourceId)"
                     :target-node="getNodeRect(edge.targetId)"
+                    :default-edge-color="props.defaultEdgeColor"
                     :stage-scale="stageConfig.scaleX"
                     :is-selected="selectedEdgeIds.has(edge.id)"
                     @click="handleEdgeClick"
@@ -221,6 +223,7 @@ import { getAnchorPoint } from '@/utils/edgeAnchors'
 import { getNodeShapeGeometry } from '@/utils/nodeShapes'
 import { createAdaptiveGridLines } from '@/utils/adaptiveCanvasGrid'
 import { resolveCanvasNodePaint } from '@/utils/canvasNodePaint'
+import { DEFAULT_CANVAS_EDGE_COLOR } from '@/utils/canvasEdgeDefaults'
 import { createCanvasSecondaryGesture, createCanvasPrimaryClickTracker, createCanvasContextMenuGuard } from '@/utils/canvasSecondaryGesture'
 import { filterContextMenuActions, isContextMenuActionAllowed } from '@/utils/contextMenuPolicy'
 import {
@@ -232,6 +235,10 @@ import {
 const { locale } = useI18n()
 
 const props = defineProps({
+    initialViewport: {
+        type: Object,
+        default: () => ({ x: 0, y: 0, scale: 1 })
+    },
     activeTool: {
         type: String,
         default: 'select'
@@ -255,6 +262,10 @@ const props = defineProps({
     imageNodeBorderColor: {
         type: String,
         default: '#e0e0e0'
+    },
+    defaultEdgeColor: {
+        type: String,
+        default: DEFAULT_CANVAS_EDGE_COLOR
     },
     // Yjs 节点数据
     yjsNodes: {
@@ -311,10 +322,10 @@ const stageConfig = ref({
     width: 800,
     height: 600,
     draggable: false,
-    x: 0,
-    y: 0,
-    scaleX: 1,
-    scaleY: 1
+    x: props.initialViewport.x,
+    y: props.initialViewport.y,
+    scaleX: props.initialViewport.scale,
+    scaleY: props.initialViewport.scale
 })
 
 const isPanning = ref(false)
@@ -1262,6 +1273,22 @@ function fitCanvasView() {
     scheduleStageTransformEmit()
 }
 
+function zoomCanvasView(factor) {
+    const previousScale = Math.max(0.01, stageConfig.value.scaleX || 1)
+    const scale = Math.max(0.1, Math.min(5, previousScale * factor))
+    const centerX = stageConfig.value.width / 2
+    const centerY = stageConfig.value.height / 2
+    const worldX = (centerX - stageConfig.value.x) / previousScale
+    const worldY = (centerY - stageConfig.value.y) / previousScale
+
+    stageConfig.value.scaleX = scale
+    stageConfig.value.scaleY = scale
+    stageConfig.value.x = centerX - worldX * scale
+    stageConfig.value.y = centerY - worldY * scale
+    emitZoomChange()
+    scheduleStageTransformEmit()
+}
+
 function handleNodeContextMenu(node, event) {
     event.cancelBubble = true
     if (props.isEditorOpen) return closeContextMenu()
@@ -1490,7 +1517,8 @@ function finishEdgeCreation(targetNodeId) {
         sourceId,
         targetId: targetNodeId,
         type: 'bezier',
-        color: '#667eea',
+        color: DEFAULT_CANVAS_EDGE_COLOR,
+        colorMode: 'default',
         strokeWidth: 2,
         startArrow: 'none',
         endArrow: 'arrow'
@@ -1903,6 +1931,8 @@ defineExpose({
     selectNode,
     focusNode,
     openNodeContextMenu,
+    zoomBy: (factor) => zoomCanvasView(factor),
+    fitView: fitCanvasView,
     getStage
 })
 </script>

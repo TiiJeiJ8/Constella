@@ -58,8 +58,9 @@
     --canvas-node-bg: #ffffff;
     --canvas-node-border: #dcdfe6;
     --canvas-node-shadow: rgba(0, 0, 0, 0.1);
-    --canvas-edge-default: #909399;
+    --canvas-edge-default: #000000;
     --canvas-edge-hover: #606266;
+    --relationship-edge-default: #000000;
     --canvas-selection-stroke: #667eea;
     --canvas-selection-fill: rgba(102, 126, 234, 0.1);
     --canvas-panel-bg: rgba(255, 255, 255, 0.95);
@@ -120,8 +121,9 @@ html[data-theme='dark'] {
     --canvas-node-bg: #2d2d2d;
     --canvas-node-border: rgba(255, 255, 255, 0.1);
     --canvas-node-shadow: rgba(0, 0, 0, 0.5);
-    --canvas-edge-default: #c0c4cc;
+    --canvas-edge-default: #cbd5e1;
     --canvas-edge-hover: #e4e7ed;
+    --relationship-edge-default: #cbd5e1;
     --canvas-selection-stroke: #667eea;
     --canvas-selection-fill: rgba(102, 126, 234, 0.2);
     --canvas-panel-bg: rgba(30, 30, 30, 0.95);

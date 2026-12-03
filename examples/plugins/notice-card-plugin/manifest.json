@@ -5,7 +5,7 @@
   "description": "A simple installable example plugin that renders a notice card with title and message.",
   "author": "Constella Example",
   "engine": {
-    "constella": "^1.4.2"
+    "constella": "^1.4.3"
   },
   "nodes": [
     {

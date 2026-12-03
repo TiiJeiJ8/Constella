@@ -4,6 +4,7 @@
  */
 
 import Konva from 'konva'
+import { resolveCanvasEdgeColor } from './canvasEdgeDefaults'
 
 export interface ExportOptions {
     /** 导出格式 */
@@ -136,6 +137,7 @@ export async function exportToSVG(
         sourceId: string
         targetId: string
         color?: string
+        colorMode?: 'default' | 'custom'
         strokeWidth?: number
         type?: string
     }>,
@@ -159,7 +161,7 @@ export async function exportToSVG(
      viewBox="${offsetX} ${offsetY} ${width} ${height}">
   <defs>
     <marker id="arrowhead" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto">
-      <polygon points="0 0, 10 3.5, 0 7" fill="#666666" />
+      <polygon points="0 0, 10 3.5, 0 7" fill="#000000" />
     </marker>
   </defs>
   
@@ -181,7 +183,7 @@ export async function exportToSVG(
             const x2 = targetNode.x + targetNode.width / 2
             const y2 = targetNode.y + targetNode.height / 2
 
-            const color = edge.color || '#666666'
+            const color = resolveCanvasEdgeColor(edge.color, edge.colorMode)
             const strokeWidth = edge.strokeWidth || 2
 
             if (edge.type === 'bezier') {

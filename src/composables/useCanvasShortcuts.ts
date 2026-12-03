@@ -12,6 +12,8 @@ interface UseCanvasShortcutsOptions {
     editingNodeId: Ref<string | null>
     canEditCanvas: Ref<boolean>
     applyPerformanceSettings: (settings?: Record<string, unknown>) => void
+    workspaceMode?: Ref<'canvas' | 'mindmap'>
+    mindmapTool?: Ref<string>
 }
 
 function getShortcutMap(): ShortcutMap {
@@ -24,7 +26,7 @@ function getShortcutMap(): ShortcutMap {
 }
 
 export function useCanvasShortcuts(options: UseCanvasShortcutsOptions) {
-    const { editingNodeId, canEditCanvas, applyPerformanceSettings } = options
+    const { editingNodeId, canEditCanvas, applyPerformanceSettings, workspaceMode, mindmapTool } = options
 
     const activeTool = ref('select')
     const userShortcuts = ref<ShortcutMap>(getShortcutMap())
@@ -66,6 +68,27 @@ export function useCanvasShortcuts(options: UseCanvasShortcutsOptions) {
 
         const key = event.key.toLowerCase()
         const shortcuts = userShortcuts.value || getShortcutMap()
+
+        if (workspaceMode?.value === 'mindmap' && mindmapTool) {
+            const mindmapTools = [
+                { shortcut: shortcuts.select, tool: 'pointer' },
+                { shortcut: shortcuts.pan, tool: 'pointer' },
+                { shortcut: shortcuts.node, tool: 'create-node' },
+                { shortcut: shortcuts.edge, tool: 'create-link' },
+            ]
+            const match = mindmapTools.find(item => item.shortcut?.toLowerCase() === key)
+            if (match) {
+                if (match.tool !== 'pointer' && !canEditCanvas.value) {
+                    mindmapTool.value = 'pointer'
+                    event.preventDefault()
+                    return
+                }
+                mindmapTool.value = match.tool
+                event.preventDefault()
+                return
+            }
+            return
+        }
 
         for (const tool of ['select', 'pan', 'node', 'edge']) {
             const mapped = (shortcuts[tool] || '').toLowerCase()

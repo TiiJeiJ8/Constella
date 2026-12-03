@@ -32,7 +32,7 @@ example-notice-plugin/
   "description": "A simple notice-style card node",
   "author": "Example Studio",
   "engine": {
-    "constella": "^1.4.2",
+    "constella": "^1.4.3",
     "pluginApi": 1
   },
   "nodes": [

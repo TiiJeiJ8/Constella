@@ -1,5 +1,5 @@
 <template>
-    <div class="right-panel" :class="{ collapsed: isCollapsed }">
+    <div class="right-panel" :class="{ collapsed: isCollapsed, 'is-mindmap': workspaceMode === 'mindmap' }">
         <template v-if="isCollapsed">
             <button class="collapse-btn-standalone" @click="$emit('toggle-collapse')" :title="collapseTitle">
                 <svg class="panel-icon small" viewBox="0 0 24 24" aria-hidden="true">
@@ -16,6 +16,7 @@
                     </svg>
                 </button>
 
+                <TransitionGroup name="panel-tab" tag="div" class="panel-tab-items">
                 <button
                     v-for="panel in panels"
                     :key="panel.id"
@@ -46,9 +47,12 @@
                     </svg>
                     <span class="tab-label">{{ panel.label }}</span>
                 </button>
+                </TransitionGroup>
             </div>
 
             <div class="panel-content">
+                <Transition name="panel-content" mode="out-in">
+                <div :key="`${activePanel}-${workspaceMode}`" class="panel-content-surface">
                 <div v-if="activePanel === 'properties'" class="panel-section">
                     <h3 class="section-title">{{ t('canvas.panels.properties') }}</h3>
                     <div class="section-content">
@@ -109,14 +113,14 @@
                                         <label>{{ t('canvas.properties.fill') }}</label>
                                         <input type="color" :value="selectedNodes[0].rectConfig?.fill || '#667eea'" :disabled="!canEditCanvas" @input="$emit('node-property-change', selectedNodes[0].id, 'fill', $event.target.value)" />
                                     </div>
-                                    <div class="color-input-group">
+                                    <div v-if="workspaceMode !== 'mindmap'" class="color-input-group">
                                         <label>{{ t('canvas.properties.stroke') }}</label>
                                         <input type="color" :value="selectedNodes[0].rectConfig?.stroke || '#5568d3'" :disabled="!canEditCanvas" @input="$emit('node-property-change', selectedNodes[0].id, 'stroke', $event.target.value)" />
                                     </div>
                                 </div>
                             </div>
 
-                            <div class="property-group">
+                            <div v-if="workspaceMode !== 'mindmap'" class="property-group">
                                 <label class="property-label">{{ t('canvas.properties.size') }}</label>
                                 <div class="size-row">
                                     <div class="size-input-group">
@@ -130,7 +134,7 @@
                                 </div>
                             </div>
 
-                            <div class="property-group">
+                            <div v-if="workspaceMode !== 'mindmap'" class="property-group">
                                 <label class="property-label">{{ t('canvas.properties.position') }}</label>
                                 <div class="position-inputs">
                                     <div class="position-input-row">
@@ -144,7 +148,7 @@
                                 </div>
                             </div>
 
-                            <div v-if="currentNodeMeta?.supportsCardMode" class="property-group">
+                            <div v-if="workspaceMode !== 'mindmap' && currentNodeMeta?.supportsCardMode" class="property-group">
                                 <label class="property-label">{{ t('canvas.properties.displayMode') }}</label>
                                 <div class="display-mode-selector">
                                     <button class="mode-btn" :class="{ active: selectedNodes[0].content?.displayMode !== 'card' }" :disabled="!canEditCanvas" @click="$emit('node-display-mode-change', selectedNodes[0].id, 'full')">
@@ -164,7 +168,7 @@
                                 </div>
                             </div>
 
-                            <div v-if="currentNodeMeta?.supportsFontSizeControl" class="property-group">
+                            <div v-if="workspaceMode !== 'mindmap' && currentNodeMeta?.supportsFontSizeControl" class="property-group">
                                 <label class="property-label">{{ t('canvas.properties.displayFontSize') }}</label>
                                 <div class="size-input-group">
                                     <label>{{ t('canvas.properties.fontSizeUnit') }}</label>
@@ -181,7 +185,7 @@
                             <span class="info-text">{{ t('canvas.properties.multiSelect', { count: selectedNodes.length }) }}</span>
                         </div>
 
-                        <template v-if="selectedEdges && selectedEdges.length === 1">
+                        <template v-if="workspaceMode !== 'mindmap' && selectedEdges && selectedEdges.length === 1">
                             <div class="property-divider"></div>
                             <h4 class="subsection-title">{{ t('canvas.edge.properties') }}</h4>
 
@@ -219,7 +223,7 @@
                                 <div class="color-row">
                                     <div class="color-input-group">
                                         <label>{{ t('canvas.edge.lineColor') }}</label>
-                                        <input type="color" :value="selectedEdges[0].color || '#666666'" :disabled="!canEditCanvas" @input="$emit('edge-property-change', selectedEdges[0].id, 'color', $event.target.value)" />
+                                        <input type="color" :value="selectedEdges[0].colorMode === 'default' ? edgeDefaultColor : (selectedEdges[0].color || edgeDefaultColor)" :disabled="!canEditCanvas" @input="$emit('edge-property-change', selectedEdges[0].id, 'color', $event.target.value)" />
                                     </div>
                                     <div class="size-input-group">
                                         <label>{{ t('canvas.edge.lineWidth') }}</label>
@@ -285,7 +289,7 @@
                             </div>
                         </template>
 
-                        <div v-else-if="selectedEdges && selectedEdges.length > 1" class="multi-select-info">
+                        <div v-else-if="workspaceMode !== 'mindmap' && selectedEdges && selectedEdges.length > 1" class="multi-select-info">
                             <svg class="info-icon" viewBox="0 0 24 24" aria-hidden="true">
                                 <path d="M6 16.5c2.8-5.6 7.2-5.6 10-10" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.8" />
                                 <circle cx="6" cy="16.5" r="1.6" fill="currentColor" />
@@ -351,6 +355,19 @@
                         <HistoryPanel :snapshots="snapshots" :is-busy="snapshotBusy" :is-loading="snapshotsLoading" :load-error="snapshotsError" :can-create-snapshots="canManageSnapshots" :can-manage-snapshots="canManageSnapshots" @create-snapshot="$emit('snapshot-create', $event)" @restore-snapshot="$emit('snapshot-restore', $event)" @delete-snapshot="$emit('snapshot-delete', $event)" @preview-snapshot="$emit('snapshot-preview', $event)" @retry="$emit('snapshot-retry')" />
                     </div>
                 </div>
+
+                <div v-else-if="activePanel === 'mindmap' && workspaceMode === 'mindmap'" class="panel-section">
+                    <h3 class="section-title">{{ t('mindmap.settingsTitle') }}</h3>
+                    <div class="section-content">
+                        <MindmapSettingsPanel
+                            :settings="mindmapSettings"
+                            @setting-change="$emit('mindmap-setting-change', $event)"
+                            @reset-settings="$emit('mindmap-settings-reset')"
+                        />
+                    </div>
+                </div>
+                </div>
+                </Transition>
             </div>
         </div>
     </div>
@@ -359,14 +376,17 @@
 <script setup>
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { DEFAULT_CANVAS_EDGE_COLOR } from '@/utils/canvasEdgeDefaults'
 import { getPluginsMeta, pluginCatalogVersion } from '@/plugins'
 import AssetsPanel from './AssetsPanel.vue'
 import HistoryPanel from './HistoryPanel.vue'
+import MindmapSettingsPanel from './MindmapSettingsPanel.vue'
 
 const { t, te, locale } = useI18n()
 
 const props = defineProps({
     activePanel: { type: String, default: 'properties' },
+    workspaceMode: { type: String, default: 'canvas' },
     isCollapsed: { type: Boolean, default: false },
     roomId: { type: String, default: '' },
     canEditCanvas: { type: Boolean, default: true },
@@ -380,19 +400,24 @@ const props = defineProps({
     snapshots: { type: Array, default: () => [] },
     snapshotBusy: { type: Boolean, default: false },
     snapshotsLoading: { type: Boolean, default: false },
-    snapshotsError: { type: String, default: '' }
+    snapshotsError: { type: String, default: '' },
+    edgeDefaultColor: { type: String, default: DEFAULT_CANVAS_EDGE_COLOR },
+    mindmapSettings: { type: Object, default: () => ({}) }
 })
 
-const emit = defineEmits(['panel-change', 'toggle-collapse', 'node-kind-change', 'node-property-change', 'node-display-mode-change', 'node-content-metadata-change', 'node-select', 'node-zindex-change', 'edge-property-change', 'edge-select', 'edge-delete', 'asset-upload', 'asset-delete', 'asset-insert', 'asset-select', 'snapshot-create', 'snapshot-restore', 'snapshot-delete', 'snapshot-preview', 'snapshot-retry'])
+const emit = defineEmits(['panel-change', 'toggle-collapse', 'node-kind-change', 'node-property-change', 'node-display-mode-change', 'node-content-metadata-change', 'node-select', 'node-zindex-change', 'edge-property-change', 'edge-select', 'edge-delete', 'asset-upload', 'asset-delete', 'asset-insert', 'asset-select', 'snapshot-create', 'snapshot-restore', 'snapshot-delete', 'snapshot-preview', 'snapshot-retry', 'mindmap-setting-change', 'mindmap-settings-reset'])
 
 const collapseTitle = computed(() => (locale.value === 'zh-CN' ? '切换右侧面板' : 'Toggle right panel'))
 const propertiesReadOnlyHint = computed(() => (locale.value === 'zh-CN' ? '当前为只读模式，可以查看属性，但不能修改画布内容。' : 'Read-only mode: you can inspect properties, but cannot edit the canvas.'))
 
 const panels = computed(() => [
     { id: 'properties', label: t('canvas.panels.properties'), paths: [{ d: 'M10.1 3.7h3.8l.55 2.08c.3.09.59.21.87.36l1.97-.92 2.68 2.68-.92 1.97c.15.28.27.57.36.87l2.08.55v3.8l-2.08.55c-.09.3-.21.59-.36.87l.92 1.97-2.68 2.68-1.97-.92c-.28.15-.57.27-.87.36l-.55 2.08h-3.8l-.55-2.08a6.3 6.3 0 0 1-.87-.36l-1.97.92-2.68-2.68.92-1.97a6.3 6.3 0 0 1-.36-.87l-2.08-.55v-3.8l2.08-.55c.09-.3.21-.59.36-.87l-.92-1.97 2.68-2.68 1.97.92c.28-.15.57-.27.87-.36L10.1 3.7Z', strokeWidth: 1.45 }, { d: 'M12 9.3a2.7 2.7 0 1 0 0 5.4 2.7 2.7 0 0 0 0-5.4Z' }] },
-    { id: 'layers', label: t('canvas.panels.layers'), paths: [{ d: 'M5 7.5h14M5 12h14M5 16.5h14', strokeWidth: 1.9 }, { d: 'M7 5.5h10v4H7z', strokeWidth: 1.4 }, { d: 'M7 10h10v4H7z', strokeWidth: 1.4 }, { d: 'M7 14.5h10v4H7z', strokeWidth: 1.4 }] },
+    ...(props.workspaceMode === 'mindmap' ? [] : [{ id: 'layers', label: t('canvas.panels.layers'), paths: [{ d: 'M5 7.5h14M5 12h14M5 16.5h14', strokeWidth: 1.9 }, { d: 'M7 5.5h10v4H7z', strokeWidth: 1.4 }, { d: 'M7 10h10v4H7z', strokeWidth: 1.4 }, { d: 'M7 14.5h10v4H7z', strokeWidth: 1.4 }] }]),
     { id: 'assets', label: t('canvas.panels.assets'), paths: [{ d: 'M4.75 5.5h14.5a2.25 2.25 0 0 1 2.25 2.25v8.5a2.25 2.25 0 0 1-2.25 2.25H4.75A2.25 2.25 0 0 1 2.5 16.25v-8.5A2.25 2.25 0 0 1 4.75 5.5Z' }, { d: 'm6.5 15 3.4-3.4 2.4 2.4 2.5-2.5L18 14.7', strokeWidth: 1.7 }], circles: [{ cx: 9, cy: 9, r: 1.2 }] },
-    { id: 'history', label: t('canvas.panels.history'), paths: [{ d: 'M12 5.25a6.75 6.75 0 1 1-4.77 1.98', strokeWidth: 1.8 }, { d: 'M7.25 6v3.2h3.2M12 8.5V12l2.3 1.4', strokeWidth: 1.8 }] }
+    { id: 'history', label: t('canvas.panels.history'), paths: [{ d: 'M12 5.25a6.75 6.75 0 1 1-4.77 1.98', strokeWidth: 1.8 }, { d: 'M7.25 6v3.2h3.2M12 8.5V12l2.3 1.4', strokeWidth: 1.8 }] },
+    ...(props.workspaceMode === 'mindmap'
+        ? [{ id: 'mindmap', label: t('mindmap.settingsTitle'), paths: [{ d: 'M6 12a2 2 0 1 0 0 .01M18 6a2 2 0 1 0 0 .01M18 18a2 2 0 1 0 0 .01M8 11l8-4M8 13l8 4', strokeWidth: 1.8 }] }]
+        : [])
 ])
 
 const edgeTypes = computed(() => [

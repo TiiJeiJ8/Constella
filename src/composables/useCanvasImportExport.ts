@@ -1,7 +1,10 @@
 ﻿import * as Y from 'yjs'
 import { onUnmounted, ref, watch, type ComputedRef, type Ref } from 'vue'
 import { exportCanvas } from '@/utils/canvasExport'
+import { DEFAULT_CANVAS_EDGE_COLOR } from '@/utils/canvasEdgeDefaults'
 import { apiService, type RoomSnapshotItem, type RoomSnapshotState, type RoomSnapshotSummary } from '@/services/api'
+import type { ArrowType, MindmapRelationKind } from '@/composables/useYjsEdges'
+import { resolveMindmapRelation } from '@/features/mindmap/relationRules'
 import { getErrorMessage } from '@/utils/errorHandler'
 
 interface PointLike {
@@ -35,13 +38,16 @@ interface EdgeLike {
     targetAnchor?: string
     type?: string
     color?: string
+    colorMode?: 'default' | 'custom'
     strokeWidth?: number
     dashArray?: number[]
     startArrow?: string
     endArrow?: string
+    storedArrows?: { start?: ArrowType; end?: ArrowType }
     label?: string
     labelPosition?: number
     zIndex?: number
+    relationKind?: MindmapRelationKind
 }
 
 interface UseCanvasImportExportOptions {
@@ -279,13 +285,15 @@ export function useCanvasImportExport(options: UseCanvasImportExportOptions) {
                         targetAnchor: edge.targetAnchor,
                         type: edge.type,
                         color: edge.color,
+                        colorMode: edge.colorMode,
                         strokeWidth: edge.strokeWidth,
                         dashArray: edge.dashArray,
-                        startArrow: edge.startArrow,
-                        endArrow: edge.endArrow,
+                        startArrow: edge.storedArrows ? edge.storedArrows.start : edge.startArrow,
+                        endArrow: edge.storedArrows ? edge.storedArrows.end : edge.endArrow,
                         label: edge.label,
                         labelPosition: edge.labelPosition,
-                        zIndex: edge.zIndex
+                        zIndex: edge.zIndex,
+                        relationKind: edge.relationKind || resolveMindmapRelation(edge).relationKind
                     }))
                 }
 
@@ -389,14 +397,17 @@ export function useCanvasImportExport(options: UseCanvasImportExportOptions) {
                         sourceAnchor: edge.sourceAnchor,
                         targetAnchor: edge.targetAnchor,
                         type: edge.type || 'bezier',
-                        color: edge.color || '#667eea',
+                        color: edge.color || DEFAULT_CANVAS_EDGE_COLOR,
+                        colorMode: edge.colorMode,
                         strokeWidth: edge.strokeWidth || 2,
                         dashArray: edge.dashArray,
-                        startArrow: edge.startArrow || 'none',
-                        endArrow: edge.endArrow || 'arrow',
+                        startArrow: edge.startArrow as ArrowType | undefined,
+                        endArrow: edge.endArrow as ArrowType | undefined,
+                        storedArrows: edge.storedArrows,
                         label: edge.label,
                         labelPosition: edge.labelPosition,
-                        zIndex: edge.zIndex
+                        zIndex: edge.zIndex,
+                        relationKind: edge.relationKind || resolveMindmapRelation(edge).relationKind
                     })
                 }
             })

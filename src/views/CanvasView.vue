@@ -40,23 +40,28 @@
             :can-edit-canvas="canEditCanvas"
             :can-manage-snapshots="canManageSnapshots"
             :can-manage-room="roomCapabilities.can_manage_room"
+            :workspace-mode="workspaceMode"
             @exit="handleExit"
             @export="handleExport"
             @import="handleImport"
             @create-snapshot="handleTopBarSnapshot"
             @members-click="isMembersPanelOpen = true"
             @room-settings-click="isRoomSettingsPanelOpen = true"
+            @workspace-mode-change="handleWorkspaceModeChange"
             style="margin-top: 10px"
         />
 
         <Toolbox
             v-if="isRoomReady"
-            :active-tool="activeTool"
+            :mode="workspaceMode"
+            :active-tool="workspaceMode === 'canvas' ? activeTool : mindmapTool"
+            :relation-kind="mindmapRelationKind"
             :can-edit="canEditCanvas"
             :can-undo="canEditCanvas && canUndo"
             :can-redo="canEditCanvas && canRedo"
             :shortcuts="userShortcuts"
-            @tool-change="handleToolChange"
+            @tool-change="handleToolboxToolChange"
+            @relation-kind-change="handleMindmapRelationKindChange"
             @undo="handleUndo"
             @redo="handleRedo"
             style="user-select: none;"
@@ -66,81 +71,111 @@
             v-if="isRoomReady"
             class="canvas-area"
             ref="canvasAreaRef"
-            @dragover.prevent="handleCanvasDragOver"
-            @drop.prevent="handleCanvasDrop"
+            @dragover="handleWorkspaceDragOver"
+            @drop.prevent="workspaceMode === 'canvas' && handleCanvasDrop($event)"
         >
-            <CanvasStage
-                ref="canvasStageRef"
-                :active-tool="activeTool"
-                :grid-size="20"
-                :grid-color="isDark ? '#333333' : '#e0e0e0'"
-                :background-color="isDark ? '#1a1a1a' : '#ffffff'"
-                :image-node-background-color="isDark ? '#24272b' : '#f3f5f8'"
-                :image-node-border-color="isDark ? '#3e4248' : '#e0e0e0'"
-                :yjs-nodes="canvasNodes"
-                :yjs-edges="canvasEdges"
-                :remote-cursors="remoteCursors"
-                :show-remote-cursors="appPreferences.showCursors"
-                :is-editor-open="!!editingNode || !!editingCustomNode || !!activeImage || isEdgeLabelDialogOpen"
-                :is-read-only="!canEditCanvas"
-                @zoom-change="handleZoomChange"
-                @position-change="handlePositionChange"
-                @node-select="handleNodeSelect"
-                @node-update="handleNodeUpdate"
-                @node-delete="handleNodeDelete"
-                @node-create="handleNodeCreate"
-                @node-dblclick="handleNodeDblClick"
-                @nodes-copy="handleNodesCopy"
-                @nodes-duplicate="handleNodesDuplicate"
-                @objects-copy="handleObjectsCopy"
-                @objects-duplicate="handleObjectsDuplicate"
-                @objects-delete="handleObjectsDelete"
-                @canvas-paste="handleCanvasPaste"
-                @edge-select="handleEdgeSelect"
-                @edge-create="handleEdgeCreate"
-                @edge-delete="handleEdgeDelete"
-                @edge-dblclick="handleEdgeDblClick"
-                @cursor-move="handleCursorMove"
-                @cursor-leave="handleCursorLeave"
-                @undo="handleUndo"
-                @redo="handleRedo"
-                @stage-transform="handleStageTransform"
-                @render-stats="handleRenderStats"
-            />
+            <Transition name="canvas-mode" mode="out-in">
+                <div :key="workspaceMode" class="canvas-mode-surface">
+                    <template v-if="workspaceMode === 'canvas'">
+                        <CanvasStage
+                            ref="canvasStageRef"
+                            :initial-viewport="{ x: stagePosition.x, y: stagePosition.y, scale: stageScale }"
+                            :active-tool="activeTool"
+                            :grid-size="20"
+                            :grid-color="isDark ? '#333333' : '#e0e0e0'"
+                            :background-color="isDark ? '#1a1a1a' : '#ffffff'"
+                            :default-edge-color="isDark ? DARK_CANVAS_EDGE_COLOR : DEFAULT_CANVAS_EDGE_COLOR"
+                            :image-node-background-color="isDark ? '#24272b' : '#f3f5f8'"
+                            :image-node-border-color="isDark ? '#3e4248' : '#e0e0e0'"
+                            :yjs-nodes="canvasNodes"
+                            :yjs-edges="canvasEdges"
+                            :remote-cursors="remoteCursors"
+                            :show-remote-cursors="appPreferences.showCursors"
+                            :is-editor-open="!!editingNode || !!editingCustomNode || !!activeImage || isEdgeLabelDialogOpen"
+                            :is-read-only="!canEditCanvas"
+                            @zoom-change="handleZoomChange"
+                            @position-change="handlePositionChange"
+                            @node-select="handleNodeSelect"
+                            @node-update="handleNodeUpdate"
+                            @node-delete="handleNodeDelete"
+                            @node-create="handleNodeCreate"
+                            @node-dblclick="handleNodeDblClick"
+                            @nodes-copy="handleNodesCopy"
+                            @nodes-duplicate="handleNodesDuplicate"
+                            @objects-copy="handleObjectsCopy"
+                            @objects-duplicate="handleObjectsDuplicate"
+                            @objects-delete="handleObjectsDelete"
+                            @canvas-paste="handleCanvasPaste"
+                            @edge-select="handleEdgeSelect"
+                            @edge-create="handleEdgeCreate"
+                            @edge-delete="handleEdgeDelete"
+                            @edge-dblclick="handleEdgeDblClick"
+                            @cursor-move="handleCursorMove"
+                            @cursor-leave="handleCursorLeave"
+                            @undo="handleUndo"
+                            @redo="handleRedo"
+                            @stage-transform="handleStageTransform"
+                            @render-stats="handleRenderStats"
+                        />
 
-            <NodeContentOverlay
-                v-for="(node, overlayOrder) in visibleOverlayNodes"
-                :key="`content-${node.id}`"
-                :node-id="node.id"
-                :content="node.content"
-                :x="node.x"
-                :y="node.y"
-                :width="node.width"
-                :height="node.height"
-                :z-index="node.zIndex || 0"
-                :rotation="node.rotation || 0"
-                :render-order="overlayOrder"
-                :fill="node.rectConfig.fill"
-                :stroke="node.rectConfig.stroke"
-                :corner-radius="node.rectConfig.cornerRadius"
-                :shape="node.shape"
-                :occluding-nodes="overlayOcclusionIndex.get(node.id) || []"
-                :stage-scale="stageScale"
-                :stage-position="stagePosition"
-                :markdown-lod-scale-threshold="markdownLodScaleThreshold"
-            />
+                        <NodeContentOverlay
+                            v-for="(node, overlayOrder) in visibleOverlayNodes"
+                            :key="`content-${node.id}`"
+                            :node-id="node.id"
+                            :content="node.content"
+                            :x="node.x"
+                            :y="node.y"
+                            :width="node.width"
+                            :height="node.height"
+                            :z-index="node.zIndex || 0"
+                            :rotation="node.rotation || 0"
+                            :render-order="overlayOrder"
+                            :fill="node.rectConfig.fill"
+                            :stroke="node.rectConfig.stroke"
+                            :corner-radius="node.rectConfig.cornerRadius"
+                            :shape="node.shape"
+                            :occluding-nodes="overlayOcclusionIndex.get(node.id) || []"
+                            :stage-scale="stageScale"
+                            :stage-position="stagePosition"
+                            :markdown-lod-scale-threshold="markdownLodScaleThreshold"
+                        />
 
-            <PerformancePanel
-                v-if="isDevPerformancePanelVisible"
-                :total-nodes="canvasNodes.length"
-                :visible-nodes="visibleNodeCount"
-                :visible-edges="visibleEdgeCount"
-                :syncs-per-second="syncsPerSecond"
-                :frame-cost-ms="frameCostMs"
-                :fps="fps"
-                :long-frame-count="longFrameCount"
-                :long-frame-threshold-ms="longFrameThresholdMs"
-            />
+                        <PerformancePanel
+                            v-if="isDevPerformancePanelVisible"
+                            :total-nodes="canvasNodes.length"
+                            :visible-nodes="visibleNodeCount"
+                            :visible-edges="visibleEdgeCount"
+                            :syncs-per-second="syncsPerSecond"
+                            :frame-cost-ms="frameCostMs"
+                            :fps="fps"
+                            :long-frame-count="longFrameCount"
+                            :long-frame-threshold-ms="longFrameThresholdMs"
+                        />
+                    </template>
+
+                    <MindmapCanvas
+                        v-else
+                        ref="mindmapCanvasRef"
+                        :nodes="mindmapGraphNodes"
+                        :links="mindmapGraphLinks"
+                        :active-tool="mindmapTool"
+                        :relation-kind="mindmapRelationKind"
+                        :view-settings="mindmapSettings"
+                        :read-only="!canEditCanvas"
+                        :is-editor-open="!!editingNode || !!editingCustomNode || !!activeImage || isEdgeLabelDialogOpen"
+                        @tool-change="handleMindmapToolChange"
+                        @relation-kind-change="handleMindmapRelationKindChange"
+                        @select="handleMindmapSelect"
+                        @open-node="handleNodeDblClick"
+                        @add-root="handleMindmapAddRoot"
+                        @add-child="handleMindmapAddChild"
+                        @create-relation="handleMindmapCreateRelation"
+                        @delete-nodes="handleMindmapDeleteNodes"
+                        @asset-drop="handleMindmapAssetDrop"
+                        @viewport-change="handleMindmapViewportChange"
+                    />
+                </div>
+            </Transition>
         </div>
 
         <MarkdownNodeEditorModalNext
@@ -214,9 +249,11 @@
         <RightPanel
             v-if="isRoomReady"
             :active-panel="activePanel"
+            :workspace-mode="workspaceMode"
             :is-collapsed="isPanelCollapsed"
             :room-id="roomId"
             :can-edit-canvas="canEditCanvas"
+            :edge-default-color="isDark ? DARK_CANVAS_EDGE_COLOR : DEFAULT_CANVAS_EDGE_COLOR"
             :can-upload-assets="canUploadAssets"
             :can-manage-snapshots="canManageSnapshots"
             :selected-nodes="selectedNodes"
@@ -228,6 +265,7 @@
             :snapshot-busy="isSnapshotBusy"
             :snapshots-loading="snapshotsLoading"
             :snapshots-error="snapshotsError"
+            :mindmap-settings="mindmapSettings"
             @panel-change="handlePanelChange"
             @toggle-collapse="togglePanel"
             @node-kind-change="handleNodeKindChange"
@@ -246,16 +284,21 @@
             @snapshot-restore="handleSnapshotRestore"
             @snapshot-delete="handleSnapshotDelete"
             @snapshot-retry="loadSnapshots"
+            @mindmap-setting-change="handleMindmapSettingChange($event.key, $event.value)"
+            @mindmap-settings-reset="resetMindmapSettings"
         />
 
         <StatusBar
             v-if="isRoomReady"
-            :zoom="zoom"
-            :position="position"
+            :zoom="workspaceMode === 'canvas' ? zoom : mindmapZoom"
+            :position="workspaceMode === 'canvas' ? position : mindmapPosition"
             :selected-count="selectedCount"
             :is-syncing="isSyncing"
             :is-offline="isOffline"
             :unread-count="unreadCount"
+            @zoom-in="handleStatusZoom(1.18)"
+            @zoom-out="handleStatusZoom(1 / 1.18)"
+            @fit-view="handleStatusFitView"
             @toggle-chat="isChatPanelOpen = !isChatPanelOpen"
             @send-message="handleSendMessage"
         />
@@ -278,7 +321,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, ref } from 'vue'
+import { computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { pluginCatalogVersion, pluginRegistry } from '@/plugins'
 import { useCanvasAssets, withCurrentImageAsset } from '@/composables/useCanvasAssets'
@@ -307,6 +350,13 @@ import ChatBubbleContainer from '@/components/canvas/ChatBubbleContainer.vue'
 import { loadMarkdownEditorNext, scheduleMarkdownEditorWarmup } from '@/utils/markdownEditorWarmup'
 import { getSelectionObjects, remapSelectionEdges, type CanvasObjectSelection } from '@/utils/canvasClipboard'
 import { buildNodeOcclusionIndex } from '@/utils/nodeOcclusionMask'
+import { findMindmapCanvasPosition, getCanvasWorldCenter, type MindmapPoint } from '@/utils/mindmapCanvasPlacement'
+import { getUserId } from '@/utils/storage'
+import { DARK_CANVAS_EDGE_COLOR, DEFAULT_CANVAS_EDGE_COLOR } from '@/utils/canvasEdgeDefaults'
+import type { MindmapRelationKind as CanvasRelationKind } from '@/composables/useYjsEdges'
+import { createsMindmapParentChildCycle, hasDuplicateMindmapRelation, resolveMindmapRelation } from '@/features/mindmap/relationRules'
+import { useMindmapViewSettings } from '@/features/mindmap/useMindmapViewSettings'
+import type { MindmapGraphLink, MindmapGraphNode, MindmapTool } from '@/features/mindmap/types'
 
 const props = defineProps({
     roomId: {
@@ -319,8 +369,39 @@ const emit = defineEmits(['navigate'])
 const { t } = useI18n()
 const toast = useToast()
 const MarkdownNodeEditorModalNext = defineAsyncComponent(loadMarkdownEditorNext)
+const MindmapCanvas = defineAsyncComponent(() => import('@/features/mindmap/MindmapCanvas.vue'))
 
+type WorkspaceMode = 'canvas' | 'mindmap'
+
+function workspaceModeStorageKey(roomId: string) {
+    let server = ''
+    try {
+        server = localStorage.getItem('serverUrl') || ''
+    } catch {}
+    return `constella-workspace-mode:v1:${encodeURIComponent(server)}:${encodeURIComponent(getUserId() || 'local')}:${encodeURIComponent(roomId)}`
+}
+
+function readWorkspaceMode(roomId: string): WorkspaceMode {
+    try {
+        return localStorage.getItem(workspaceModeStorageKey(roomId)) === 'mindmap' ? 'mindmap' : 'canvas'
+    } catch {
+        return 'canvas'
+    }
+}
+
+const workspaceMode = ref<WorkspaceMode>(readWorkspaceMode(props.roomId))
 const activePanel = ref('properties')
+const mindmapTool = ref<MindmapTool>('pointer')
+const mindmapRelationKind = ref<CanvasRelationKind>('parent-child')
+const mindmapSeeds = ref(new Map<string, MindmapPoint>())
+const mindmapCanvasRef = ref<{ fit?: (animate?: boolean) => void; zoomIn?: () => void; zoomOut?: () => void } | null>(null)
+const {
+    settings: mindmapSettings,
+    updateSetting: handleMindmapSettingChange,
+    resetSettings: resetMindmapSettings
+} = useMindmapViewSettings()
+const mindmapZoom = ref(100)
+const mindmapPosition = ref({ x: 0, y: 0 })
 const zoom = ref(100)
 const position = ref({ x: 0, y: 0 })
 const isDark = ref(false)
@@ -406,6 +487,57 @@ const canvasEdges = computed(() => yjsEdges.edges.value)
 const canUndo = computed(() => yjsNodes.canUndo.value)
 const canRedo = computed(() => yjsNodes.canRedo.value)
 
+function resolveMindmapNodeText(node: any) {
+    const content = node.content || {}
+    const metadata = content.metadata || {}
+    const kind = String(content.kind || 'blank')
+    const metadataTitle = [metadata.title, metadata.fileName, metadata.filename, metadata.name]
+        .find(value => typeof value === 'string' && value.trim())
+    if (metadataTitle) return String(metadataTitle).trim()
+
+    const raw = String(content.data || '').trim()
+    if (kind === 'image') return t('mindmap.imageNode')
+    if (kind === 'blank' || !raw) return t('mindmap.emptyNode')
+
+    if (kind === 'hyperlink') {
+        const title = String(metadata.linkTitle || metadata.label || '').trim()
+        if (title) return title
+    }
+
+    const firstLine = (raw.split(/\r?\n/, 1)[0] || '')
+        .replace(/^\s{0,3}#{1,6}\s*/, '')
+        .replace(/!?(\[[^\]]*\])\([^)]*\)/g, '$1')
+        .replace(/[>*_`~]/g, '')
+        .trim()
+    return firstLine.slice(0, 72) || t('mindmap.emptyNode')
+}
+
+function resolveMindmapSummary(node: any) {
+    const data = String(node.content?.data || '').trim()
+    if (!data || node.content?.kind === 'image') return ''
+    const summary = data.replace(/\s+/g, ' ').trim()
+    return summary.length > 180 ? `${summary.slice(0, 177)}…` : summary
+}
+
+const mindmapGraphNodes = computed<MindmapGraphNode[]>(() => canvasNodes.value.map(node => ({
+    id: node.id,
+    label: resolveMindmapNodeText(node),
+    summary: resolveMindmapSummary(node),
+    contentKind: node.content?.kind || 'blank',
+    color: node.rectConfig?.fill || '#667eea',
+    seedPosition: mindmapSeeds.value.get(node.id)
+})))
+
+const mindmapGraphLinks = computed<MindmapGraphLink[]>(() => canvasEdges.value.map(edge => {
+    const relation = resolveMindmapRelation(edge)
+    return {
+        id: edge.id,
+        sourceId: relation.sourceId,
+        targetId: relation.targetId,
+        relationKind: relation.relationKind
+    }
+}))
+
 const editingCustomNode = computed(() => {
     if (!editingCustomNodeId.value) return null
     return canvasNodes.value.find(node => node.id === editingCustomNodeId.value) || null
@@ -441,7 +573,9 @@ const {
 } = useCanvasShortcuts({
     editingNodeId,
     canEditCanvas,
-    applyPerformanceSettings
+    applyPerformanceSettings,
+    workspaceMode,
+    mindmapTool
 })
 
 const {
@@ -511,6 +645,7 @@ function handleRoomSettingsUpdated() {
 
 const {
     selectedCount,
+    selectedNodeIdList,
     selectedNodes,
     selectedEdges,
     handleNodeSelect,
@@ -525,6 +660,222 @@ const {
     canvasStageRef,
     yjsEdges
 })
+
+watch(workspaceMode, mode => {
+    try {
+        localStorage.setItem(workspaceModeStorageKey(props.roomId), mode)
+    } catch {}
+
+    if (mode === 'canvas') {
+        mindmapTool.value = 'pointer'
+        handleMindmapSelect(null)
+        activePanel.value = 'properties'
+    } else {
+        handleMindmapSelect(null)
+        isPanelCollapsed.value = false
+        activePanel.value = 'properties'
+        void nextTick(() => mindmapCanvasRef.value?.fit?.())
+    }
+})
+
+function handleWorkspaceModeChange(mode: WorkspaceMode) {
+    if (mode === 'canvas' || mode === 'mindmap') workspaceMode.value = mode
+}
+
+function handleMindmapToolChange(tool: MindmapTool) {
+    if ((tool === 'create-node' || tool === 'create-link') && !canEditCanvas.value) return
+    mindmapTool.value = tool
+}
+
+function handleToolboxToolChange(tool: string) {
+    if (workspaceMode.value === 'mindmap') {
+        handleMindmapToolChange(tool as MindmapTool)
+        return
+    }
+    handleToolChange(tool)
+}
+
+function handleStatusZoom(factor: number) {
+    if (workspaceMode.value === 'canvas') {
+        canvasStageRef.value?.zoomBy?.(factor)
+    } else if (factor > 1) {
+        mindmapCanvasRef.value?.zoomIn?.()
+    } else {
+        mindmapCanvasRef.value?.zoomOut?.()
+    }
+}
+
+function handleStatusFitView() {
+    if (workspaceMode.value === 'canvas') canvasStageRef.value?.fitView?.()
+    else mindmapCanvasRef.value?.fit?.(true)
+}
+
+function handleMindmapRelationKindChange(kind: CanvasRelationKind) {
+    mindmapRelationKind.value = kind
+}
+
+function handleWorkspaceDragOver(event: DragEvent) {
+    if (workspaceMode.value === 'canvas') {
+        event.preventDefault()
+        handleCanvasDragOver(event)
+        return
+    }
+    if (Array.from(event.dataTransfer?.types || []).includes('application/x-constella-asset')) {
+        event.preventDefault()
+        if (event.dataTransfer) event.dataTransfer.dropEffect = canEditCanvas.value ? 'copy' : 'none'
+    }
+}
+
+function handleMindmapAssetDrop(payload: {
+    asset: { id: string; name: string; type: string; url: string; [key: string]: unknown }
+    seedPosition: MindmapPoint
+}) {
+    if (!canEditCanvas.value) return
+    const nodeId = handleAssetInsert(payload.asset)
+    if (nodeId) mindmapSeeds.value = new Map(mindmapSeeds.value).set(nodeId, payload.seedPosition)
+}
+
+function handleMindmapSelect(nodeIds: string[] | string | null) {
+    const selectedIds = Array.isArray(nodeIds) ? nodeIds : nodeIds ? [nodeIds] : []
+    handleNodeSelect(selectedIds)
+    handleEdgeSelect([])
+}
+
+function handleMindmapViewportChange(viewport: { x: number; y: number; scale: number }) {
+    mindmapZoom.value = Math.max(1, Math.round(viewport.scale * 100))
+    mindmapPosition.value = { x: Math.round(viewport.x), y: Math.round(viewport.y) }
+}
+
+function randomMindmapNodeId() {
+    return `node-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+}
+
+function getMindmapCanvasPosition(center: MindmapPoint) {
+    return findMindmapCanvasPosition(
+        { x: center.x - 90, y: center.y - 60 },
+        canvasNodes.value,
+        { width: 180, height: 120 }
+    )
+}
+
+function nextMindmapSeed(anchorId?: string): MindmapPoint {
+    const existing = canvasNodes.value.find(node => node.id === anchorId)
+    if (!existing) return { x: 0, y: 0 }
+    const neighbors = canvasEdges.value
+        .filter(edge => edge.sourceId === anchorId || edge.targetId === anchorId)
+        .map(edge => edge.sourceId === anchorId ? edge.targetId : edge.sourceId)
+        .filter(id => id !== anchorId)
+    const angle = (neighbors.length % 8) * (Math.PI / 4)
+    const distance = 150 + Math.min(neighbors.length, 5) * 24
+    return {
+        x: existing.x + existing.width / 2 + Math.cos(angle) * distance,
+        y: existing.y + existing.height / 2 + Math.sin(angle) * distance
+    }
+}
+
+function createMindmapNode(contentKind: string, preferredCanvasCenter: MindmapPoint, seedPosition: MindmapPoint, parentId?: string) {
+    if (!canEditCanvas.value) return
+    const id = randomMindmapNodeId()
+    const position = getMindmapCanvasPosition(preferredCanvasCenter)
+    const colors = isDark.value
+        ? [{ fill: '#47558f', stroke: '#6f82d6' }, { fill: '#2f6a55', stroke: '#49a37f' }, { fill: '#5d4e7f', stroke: '#a78bde' }]
+        : [{ fill: '#667eea', stroke: '#5568d3' }, { fill: '#48bb78', stroke: '#38a169' }, { fill: '#9f7aea', stroke: '#805ad5' }]
+    const color = colors[Math.floor(Math.random() * colors.length)] || { fill: '#667eea', stroke: '#5568d3' }
+    const relationId = parentId ? `edge-${Date.now()}-${Math.random().toString(36).slice(2, 8)}` : null
+
+    yjs.doc?.transact(() => {
+        yjsNodes.createNode({
+            id,
+            x: position.x,
+            y: position.y,
+            width: 180,
+            height: 120,
+            fill: color.fill,
+            stroke: color.stroke,
+            content: { kind: contentKind, data: t('canvas.node.defaultContent') }
+        })
+
+        if (parentId && relationId) {
+            yjsEdges.createEdge({
+                id: relationId,
+                sourceId: parentId,
+                targetId: id,
+                type: 'bezier',
+                color: DEFAULT_CANVAS_EDGE_COLOR,
+                colorMode: 'default',
+                strokeWidth: 2,
+                startArrow: 'none',
+                endArrow: 'arrow',
+                relationKind: 'parent-child'
+            })
+        }
+    })
+
+    mindmapSeeds.value = new Map(mindmapSeeds.value).set(id, seedPosition)
+    return id
+}
+
+function handleMindmapAddRoot(payload?: { seedPosition?: MindmapPoint }) {
+    if (!canEditCanvas.value) return
+    updateCanvasAreaSize()
+    const center = getCanvasWorldCenter(canvasAreaSize.value, {
+        x: stagePosition.value.x,
+        y: stagePosition.value.y,
+        scale: stageScale.value
+    })
+    const nodeId = createMindmapNode(
+        appPreferences.value.defaultFormat,
+        center,
+        payload?.seedPosition || { x: 0, y: 0 }
+    )
+    if (nodeId) handleMindmapSelect(nodeId)
+}
+
+function handleMindmapAddChild(payload: { parentId: string; seedPosition?: MindmapPoint }) {
+    if (!canEditCanvas.value) return
+    const parent = canvasNodes.value.find(node => node.id === payload.parentId)
+    if (!parent) return
+    const center = {
+        x: parent.x + parent.width + 122,
+        y: parent.y + parent.height / 2
+    }
+    const nodeId = createMindmapNode(
+        appPreferences.value.defaultFormat,
+        center,
+        payload.seedPosition || nextMindmapSeed(payload.parentId),
+        payload.parentId
+    )
+    if (nodeId) handleMindmapSelect(nodeId)
+}
+
+function handleMindmapCreateRelation(payload: { sourceId: string; targetId: string; relationKind: CanvasRelationKind }) {
+    if (!canEditCanvas.value || payload.sourceId === payload.targetId) return
+    if (hasDuplicateMindmapRelation(canvasEdges.value, payload.sourceId, payload.targetId, payload.relationKind)) return
+    if (payload.relationKind === 'parent-child' && createsMindmapParentChildCycle(canvasEdges.value, payload.sourceId, payload.targetId)) return
+
+    yjsEdges.createEdge({
+        id: `edge-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+        sourceId: payload.sourceId,
+        targetId: payload.targetId,
+        type: 'bezier',
+        color: DEFAULT_CANVAS_EDGE_COLOR,
+        colorMode: 'default',
+        strokeWidth: 2,
+        startArrow: 'none',
+        endArrow: payload.relationKind === 'parent-child' ? 'arrow' : 'none',
+        relationKind: payload.relationKind
+    })
+}
+
+function handleMindmapDeleteNodes(nodeIds: string[]) {
+    if (!canEditCanvas.value || !yjs.doc) return
+    const availableIds = new Set(canvasNodes.value.map(node => node.id))
+    const ids = Array.from(new Set(nodeIds)).filter(id => availableIds.has(id))
+    if (!ids.length) return
+    yjs.doc.transact(() => handleNodeDelete(ids))
+    const deleted = new Set(ids)
+    handleMindmapSelect(selectedNodeIdList.value.filter(id => !deleted.has(id)))
+}
 
 // Keep the content layer's culling margin aligned with CanvasStage so a
 // higher-z node that is still rendered by Konva can also contribute its
@@ -673,7 +1024,8 @@ function handleEdgeCreate(edgeData: { sourceId: string; targetId: string }) {
         sourceId: edgeData.sourceId,
         targetId: edgeData.targetId,
         type: 'bezier',
-        color: '#666666',
+        color: DEFAULT_CANVAS_EDGE_COLOR,
+        colorMode: 'default',
         strokeWidth: 2,
         startArrow: 'none',
         endArrow: 'arrow'
@@ -1006,15 +1358,28 @@ function togglePanel() {
 }
 
 function updateCanvasAreaSize() {
-    if (!canvasAreaRef.value) return
     canvasAreaSize.value = {
-        width: canvasAreaRef.value.clientWidth || 0,
-        height: canvasAreaRef.value.clientHeight || 0
+        width: canvasAreaRef.value?.clientWidth || 0,
+        height: canvasAreaRef.value?.clientHeight || 0
     }
 }
 
 let canvasAreaResizeObserver: ResizeObserver | null = null
 let themeObserver: MutationObserver | null = null
+
+function observeCanvasArea(element: HTMLElement | null) {
+    canvasAreaResizeObserver?.disconnect()
+    canvasAreaResizeObserver = null
+    updateCanvasAreaSize()
+    if (element && typeof ResizeObserver !== 'undefined') {
+        canvasAreaResizeObserver = new ResizeObserver(updateCanvasAreaSize)
+        canvasAreaResizeObserver.observe(element)
+    }
+}
+
+// The room loads asynchronously, so the conditional canvas area can appear
+// after this view's onMounted hook has already run.
+watch(canvasAreaRef, observeCanvasArea, { flush: 'post' })
 
 onMounted(() => {
     window.addEventListener('settings-updated', handleSettingsUpdated)
@@ -1024,12 +1389,7 @@ onMounted(() => {
     updateTheme()
     updateCanvasAreaSize()
 
-    if (typeof ResizeObserver !== 'undefined' && canvasAreaRef.value) {
-        canvasAreaResizeObserver = new ResizeObserver(() => {
-            updateCanvasAreaSize()
-        })
-        canvasAreaResizeObserver.observe(canvasAreaRef.value)
-    } else {
+    if (typeof ResizeObserver === 'undefined') {
         window.addEventListener('resize', updateCanvasAreaSize)
     }
 
@@ -1042,12 +1402,9 @@ onMounted(() => {
 
 onUnmounted(() => {
     window.removeEventListener('settings-updated', handleSettingsUpdated)
-    if (canvasAreaResizeObserver) {
-        canvasAreaResizeObserver.disconnect()
-        canvasAreaResizeObserver = null
-    } else {
-        window.removeEventListener('resize', updateCanvasAreaSize)
-    }
+    canvasAreaResizeObserver?.disconnect()
+    canvasAreaResizeObserver = null
+    window.removeEventListener('resize', updateCanvasAreaSize)
 
     themeObserver?.disconnect()
     themeObserver = null
@@ -1073,6 +1430,28 @@ onUnmounted(() => {
     overflow: hidden;
     background: var(--canvas-bg);
     isolation: isolate;
+}
+
+.canvas-mode-surface {
+    position: absolute;
+    inset: 0;
+}
+
+.canvas-mode-enter-active,
+.canvas-mode-leave-active {
+    transition: opacity 180ms ease;
+}
+
+.canvas-mode-enter-from,
+.canvas-mode-leave-to {
+    opacity: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .canvas-mode-enter-active,
+    .canvas-mode-leave-active {
+        transition-duration: 1ms;
+    }
 }
 
 .canvas-state {

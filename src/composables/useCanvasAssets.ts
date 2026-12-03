@@ -319,11 +319,12 @@ export function useCanvasAssets(options: UseCanvasAssetsOptions) {
         })
 
         console.log('[Canvas] Image node created:', nodeId, targetPosition)
+        return nodeId
     }
 
     function handleAssetInsert(asset: AssetLike, position?: PointLike) {
         console.log('[Canvas] Insert asset:', asset)
-        createAssetNode(asset, position)
+        return createAssetNode(asset, position)
     }
 
     function handleCanvasDragOver(event: DragEvent) {
