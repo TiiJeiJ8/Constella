@@ -19,7 +19,9 @@ Vue 3 · TypeScript · Vite · Electron · Yjs
 
 </div>
 
-![Constella 无限画布演示](IMG/canvas_demo.jpg)
+![Constella 画布演示](IMG/canvas_demo.jpg)
+
+![Constella 图演示](IMG/graph_demo.jpg)
 
 ## 项目介绍
 
@@ -37,14 +39,14 @@ Constella 关注结构化思维表达，通过无限画布连接节点、内容�
 
 ## 核心功能
 
-| 功能 | 说明 |
-| --- | --- |
-| 无限画布 | 支持节点、连线、拖拽与缩放 |
-| 实时协作 | 基于 CRDT（Yjs + y-websocket），实现多人同步编辑与状态共享 |
-| 插件化节点 | 支持 Text、Markdown、Image、Hyperlink 等节点及节点插件导入 |
-| 房间权限 | 区分成员角色，明确协作边界 |
-| 国际化与主题 | 支持中英文切换、亮色与暗色主题 |
-| 数据持久化 | Web 端使用 IndexedDB，桌面端使用 electron-store |
+| 功能         | 说明                                                       |
+| ------------ | ---------------------------------------------------------- |
+| 无限画布     | 支持节点、连线、拖拽与缩放                                 |
+| 实时协作     | 基于 CRDT（Yjs + y-websocket），实现多人同步编辑与状态共享 |
+| 插件化节点   | 支持 Text、Markdown、Image、Hyperlink 等节点及节点插件导入 |
+| 房间权限     | 区分成员角色，明确协作边界                                 |
+| 国际化与主题 | 支持中英文切换、亮色与暗色主题                             |
+| 数据持久化   | Web 端使用 IndexedDB，桌面端使用 electron-store            |
 
 ## 快速开始
 
@@ -70,11 +72,11 @@ npm run dev
 
 ### 常用命令
 
-| 用途 | 命令 | 产物目录 |
-| --- | --- | --- |
-| 启动 Web 开发环境 | `npm run dev` | — |
-| 启动 Electron 开发模式 | `npm run dev:electron` | — |
-| 构建 Web 产物 | `npm run build` | `dist/` |
+| 用途                                          | 命令                     | 产物目录   |
+| --------------------------------------------- | ------------------------ | ---------- |
+| 启动 Web 开发环境                             | `npm run dev`            | —          |
+| 启动 Electron 开发模式                        | `npm run dev:electron`   | —          |
+| 构建 Web 产物                                 | `npm run build`          | `dist/`    |
 | 构建 Electron 客户端（包含内置 Node runtime） | `npm run build:electron` | `release/` |
 
 ## 构建与部署
@@ -93,11 +95,11 @@ npm run version:bump -- 1.x.x
 
 **2. 选择构建方式**
 
-| 构建方式 | 命令 |
-| --- | --- |
-| 同时生成 installer 和 zip | `npm run build:electron:release` |
-| 仅生成安装程序 | `npm run build:electron:installer` |
-| 仅生成 zip | `npm run build:electron:zip` |
+| 构建方式                  | 命令                               |
+| ------------------------- | ---------------------------------- |
+| 同时生成 installer 和 zip | `npm run build:electron:release`   |
+| 仅生成安装程序            | `npm run build:electron:installer` |
+| 仅生成 zip                | `npm run build:electron:zip`       |
 
 构建产物输出至 `release/`。
 
@@ -121,10 +123,10 @@ VITE_WS_URL=localhost:3000
 
 ### 后端 JWT 密钥配置
 
-| 使用场景 | 配置方式 |
-| --- | --- |
-| 打包分发版（Electron 应用） | 无需手动配置；首次启动时，后端自动生成随机密钥并保存到本地配置目录 |
-| 自建部署 | 通过 `JWT_SECRET` 环境变量或配置文件指定密钥，详见[后端文档](https://github.com/TiiJeiJ8/Constella_CORE/blob/master/README.md) |
+| 使用场景                    | 配置方式                                                                                                                       |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| 打包分发版（Electron 应用） | 无需手动配置；首次启动时，后端自动生成随机密钥并保存到本地配置目录                                                             |
+| 自建部署                    | 通过 `JWT_SECRET` 环境变量或配置文件指定密钥，详见[后端文档](https://github.com/TiiJeiJ8/Constella_CORE/blob/master/README.md) |
 
 ## 插件生态
 
@@ -132,11 +134,11 @@ Constella 同时支持内置节点插件与可安装运行时插件。
 
 ### 插件类型
 
-| 类型 | 说明 |
-| --- | --- |
-| 内置正式插件 | 位于 `src/plugins/`，属于应用本身，随版本一起发布 |
+| 类型         | 说明                                                    |
+| ------------ | ------------------------------------------------------- |
+| 内置正式插件 | 位于 `src/plugins/`，属于应用本身，随版本一起发布       |
 | 用户安装插件 | 推荐使用 `.constella-plugin` 安装包，也兼容 `.zip` 格式 |
-| 开发调试插件 | 开启 `Developer Mode` 后，可通过开发插件文件夹入口导入 |
+| 开发调试插件 | 开启 `Developer Mode` 后，可通过开发插件文件夹入口导入  |
 
 建议按以上三类分别管理插件，保持目录职责清晰。
 

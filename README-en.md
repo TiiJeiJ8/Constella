@@ -19,7 +19,8 @@ Vue 3 · TypeScript · Vite · Electron · Yjs
 
 </div>
 
-![Constella infinite canvas demo](IMG/canvas_demo.jpg)
+![Constella canvas demo](IMG/canvas_demo.jpg)
+![Constella graph demo](IMG/graph_demo.jpg)
 
 ## Overview
 
