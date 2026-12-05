@@ -222,6 +222,7 @@ import {
     type MarkdownExportSettings
 } from '@/utils/markdownExport'
 import { deriveDocumentTitle, sanitizeFilename } from '@/utils/markdownRender'
+import { readMarkdownFile } from '@/utils/markdownImport'
 import { useToast } from '@/utils/useToast'
 import type { ResolvedTextCursor, TextCursor, UserState } from '@/composables/useAwareness'
 import RemoteTextCursorLayer from '@/components/canvas/RemoteTextCursorLayer.vue'
@@ -607,11 +608,21 @@ function flushChanges() {
 }
 
 function replaceEditorContent(nextText: string) {
-    localText.value = nextText
-    committedText.value = nextText
+    flushChanges()
     clearScheduledSave()
-    writeEditorContent(nextText, { preserveUndo: true, autoFocus: true })
-    emit('update', props.nodeId, nextText)
+    applyingExternalText = true
+    try {
+        localText.value = nextText
+        writeEditorContent(nextText, { preserveUndo: true, autoFocus: true })
+    } finally {
+        applyingExternalText = false
+    }
+    // Commit the same Markdown that the editor displays. Echoing the raw file
+    // back through props after Muya normalizes it would reset the undo history.
+    const importedText = readEditorMarkdown()
+    localText.value = importedText
+    committedText.value = importedText
+    emit('update', props.nodeId, importedText)
     refreshOutline()
 }
 
@@ -836,7 +847,8 @@ async function handleImportFileChange(event: Event) {
     }
 
     try {
-        const text = (await file.text()).replace(/^\uFEFF/, '')
+        const text = await readMarkdownFile(file)
+        if (readOnlyMode.value || !isOpen.value) return
         replaceEditorContent(text)
         toast.success(t('canvas.editor.importSuccess', { name: file.name }))
     } catch (error) {

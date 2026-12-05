@@ -596,7 +596,6 @@
     border-color: color-mix(in srgb, var(--md-editor-accent) 42%, transparent);
     background: color-mix(in srgb, var(--md-editor-accent) 13%, var(--md-editor-panel));
     color: var(--md-editor-accent);
-    box-shadow: inset 2px 0 0 var(--md-editor-accent);
     font-weight: 700;
 }
 

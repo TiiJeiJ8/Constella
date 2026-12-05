@@ -1,7 +1,7 @@
 {
   "name": "web",
   "private": true,
-  "version": "v1.4.3",
+  "version": "v1.4.4",
   "description": "Constella - A visual workflow and node-based editing application",
   "author": "Constella Team",
   "type": "module",
@@ -34,6 +34,7 @@
     "test:yjs-collaboration": "node scripts/validate-yjs-collaboration.cjs",
     "test:yjs-persistence": "node scripts/validate-yjs-persistence.cjs",
     "test:editor-collaboration": "node scripts/validate-editor-collaboration.cjs",
+    "test:markdown-io": "node scripts/validate-markdown-import-export.cjs",
     "test:plugin-compatibility": "node scripts/validate-plugin-compatibility.cjs",
     "test:canvas-geometry": "node scripts/validate-canvas-geometry.cjs",
     "test:mindmap": "node --experimental-strip-types src/features/mindmap/validateLayout.mjs && node --experimental-strip-types scripts/validate-mindmap-canvas-placement.mjs && node scripts/validate-mindmap-creation-origin.cjs && node --experimental-strip-types scripts/validate-mindmap-relations.mjs && node --experimental-strip-types scripts/validate-mindmap-selection.mjs && node scripts/validate-mindmap-delete.cjs && node scripts/validate-mindmap-settings.cjs && node scripts/validate-yjs-edge-relations.cjs && node --experimental-strip-types scripts/validate-mindmap-force-layout.mjs && node --experimental-strip-types scripts/validate-canvas-edge-defaults.mjs",

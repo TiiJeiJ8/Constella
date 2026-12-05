@@ -89,6 +89,26 @@ function gen(markdown: string): TStateForExport {
 
 type TStateForExport = Parameters<ExportMarkdown['generate']>[0];
 
+describe('serializeCodeBlock — safe Markdown fences', () => {
+    it.each([
+        '````markdown\n```js\nlet n = 1\n```\n````\n\n# After\n',
+        '~~~text\n```\n`````\n~~~\n\n# After\n',
+        '~~~lang`tag\n~~~\n',
+        '~~~~lang`tag\n~~~\n~~~~\n\n# After\n',
+    ])('preserves block structure and code text on a parse/export/parse round trip', (markdown) => {
+        const states = gen(markdown);
+        const exported = new ExportMarkdown().generate(states);
+        expect(gen(exported)).toEqual(states);
+    });
+
+    it('protects diagram content that contains a backtick fence', () => {
+        const states = gen('~~~~mermaid\ngraph TD\n```\n~~~~\n\n# After\n');
+        const exported = new ExportMarkdown().generate(states);
+        expect(exported).toMatch(/^````mermaid\n/);
+        expect(gen(exported)).toEqual(states);
+    });
+});
+
 describe('serializeTable — column alignment', () => {
     it('renders the delimiter row from per-column align', () => {
         const state = table([

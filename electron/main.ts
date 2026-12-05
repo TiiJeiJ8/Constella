@@ -1550,13 +1550,22 @@ ipcMain.handle('export-document-pdf', async (_event, payload: ExportDocumentPdfP
         await new Promise(resolve => setTimeout(resolve, 450))
 
         await exportWindow.webContents.executeJavaScript(`
-            Promise.all([
+            (() => {
+            const resourcesReady = Promise.all([
                 document.fonts?.ready ?? Promise.resolve(),
-                ...Array.from(document.images || []).map(img => img.complete ? Promise.resolve() : new Promise(done => {
+                ...Array.from(document.images || []).map(img => {
+                    img.loading = 'eager'
+                    return img.complete ? Promise.resolve() : new Promise(done => {
                     img.addEventListener('load', done, { once: true })
                     img.addEventListener('error', done, { once: true })
-                }))
-            ]).then(() => true)
+                    })
+                })
+            ])
+            return new Promise((resolve, reject) => {
+                const timeout = setTimeout(() => reject(new Error('Timed out loading PDF resources')), 15000)
+                resourcesReady.then(() => { clearTimeout(timeout); resolve(true) }, error => { clearTimeout(timeout); reject(error) })
+            })
+            })()
         `)
 
         const pdfBuffer = await exportWindow.webContents.printToPDF({

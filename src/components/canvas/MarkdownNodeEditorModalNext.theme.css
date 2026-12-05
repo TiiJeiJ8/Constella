@@ -20,7 +20,7 @@
     --md-editor-control-active: var(--dialog-focus);
     --md-editor-accent: var(--dialog-primary);
     --md-editor-code-bg: rgba(15, 23, 42, 0.06);
-    --md-editor-quote-bg: rgba(15, 23, 42, 0.035);
+    --md-editor-quote-bg: var(--md-editor-workspace);
     --md-editor-selection: var(--dialog-focus);
     --md-editor-focus: var(--dialog-focus);
     --md-editor-shadow: var(--dialog-shadow);
@@ -143,7 +143,6 @@ html[data-theme='dark'] .md-next-layer,
     --md-editor-workspace: #1a1a1a;
     --md-editor-faint: var(--dialog-placeholder);
     --md-editor-code-bg: rgba(0, 0, 0, 0.22);
-    --md-editor-quote-bg: rgba(0, 0, 0, 0.14);
     --themeColor: var(--color-primary);
     --floatBgColor: rgba(28, 28, 28, 0.95);
     --float-bg-color: var(--floatBgColor);

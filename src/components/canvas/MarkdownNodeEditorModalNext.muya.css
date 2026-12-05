@@ -14,7 +14,6 @@
 
 .md-next-editor :deep(.mu-container),
 .md-next-editor :deep(.mu-editor),
-.md-next-editor :deep(.mu-content),
 .md-next-editor :deep(.ag-root),
 .md-next-editor :deep(.ag-editor) {
     background: var(--md-editor-workspace) !important;

@@ -88,7 +88,7 @@ function escapeHtml(value: string) {
 }
 
 function downloadMarkdown(content: string, fileName: string) {
-    const normalized = content.replace(/\r?\n/g, '\r\n')
+    const normalized = content.replace(/\r\n?|\n/g, '\r\n')
     const blob = new Blob([normalized], { type: 'text/markdown;charset=utf-8' })
     const url = URL.createObjectURL(blob)
     const link = document.createElement('a')
@@ -97,7 +97,8 @@ function downloadMarkdown(content: string, fileName: string) {
     document.body.appendChild(link)
     link.click()
     document.body.removeChild(link)
-    URL.revokeObjectURL(url)
+    // Let Chromium consume the download before releasing its backing Blob.
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
 
 function normalizeTheme(mode: MarkdownExportThemeMode) {
@@ -108,6 +109,8 @@ function normalizeTheme(mode: MarkdownExportThemeMode) {
 function normalizeImageSources(container: HTMLElement) {
     const baseUrl = apiService.getBaseUrl()
     container.querySelectorAll<HTMLImageElement>('img[src]').forEach(image => {
+        // Printing cannot scroll the document to trigger offscreen lazy images.
+        image.loading = 'eager'
         const raw = image.getAttribute('src') || ''
         if (!raw || /^(https?:|data:|blob:|file:)/i.test(raw)) return
         if (raw.startsWith('constella://')) {
@@ -195,7 +198,8 @@ function buildTocHtml(headings: HeadingEntry[]) {
 }
 
 function buildFilename(fileName: string, format: MarkdownExportFormat) {
-    return `${sanitizeFilename(fileName || 'markdown')}.${format}`
+    const base = sanitizeFilename(fileName || 'markdown').replace(/\.(?:md|pdf)$/i, '')
+    return `${base || 'markdown'}.${format}`
 }
 
 function getPageWidth(settings: MarkdownExportSettings) {
@@ -300,16 +304,32 @@ function buildDocumentHtml(bodyHtml: string, settings: MarkdownExportSettings, t
 </html>`
 }
 
-function openPrintWindow(html: string) {
-    const printWindow = window.open('', '_blank', 'width=1100,height=900')
-    if (!printWindow) throw new Error('Unable to open print window')
+async function printDocument(printWindow: Window, html: string) {
     printWindow.document.open()
     printWindow.document.write(html)
     printWindow.document.close()
-    window.setTimeout(() => {
-        printWindow.focus()
-        printWindow.print()
-    }, 350)
+    const resourcesReady = Promise.all([
+        printWindow.document.fonts.ready,
+        ...Array.from(printWindow.document.images).map(image => image.complete ? Promise.resolve() : new Promise<void>(resolve => {
+            image.addEventListener('load', () => resolve(), { once: true })
+            image.addEventListener('error', () => resolve(), { once: true })
+        }))
+    ])
+    let timeout: number | undefined
+    try {
+        await Promise.race([
+            resourcesReady,
+            new Promise<never>((_resolve, reject) => {
+                timeout = window.setTimeout(() => reject(new Error('Timed out loading PDF resources')), 15000)
+            })
+        ])
+    } finally {
+        window.clearTimeout(timeout)
+    }
+    if (printWindow.closed) return false
+    printWindow.focus()
+    printWindow.print()
+    return true
 }
 
 export function createDefaultMarkdownExportSettings(markdown: string): MarkdownExportSettings {
@@ -352,33 +372,45 @@ export async function exportMarkdownDocument(markdown: string, settings: Markdow
         }
     }
 
-    const theme = normalizeTheme(settings.themeMode)
-    const title = settings.title || deriveDocumentTitle(markdown, 'markdown')
-    const rendered = await renderMarkdownToHtml(markdown, {
-        consumeLeadingTitle: settings.includeTitle ? title : undefined,
-        theme
-    })
-    const prepared = prepareArticleHtml(rendered, {
-        ...settings,
-        title
-    })
-    const html = buildDocumentHtml(prepared.html, {
-        ...settings,
-        title
-    }, theme)
+    const exportPdf = window.electron?.exportDocumentPdf
+    // Reserve the browser window while still in the user's click handler.
+    // Mermaid rendering below is asynchronous and can outlive popup activation.
+    const printWindow = exportPdf ? null : window.open('', '_blank', 'width=1100,height=900')
+    if (!exportPdf && !printWindow) throw new Error('Unable to open print window')
 
-    const finalName = buildFilename(fileName, 'pdf')
-    if (window.electron?.exportDocumentPdf) {
-        return window.electron.exportDocumentPdf({
-            html,
-            fileName: finalName,
-            orientation: settings.orientation
+    try {
+        const theme = normalizeTheme(settings.themeMode)
+        const title = settings.title || deriveDocumentTitle(markdown, 'markdown')
+        const rendered = await renderMarkdownToHtml(markdown, {
+            consumeLeadingTitle: settings.includeTitle ? title : undefined,
+            theme
         })
-    }
+        const prepared = prepareArticleHtml(rendered, {
+            ...settings,
+            title
+        })
+        const html = buildDocumentHtml(prepared.html, {
+            ...settings,
+            title
+        }, theme)
 
-    openPrintWindow(html)
-    return {
-        canceled: false,
-        fileName: finalName
+        const finalName = buildFilename(fileName, 'pdf')
+        if (exportPdf) {
+            return await exportPdf({
+                html,
+                fileName: finalName,
+                orientation: settings.orientation
+            })
+        }
+
+        if (!printWindow || printWindow.closed) return { canceled: true }
+        if (!await printDocument(printWindow, html)) return { canceled: true }
+        return {
+            canceled: false,
+            fileName: finalName
+        }
+    } catch (error) {
+        printWindow?.close()
+        throw error
     }
 }

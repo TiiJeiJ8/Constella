@@ -39,6 +39,16 @@ function escapeText(str: string) {
     return str.replace(/([^\\])\|/g, '$1\\|');
 }
 
+function getCodeFence(text: string, info = '') {
+    // Backticks are forbidden in a backtick fence's info string. Pick a
+    // delimiter longer than any matching run in the body so source examples
+    // containing Markdown fences cannot close the exported block early.
+    const marker = info.includes('`') ? '~' : '`';
+    const runs = text.match(marker === '`' ? /`+/g : /~+/g) || [];
+    const length = runs.reduce((max, run) => Math.max(max, run.length + 1), 3);
+    return marker.repeat(length);
+}
+
 export interface IExportMarkdownOptions {
     listIndentation: number | string;
 }
@@ -324,11 +334,12 @@ export default class ExportMarkdown {
         const { type, lang } = meta;
 
         if (type === 'fenced') {
-            result.push(`${indent}${lang ? `\`\`\`${lang}\n` : '```\n'}`);
+            const fence = getCodeFence(text, lang);
+            result.push(`${indent}${fence}${lang || ''}\n`);
             textList.forEach((text) => {
                 result.push(`${indent}${text}\n`);
             });
-            result.push(`${indent}\`\`\`\n`);
+            result.push(`${indent}${fence}\n`);
         }
         else {
             textList.forEach((text) => {
@@ -357,12 +368,13 @@ export default class ExportMarkdown {
             meta: { mathStyle },
         } = state;
         const lines = text.split('\n');
-        result.push(indent + (mathStyle === '' ? '$$\n' : '```math\n'));
+        const fence = getCodeFence(text, 'math');
+        result.push(indent + (mathStyle === '' ? '$$\n' : `${fence}math\n`));
 
         for (const line of lines)
             result.push(`${indent}${line}\n`);
 
-        result.push(indent + (mathStyle === '' ? '$$\n' : '```\n'));
+        result.push(indent + (mathStyle === '' ? '$$\n' : `${fence}\n`));
 
         return result.join('');
     }
@@ -374,12 +386,13 @@ export default class ExportMarkdown {
             meta: { type },
         } = state;
         const lines = text.split('\n');
-        result.push(`${indent}\`\`\`${type}\n`);
+        const fence = getCodeFence(text, type);
+        result.push(`${indent}${fence}${type}\n`);
 
         for (const line of lines)
             result.push(`${indent}${line}\n`);
 
-        result.push(`${indent}\`\`\`\n`);
+        result.push(`${indent}${fence}\n`);
 
         return result.join('');
     }

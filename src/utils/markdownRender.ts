@@ -15,10 +15,7 @@ type PdfMermaidScaleMode = 'fit-page' | 'fit-width'
 type PdfMermaidDensity = 'standard' | 'compact'
 
 const markdownUtils = new MarkdownIt().utils
-const mathPlaceholders = new Map<string, string>()
-const codePlaceholders = new Map<string, string>()
 
-let placeholderCounter = 0
 let mermaidCounter = 0
 let markdownParser: MarkdownIt | null = null
 
@@ -125,10 +122,12 @@ function getMarkdownParser() {
     if (markdownParser) return markdownParser
 
     markdownParser = new MarkdownIt({
-        html: false,
+        // Raw Markdown HTML still passes through the strict DOMPurify allowlist.
+        // This preserves ordinary inline formatting and HTML images from Muya.
+        html: true,
         breaks: true,
         linkify: true,
-        typographer: true,
+        typographer: false,
         highlight(str: string, lang: string): string {
             if (lang === 'mermaid') {
                 const id = `mermaid-${mermaidCounter++}`
@@ -154,8 +153,14 @@ function getMarkdownParser() {
         const token = tokens[index]
         if (!token) return ''
         const language = token.info.trim().split(/\s+/)[0] || ''
+        // Muya's default GitLab compatibility treats fenced `math` as display math.
+        if (language === 'math') return `<div class="katex-block">${renderKaTeX(token.content.trim(), true)}</div>\n`
         return `${options.highlight?.(token.content, language, token.info) || ''}\n`
     }
+
+    installMathRules(markdownParser)
+    installTaskListRule(markdownParser)
+    installFrontMatterRule(markdownParser)
 
     const defaultLinkOpen = markdownParser.renderer.rules.link_open ?? ((tokens, idx, options, _env, self) => self.renderToken(tokens, idx, options))
     markdownParser.renderer.rules.link_open = (tokens, idx, options, env, self) => {
@@ -183,58 +188,125 @@ function renderKaTeX(tex: string, displayMode: boolean): string {
     }
 }
 
-function protectCode(text: string): string {
-    codePlaceholders.clear()
-    text = text.replace(/(^|\n)(```[\s\S]*?```)(?=\n|$)/g, (_, prefix: string, block: string) => {
-        const id = `%%CODE_BLOCK_${placeholderCounter++}%%`
-        codePlaceholders.set(id, block)
-        return `${prefix}${id}`
+function installMathRules(parser: MarkdownIt) {
+    // Parse math in the Markdown token stream. Code spans, fenced/indented code,
+    // escaped dollars and nested containers retain markdown-it's own boundaries.
+    parser.inline.ruler.before('escape', 'export_math_inline', (state, silent) => {
+        const start = state.pos
+        if (state.src[start] !== '$') return false
+        const delimiter = state.src[start + 1] === '$' ? '$$' : '$'
+        if (state.src[start + delimiter.length] === '$') return false
+        let end = start + delimiter.length
+        while ((end = state.src.indexOf(delimiter, end)) >= 0 && end + delimiter.length <= state.posMax) {
+            let backslashes = 0
+            for (let pos = end - 1; pos >= 0 && state.src[pos] === '\\'; pos--) backslashes++
+            if (backslashes % 2 || state.src[end + delimiter.length] === '$') {
+                end += delimiter.length
+                continue
+            }
+            const content = state.src.slice(start + delimiter.length, end)
+            if (content.includes('\n')) return false
+            if (!content.trim()) {
+                end += delimiter.length
+                continue
+            }
+            if (!silent) {
+                const token = state.push('export_math_inline', 'math', 0)
+                token.content = content.trim()
+                token.markup = delimiter
+            }
+            state.pos = end + delimiter.length
+            return true
+        }
+        return false
     })
-    text = text.replace(/`([^`\n]+)`/g, (match: string) => {
-        const id = `%%CODE_INLINE_${placeholderCounter++}%%`
-        codePlaceholders.set(id, match)
-        return id
-    })
-    return text
+    parser.renderer.rules.export_math_inline = (tokens, index) => {
+        const token = tokens[index]!
+        return renderKaTeX(token.content, token.markup === '$$')
+    }
+
+    parser.block.ruler.before('fence', 'export_math_block', (state, startLine, endLine, silent) => {
+        if (state.sCount[startLine]! - state.blkIndent >= 4) return false
+        const start = state.bMarks[startLine]! + state.tShift[startLine]!
+        const firstLine = state.src.slice(start, state.eMarks[startLine]).trimEnd()
+        const opening = /^(\${1,2})$/.exec(firstLine)
+        if (!opening) return false
+        const delimiter = opening[1]!
+        let nextLine = startLine + 1
+        for (; nextLine < endLine; nextLine++) {
+            if (!state.isEmpty(nextLine) && state.sCount[nextLine]! < state.blkIndent) return false
+            const line = state.src.slice(state.bMarks[nextLine]! + state.tShift[nextLine]!, state.eMarks[nextLine]).trimEnd()
+            if (line === delimiter) break
+        }
+        if (nextLine === endLine) return false
+        if (silent) return true
+        const token = state.push('export_math_block', 'math', 0)
+        token.content = state.getLines(startLine + 1, nextLine, state.sCount[startLine]!, false).trim()
+        token.markup = delimiter
+        token.block = true
+        state.line = nextLine + 1
+        token.map = [startLine, state.line]
+        return true
+    }, { alt: ['paragraph', 'reference', 'blockquote', 'list'] })
+    parser.renderer.rules.export_math_block = (tokens, index) => `<div class="katex-block">${renderKaTeX(tokens[index]!.content, true)}</div>\n`
 }
 
-function restoreCode(text: string): string {
-    codePlaceholders.forEach((replacement, placeholder) => {
-        text = text.split(placeholder).join(replacement)
+function installTaskListRule(parser: MarkdownIt) {
+    parser.core.ruler.after('inline', 'export_task_list', state => {
+        const listStack: typeof state.tokens = []
+        for (let index = 0; index < state.tokens.length; index++) {
+            const token = state.tokens[index]!
+            if (token.type === 'bullet_list_open' || token.type === 'ordered_list_open') listStack.push(token)
+            else if (token.type === 'bullet_list_close' || token.type === 'ordered_list_close') listStack.pop()
+            if (token.type !== 'inline' || state.tokens[index - 1]?.type !== 'paragraph_open'
+                || state.tokens[index - 2]?.type !== 'list_item_open') continue
+            const match = /^\[([ xX])\](?:[ \t]+|$)/.exec(token.content)
+            if (!match) continue
+            const item = state.tokens[index - 2]!
+            item.attrJoin('class', 'task-list-item')
+            const list = listStack[listStack.length - 1]
+            if (list && !list.attrGet('class')?.split(/\s+/).includes('task-list')) list.attrJoin('class', 'task-list')
+            token.content = token.content.slice(match[0].length)
+            token.children = []
+            state.md.inline.parse(token.content, state.md, state.env, token.children)
+            const checkbox = new state.Token('html_inline', '', 0)
+            checkbox.content = `<input class="task-list-checkbox" type="checkbox" disabled${match[1]!.toLowerCase() === 'x' ? ' checked' : ''}> `
+            token.children.unshift(checkbox)
+        }
     })
-    return text
 }
 
-function protectMath(text: string): string {
-    mathPlaceholders.clear()
-    placeholderCounter = 0
-    text = protectCode(text)
-    text = text.replace(/\$\$([\s\S]+?)\$\$/g, (_, tex: string) => {
-        const id = `%%MATH_BLOCK_${placeholderCounter++}%%`
-        mathPlaceholders.set(id, `<div class="katex-block">${renderKaTeX(tex.trim(), true)}</div>`)
-        return id
-    })
-    text = text.replace(/\$([^$\n]+?)\$/g, (_, tex: string) => {
-        const id = `%%MATH_INLINE_${placeholderCounter++}%%`
-        mathPlaceholders.set(id, renderKaTeX(tex.trim(), false))
-        return id
-    })
-    return restoreCode(text)
+function matchLeadingFrontMatter(text: string) {
+    // Preserve the metadata as written; these fences identify a block rather
+    // than implying that YAML/TOML/JSON should become a document heading.
+    return /^(?:---\n[\s\S]+?\n---|\+\+\+\n[\s\S]+?\n\+\+\+|;;;\n[\s\S]+?\n;;;|\{\n[\s\S]+?\n\})(?:\n(?=\n|$)|$)/.exec(text)
 }
 
-function restoreMath(html: string): string {
-    mathPlaceholders.forEach((replacement, placeholder) => {
-        html = html.split(placeholder).join(replacement)
+function installFrontMatterRule(parser: MarkdownIt) {
+    parser.block.ruler.before('hr', 'export_front_matter', (state, startLine, _endLine, silent) => {
+        if (startLine !== 0 || state.level !== 0 || state.blkIndent !== 0) return false
+        const match = matchLeadingFrontMatter(state.src)
+        if (!match) return false
+        if (silent) return true
+        const token = state.push('export_front_matter', 'pre', 0)
+        token.content = match[0].replace(/\n$/, '')
+        token.block = true
+        state.line = match[0].split('\n').length - (match[0].endsWith('\n') ? 1 : 0)
+        token.map = [0, state.line]
+        return true
     })
-    return html
+    parser.renderer.rules.export_front_matter = (tokens, index) => `<pre class="front-matter"><code>${markdownUtils.escapeHtml(tokens[index]!.content)}</code></pre>\n`
 }
 
 function sanitizeHtml(rawHtml: string): string {
     return DOMPurify.sanitize(rawHtml, {
+        // Keep DOMPurify's default safe protocols and relative URLs, plus the
+        // internal asset scheme that markdownExport resolves to an HTTP URL.
+        ALLOWED_URI_REGEXP: /^(?:(?:(?:f|ht)tps?|mailto|tel|callto|sms|cid|xmpp|matrix):|constella:\/\/|[^a-z]|[a-z+.\-]+(?:[^a-z+.\-:]|$))/i,
         ADD_TAGS: ['span', 'sup', 'section', 'img', 'svg', 'path', 'line', 'rect', 'circle', 'g', 'semantics', 'mrow', 'mi', 'mo', 'mn', 'msup', 'msub', 'mfrac', 'mroot', 'msqrt', 'mtext', 'annotation', 'math', 'foreignObject', 'polygon', 'polyline', 'ellipse', 'text', 'tspan', 'marker', 'defs', 'clipPath', 'use', 'image', 'pattern', 'linearGradient', 'radialGradient', 'stop', 'title', 'desc'],
         ADD_ATTR: ['xmlns', 'width', 'height', 'viewBox', 'd', 'fill', 'stroke', 'stroke-width', 'transform', 'style', 'aria-hidden', 'focusable', 'role', 'encoding', 'id', 'class', 'x', 'y', 'x1', 'y1', 'x2', 'y2', 'cx', 'cy', 'r', 'rx', 'ry', 'points', 'marker-end', 'marker-start', 'text-anchor', 'dominant-baseline', 'font-size', 'font-family', 'font-weight', 'fill-opacity', 'stroke-opacity', 'stroke-dasharray', 'clip-path', 'xlink:href', 'href', 'src', 'alt', 'title', 'loading', 'referrerpolicy', 'preserveAspectRatio'],
-        ALLOWED_TAGS: ['p', 'br', 'strong', 'em', 'u', 's', 'code', 'pre', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'ul', 'ol', 'li', 'blockquote', 'a', 'hr', 'span', 'sup', 'section', 'div', 'table', 'thead', 'tbody', 'tr', 'th', 'td', 'img', 'svg', 'path', 'line', 'rect', 'circle', 'g', 'semantics', 'mrow', 'mi', 'mo', 'mn', 'msup', 'msub', 'mfrac', 'mroot', 'msqrt', 'mtext', 'annotation', 'math', 'polygon', 'polyline', 'ellipse', 'text', 'tspan', 'marker', 'defs', 'clipPath', 'use', 'foreignObject'],
-        ALLOWED_ATTR: ['href', 'target', 'rel', 'class', 'style', 'id', 'xmlns', 'width', 'height', 'viewBox', 'd', 'fill', 'stroke', 'stroke-width', 'transform', 'aria-hidden', 'focusable', 'role', 'encoding', 'x', 'y', 'x1', 'y1', 'x2', 'y2', 'cx', 'cy', 'r', 'rx', 'ry', 'points', 'marker-end', 'text-anchor', 'dominant-baseline', 'font-size', 'font-family', 'font-weight', 'src', 'alt', 'title', 'loading', 'referrerpolicy']
+        ALLOWED_TAGS: ['p', 'br', 'strong', 'em', 'b', 'i', 'u', 's', 'del', 'sub', 'code', 'pre', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'ul', 'ol', 'li', 'input', 'blockquote', 'a', 'hr', 'span', 'sup', 'section', 'div', 'table', 'thead', 'tbody', 'tr', 'th', 'td', 'img', 'svg', 'path', 'line', 'rect', 'circle', 'g', 'semantics', 'mrow', 'mi', 'mo', 'mn', 'msup', 'msub', 'mfrac', 'mroot', 'msqrt', 'mtext', 'annotation', 'math', 'polygon', 'polyline', 'ellipse', 'text', 'tspan', 'marker', 'defs', 'clipPath', 'use', 'foreignObject'],
+        ALLOWED_ATTR: ['href', 'target', 'rel', 'class', 'style', 'id', 'start', 'type', 'disabled', 'checked', 'xmlns', 'width', 'height', 'viewBox', 'd', 'fill', 'stroke', 'stroke-width', 'transform', 'aria-hidden', 'focusable', 'role', 'encoding', 'x', 'y', 'x1', 'y1', 'x2', 'y2', 'cx', 'cy', 'r', 'rx', 'ry', 'points', 'marker-end', 'text-anchor', 'dominant-baseline', 'font-size', 'font-family', 'font-weight', 'src', 'alt', 'title', 'loading', 'referrerpolicy']
     })
 }
 
@@ -267,8 +339,8 @@ export interface RenderMarkdownOptions {
 function consumeLeadingTitleHeading(container: HTMLElement, title?: string) {
     if (!title) return
 
-    const firstHeading = container.querySelector('h1')
-    if (!firstHeading) return
+    const firstHeading = container.firstElementChild
+    if (firstHeading?.tagName !== 'H1') return
 
     const headingText = firstHeading.textContent?.trim()
     if (!headingText) return
@@ -280,8 +352,7 @@ function consumeLeadingTitleHeading(container: HTMLElement, title?: string) {
 
 export async function renderMarkdownToHtml(text: string, options: RenderMarkdownOptions = {}): Promise<string> {
     mermaidCounter = 0
-    const processed = protectMath(text)
-    const sanitized = sanitizeHtml(restoreMath(getMarkdownParser().render(processed)))
+    const sanitized = sanitizeHtml(getMarkdownParser().render(text))
     const container = document.createElement('div')
     container.innerHTML = sanitized
     consumeLeadingTitleHeading(container, options.consumeLeadingTitle)
@@ -310,7 +381,9 @@ export function stripMarkdownSyntax(text: string): string {
 }
 
 export function deriveDocumentTitle(text: string, fallback = 'document'): string {
-    const lines = text
+    const normalized = text.replace(/\r\n?/g, '\n').replace(/^\uFEFF/, '')
+    const frontMatter = matchLeadingFrontMatter(normalized)
+    const lines = (frontMatter ? normalized.slice(frontMatter[0].length) : normalized)
         .split('\n')
         .map(line => stripMarkdownSyntax(line).trim())
         .filter(Boolean)

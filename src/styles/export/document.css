@@ -108,6 +108,16 @@ body {
 .document-body li + li {
     margin-top: 0.35em;
 }
+.document-body .task-list-item {
+    list-style: none;
+}
+.document-body .task-list-checkbox {
+    width: 1em;
+    height: 1em;
+    margin: 0 0.35em 0 -1.35em;
+    vertical-align: -0.08em;
+    accent-color: var(--accent);
+}
 
 .document-body blockquote {
     padding: 0.9em 1.1em;

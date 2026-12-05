@@ -12,6 +12,10 @@ export function lexBlock(
     src: string,
     options: ILexOption = DEFAULT_OPTIONS,
 ): TLexedToken[] {
+    // We call blockTokens directly to keep muya's block-only token stream.
+    // Lexer.lex normally performs this normalization before tokenization;
+    // front matter also expects LF delimiters, so normalize before both.
+    src = src.replace(/\r\n?/g, '\n');
     options = Object.assign({}, DEFAULT_OPTIONS, options);
     const { math, frontMatter, footnote } = options;
     let tokens: (Token | IFrontmatterToken)[] = [];

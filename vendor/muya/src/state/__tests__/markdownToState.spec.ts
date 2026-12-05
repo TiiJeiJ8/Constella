@@ -27,6 +27,27 @@ function generate(
     }).generate(markdown) as unknown as IStateLike[];
 }
 
+describe('markdownToState — line ending normalization', () => {
+    const markdown = [
+        '---', 'title: example', '---', '',
+        '# Heading', '',
+        '| a | b |', '| --- | --- |', '| 1 | 2 |', '',
+        '```js', '\tconst value = 1;', '```', '',
+        '> Quote', '',
+        '3. Third', '4. Fourth', '',
+    ].join('\n');
+
+    it.each(['\r\n', '\r'])('parses %j like LF before front matter and block lexing', (eol) => {
+        const converter = new MarkdownToState();
+        const expected = converter.generate(markdown);
+        expect(converter.generate(markdown.replace(/\n/g, eol))).toEqual(expected);
+        expect(expected.map(state => state.name)).toEqual([
+            'frontmatter', 'atx-heading', 'table', 'code-block', 'block-quote', 'order-list',
+        ]);
+        expect(expected[3]).toMatchObject({ text: '\tconst value = 1;' });
+    });
+});
+
 // Defensive regression test for marktext commit 23435ce6 (#1733 / PR #1835).
 // In the legacy marked fork that marktext shipped, the list tokenizer forgot
 // to subtract the four-character `[x] ` checkbox prefix from the indentation
