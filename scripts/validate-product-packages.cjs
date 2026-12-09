@@ -5,8 +5,9 @@ const fs = require('node:fs'), path = require('node:path'), crypto = require('no
 const assert = require('node:assert/strict'), { spawnSync } = require('node:child_process')
 const asar = require('@electron/asar'), sevenZip = require('7zip-bin').path7za
 const web = path.resolve(__dirname, '..'), server = path.resolve(web, '../server')
-const artifactsRoot = path.resolve(web, process.argv[2] || 'release/product-1.4.2')
-const evidence = path.join(web, '.cache/product-packages')
+const version = require(path.join(web, 'package.json')).version.replace(/^v/, '')
+const artifactsRoot = path.resolve(web, process.argv[2] || `release/product-${version}`)
+const evidence = path.resolve(web, process.argv[3] || '.cache/product-packages')
 const extractedRoot = path.join(evidence, `archives-${Date.now()}`)
 const hash = bytes => crypto.createHash('sha256').update(bytes).digest('hex')
 function files(root) {
@@ -42,8 +43,7 @@ function sourceManifest() {
 }
 function main() {
     fs.mkdirSync(evidence, { recursive: true })
-    const version = require(path.join(web, 'package.json')).version.replace(/^v/, '')
-    assert.equal(version, '1.4.2'); assert.equal(require(path.join(server, 'package.json')).version, version)
+    assert.equal(require(path.join(server, 'package.json')).version.replace(/^v/, ''), version)
     const report = { measuredAt: new Date().toISOString(), version, artifactsRoot, artifacts: {}, payloads: {}, checked: {}, sourceManifest: sourceManifest() }
     const payloadInventories = {}
     for (const kind of ['installer', 'zip']) {
@@ -99,12 +99,13 @@ function main() {
         left.delete(file.path)
     }
     const installerOnly = [...left.keys()].sort()
-    assert.deepEqual(installerOnly, ['resources/app-update.yml', 'resources/elevate.exe'])
+    // app-update.yml is emitted only when a publish provider is configured.
+    assert.deepEqual(installerOnly.filter(file => file !== 'resources/app-update.yml'), ['resources/elevate.exe'])
     report.installerOnly = installerOnly
     report.payloadInventories = payloadInventories
     report.passed = true
     fs.writeFileSync(path.join(evidence, 'result.json'), JSON.stringify(report, null, 2))
-    fs.writeFileSync(path.join(artifactsRoot, 'SHA256SUMS-1.4.2.txt'), Object.values(report.artifacts).map(file => `${file.sha256}  ${path.basename(file.file)}`).join('\n') + '\n')
+    fs.writeFileSync(path.join(artifactsRoot, `SHA256SUMS-${version}.txt`), Object.values(report.artifacts).map(file => `${file.sha256}  ${path.basename(file.file)}`).join('\n') + '\n')
     console.log(JSON.stringify({ passed: true, artifacts: report.artifacts, payloads: report.payloads, checked: report.checked }, null, 2))
 }
 try { main() } catch (error) { fs.mkdirSync(evidence, { recursive: true }); fs.writeFileSync(path.join(evidence, 'failure.txt'), String(error.stack || error)); console.error(error); process.exitCode = 1 }

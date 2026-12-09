@@ -1,12 +1,14 @@
 <template>
     <Teleport to="body">
-        <Transition name="overlay-fade">
+        <Transition name="overlay-fade" @after-leave="restoreOpenerFocus">
             <div v-if="modelValue" class="update-overlay" @click.self="dismiss">
                 <section
+                    ref="dialogRef"
                     class="update-dialog"
                     role="dialog"
                     aria-modal="true"
                     :aria-label="copy.title"
+                    tabindex="-1"
                     @click.stop
                 >
                     <header class="update-header">
@@ -54,7 +56,7 @@
 </template>
 
 <script setup>
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 
 const props = defineProps({
     modelValue: { type: Boolean, default: false },
@@ -65,6 +67,8 @@ const props = defineProps({
 const emit = defineEmits(['dismiss', 'open-release'])
 const remindTomorrow = ref(false)
 const ignoreVersion = ref(false)
+const dialogRef = ref(null)
+let openerElement = null
 
 const copy = computed(() => props.locale === 'en-US'
     ? {
@@ -106,25 +110,64 @@ function openRelease() {
 }
 
 function handleKeydown(event) {
-    if (props.modelValue && event.key === 'Escape') {
+    if (!props.modelValue) return
+    if (event.key === 'Escape') {
         event.preventDefault()
+        event.stopPropagation()
         dismiss()
+        return
+    }
+    if (event.key !== 'Tab') return
+
+    // Settings can remain open underneath this notice. Keep its document-level
+    // focus trap from taking keyboard ownership away from the top dialog.
+    event.stopPropagation()
+    const dialog = dialogRef.value
+    const focusable = Array.from(dialog?.querySelectorAll('a[href], button:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex="-1"])') || [])
+        .filter(element => element.getClientRects().length > 0)
+    const first = focusable[0]
+    const last = focusable[focusable.length - 1]
+    if (!first) {
+        event.preventDefault()
+        dialog?.focus({ preventScroll: true })
+    } else if (event.shiftKey && (document.activeElement === first || !dialog?.contains(document.activeElement) || document.activeElement === dialog)) {
+        event.preventDefault()
+        last.focus({ preventScroll: true })
+    } else if (!event.shiftKey && (document.activeElement === last || !dialog?.contains(document.activeElement))) {
+        event.preventDefault()
+        first.focus({ preventScroll: true })
     }
 }
 
-watch(() => props.modelValue, visible => {
+function restoreOpenerFocus() {
+    if (props.modelValue) return
+    if (openerElement?.isConnected) openerElement.focus({ preventScroll: true })
+    openerElement = null
+}
+
+watch(() => props.modelValue, async visible => {
     if (visible) {
+        // Reopening during the leave animation must retain the external opener,
+        // rather than capturing a control that is still leaving this dialog.
+        if (!openerElement?.isConnected) {
+            openerElement = document.activeElement instanceof HTMLElement ? document.activeElement : null
+        }
         remindTomorrow.value = false
         ignoreVersion.value = false
+        await nextTick()
+        if (props.modelValue) dialogRef.value?.focus({ preventScroll: true })
     }
-})
+}, { immediate: true })
 
-onMounted(() => window.addEventListener('keydown', handleKeydown))
-onUnmounted(() => window.removeEventListener('keydown', handleKeydown))
+onMounted(() => window.addEventListener('keydown', handleKeydown, true))
+onUnmounted(() => window.removeEventListener('keydown', handleKeydown, true))
 </script>
 
 <style scoped>
 .update-overlay {
+    /* Native drag regions below a DOM overlay still receive non-client input
+       unless the overlay explicitly subtracts them from the draggable area. */
+    -webkit-app-region: no-drag;
     position: fixed;
     inset: 0;
     z-index: 12000;
@@ -146,6 +189,7 @@ onUnmounted(() => window.removeEventListener('keydown', handleKeydown))
     border: 1px solid color-mix(in srgb, var(--border-color) 82%, #fff 18%);
     border-radius: 16px;
     box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
+    outline: none;
 }
 
 .update-header {

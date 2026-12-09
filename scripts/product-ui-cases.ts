@@ -1,6 +1,8 @@
 import { createApp, h, nextTick, reactive } from 'vue'
 import ContextMenu from '../src/components/base/ContextMenu.vue'
 import UpdateNotice from '../src/components/base/UpdateNotice.vue'
+import SettingsPanel from '../src/components/base/SettingsPanel.vue'
+import { i18n } from '../src/locales'
 import {
     extractReleaseSummary, readUpdateReminderPreferences, saveUpdateReminderPreferences,
     shouldShowAutomaticUpdateNotice
@@ -18,6 +20,18 @@ const key = (value: string) => {
     const event = new KeyboardEvent('keydown', { key: value, bubbles: true, cancelable: true })
     window.dispatchEvent(event)
     return event
+}
+// Dispatch from the focused DOM element so document-level capture listeners
+// participate, as they do for real keyboard input in stacked dialogs.
+const focusedKey = (value: string, shiftKey = false) => {
+    const event = new KeyboardEvent('keydown', { key: value, shiftKey, bubbles: true, cancelable: true })
+    ;(document.activeElement || document.body).dispatchEvent(event)
+    return event
+}
+const until = async (condition: () => boolean, message: string) => {
+    const deadline = Date.now() + 3000
+    while (!condition() && Date.now() < deadline) await settle()
+    assert(condition(), message)
 }
 
 let snapshotApp: ReturnType<typeof createApp> | null = null
@@ -105,7 +119,98 @@ export async function run(capture: (name: string) => Promise<void> = async () =>
     assert(Array.from(document.querySelectorAll<HTMLInputElement>('.update-reminders input')).every(input => !input.checked), 'Reminder choices leaked into reopened dialog')
     document.querySelector<HTMLButtonElement>('.update-button.primary')!.click()
     await settle(); assert(actions[1]?.action === 'release', 'Full release action missing')
+
+    state.modelValue = true; await settle()
+    document.querySelector<HTMLButtonElement>('.update-close')!.click()
+    await settle()
+    assert(actions[2]?.action === 'dismiss' && !state.modelValue, 'Update close button did not dismiss the dialog')
+
+    state.modelValue = true; await settle()
+    key('Escape'); await settle()
+    assert(actions[3]?.action === 'dismiss' && !state.modelValue, 'Escape did not dismiss the update dialog')
+
+    state.modelValue = true; await settle()
+    document.querySelector<HTMLElement>('.update-overlay')!.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    await settle()
+    assert(actions[4]?.action === 'dismiss' && !state.modelValue, 'Clicking the update overlay did not dismiss the dialog')
     updateApp.unmount(); updateRoot.remove()
+    await until(() => !document.querySelector('.update-overlay'), 'Unmounted update fixture did not finish leaving')
+
+    const stackRoot = document.createElement('div'); document.body.append(stackRoot)
+    const settingsOpener = document.createElement('button')
+    settingsOpener.textContent = 'Open settings fixture'
+    document.body.append(settingsOpener)
+    const stack = reactive({ settingsOpen: false, updateOpen: false })
+    let updateDismissals = 0
+    let settingsDismissals = 0
+    const stackApp = createApp({ render: () => [
+        h(SettingsPanel, {
+            modelValue: stack.settingsOpen,
+            'onUpdate:modelValue': (visible: boolean) => {
+                if (!visible && stack.settingsOpen) settingsDismissals++
+                stack.settingsOpen = visible
+            }
+        }),
+        h(UpdateNotice, {
+            modelValue: stack.updateOpen, update, locale: 'zh-CN',
+            onDismiss: () => { updateDismissals++; stack.updateOpen = false }
+        })
+    ] })
+    stackApp.use(i18n); stackApp.mount(stackRoot); await settle()
+    settingsOpener.focus()
+    stack.settingsOpen = true; await settle()
+    const settingsDialog = document.querySelector<HTMLElement>('.settings-panel')!
+    assert(document.activeElement === settingsDialog, 'Production settings focus trap was not activated')
+    const updateOpener = settingsDialog.querySelector<HTMLButtonElement>('.nav-item')!
+    updateOpener.focus()
+    stack.updateOpen = true; await settle()
+    const updateDialog = document.querySelector<HTMLElement>('.update-dialog')!
+    const updateClose = updateDialog.querySelector<HTMLButtonElement>('.update-close')!
+    const updateLast = updateDialog.querySelector<HTMLButtonElement>('.update-button.primary')!
+    assert(document.activeElement === updateDialog, 'Update dialog did not receive initial focus above settings')
+    assert(getComputedStyle(document.querySelector('.update-overlay')!).getPropertyValue('-webkit-app-region') === 'no-drag', 'Update overlay did not subtract native drag regions')
+    assert(getComputedStyle(settingsDialog.querySelector('.settings-header')!).getPropertyValue('-webkit-app-region') === 'drag', 'Stacked fixture did not retain the production settings drag region')
+    updateDialog.querySelector<HTMLElement>('.update-notes')!.click(); await settle()
+    assert(stack.updateOpen && updateDismissals === 0, 'Clicking update content dismissed the dialog')
+
+    updateClose.focus()
+    assert(focusedKey('Tab', true).defaultPrevented && document.activeElement === updateLast, 'Update Shift+Tab escaped into the underlying settings dialog')
+    assert(focusedKey('Tab').defaultPrevented && document.activeElement === updateClose, 'Update Tab did not wrap to its first control')
+    const updateCheckbox = updateDialog.querySelector<HTMLInputElement>('input')!
+    updateCheckbox.focus()
+    assert(!focusedKey('Tab').defaultPrevented && document.activeElement === updateCheckbox, 'Underlying settings trapped a Tab between update controls')
+    updateOpener.focus()
+    assert(focusedKey('Tab').defaultPrevented && document.activeElement === updateClose, 'Update dialog did not recover keyboard focus from the underlying settings')
+    assert(focusedKey('Escape').defaultPrevented, 'Update Escape did not consume the key')
+    await until(() => !document.querySelector('.update-overlay'), 'Update leave transition did not finish')
+    assert(updateDismissals === 1 && stack.settingsOpen && settingsDismissals === 0, 'One Escape closed settings instead of only the top update dialog')
+    assert(document.activeElement === updateOpener, 'Closing the update dialog did not restore its settings opener focus')
+
+    stack.updateOpen = true; await settle()
+    document.querySelector<HTMLButtonElement>('.update-close')!.click()
+    await until(() => !document.querySelector('.update-overlay'), 'Update close-button transition did not finish')
+    assert(updateDismissals === 2 && stack.settingsOpen && settingsDismissals === 0, 'Stacked update close button closed the underlying settings')
+    assert(document.activeElement === updateOpener, 'Update close button did not restore its opener focus')
+
+    stack.updateOpen = true; await settle()
+    document.querySelector<HTMLButtonElement>('.update-close')!.focus()
+    document.querySelector<HTMLButtonElement>('.update-close')!.click()
+    await settle()
+    assert(Boolean(document.querySelector('.update-overlay.overlay-fade-leave-active')), 'Rapid-reopen fixture missed the update leave transition')
+    stack.updateOpen = true; await settle()
+    assert(document.activeElement === document.querySelector('.update-overlay:not(.overlay-fade-leave-active) .update-dialog'), 'Reopened update dialog did not receive focus')
+    document.querySelector<HTMLButtonElement>('.update-close')!.click()
+    await until(() => !document.querySelector('.update-overlay'), 'Rapidly reopened update leave transition did not finish')
+    assert(document.activeElement === updateOpener, 'Rapidly reopening update during its leave transition lost the original opener focus')
+    assert(updateDismissals === 4 && stack.settingsOpen && settingsDismissals === 0, 'Rapid update reopen affected the underlying settings dialog')
+    assert(focusedKey('Escape').defaultPrevented, 'Closed update dialog blocked settings Escape handling')
+    await until(() => !document.querySelector('.settings-overlay'), 'Settings leave transition did not finish')
+    assert(!stack.settingsOpen && settingsDismissals === 1 && updateDismissals === 4, 'Closed update dialog retained keyboard ownership')
+    assert(document.activeElement === settingsOpener, 'Settings did not restore its external opener focus')
+    for (const value of ['Escape', 'Tab']) {
+        assert(!focusedKey(value).defaultPrevented, `Closed update dialog consumed ${value}`)
+    }
+    stackApp.unmount(); stackRoot.remove(); settingsOpener.remove()
 
     const scope = { serverUrl: 'https://server.test/', userId: 'test-user' }
     saveCanvasSession(scope, 'offline-room')
@@ -115,5 +220,8 @@ export async function run(capture: (name: string) => Promise<void> = async () =>
     clearCanvasSession(); assert(!readCanvasSession(scope), 'Canvas session not cleared')
     assert(extractReleaseSummary("## What's changed\n- viewer\n## Downloads\nignored", 'en-US').join() === '• viewer', 'English section extraction failed')
     return { menuKeyboard: true, menuClosedKeyboard: true, menuEdgePosition: true, menuOutsideEscape: true,
-        releaseDialogLocales: true, safeReleaseText: true, reminderPersistence: true, manualReopen: true, canvasSessionIsolation: true }
+        releaseDialogLocales: true, safeReleaseText: true, reminderPersistence: true, manualReopen: true,
+        updateCloseButton: true, updateEscapeDismiss: true, updateOverlayDismiss: true,
+        updateNoDragRegion: true, stackedUpdateKeyboard: true, updateFocusRestoration: true,
+        updateClosedKeyboard: true, updateContentClick: true, updateRapidReopenFocus: true, canvasSessionIsolation: true }
 }
