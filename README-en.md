@@ -4,12 +4,13 @@
 
 # Constella
 
-**A real-time collaborative infinite canvas for structured knowledge and externalized thinking**
+**A real-time collaborative canvas and Graph workspace for structured knowledge and team thinking**
 
 Vue 3 · TypeScript · Vite · Electron · Yjs
 
 [![GitHub Stars](https://img.shields.io/github/stars/TiiJeiJ8/constella?style=flat-square&logo=github)](https://github.com/TiiJeiJ8/constella/stargazers)
 [![GitHub Forks](https://img.shields.io/github/forks/TiiJeiJ8/constella?style=flat-square&logo=github)](https://github.com/TiiJeiJ8/constella/forks)
+[![GitHub Downloads](https://img.shields.io/github/downloads/TiiJeiJ8/constella/total?style=flat-square&logo=github)](https://github.com/TiiJeiJ8/constella/releases)
 [![GitHub Issues](https://img.shields.io/github/issues/TiiJeiJ8/constella?style=flat-square&logo=github)](https://github.com/TiiJeiJ8/constella/issues)
 [![License](https://img.shields.io/github/license/TiiJeiJ8/constella?style=flat-square)](./LICENSE)
 
@@ -24,7 +25,7 @@ Vue 3 · TypeScript · Vite · Electron · Yjs
 
 ## Overview
 
-Constella focuses on structured thinking, connecting nodes, content, and collaborators on an infinite canvas. It runs in modern browsers and as an Electron desktop app.
+Constella focuses on structured thinking with an infinite canvas and a Graph view for connecting nodes, content, and relationships. It runs in modern browsers and as an Electron desktop app, and can be hosted on your own server.
 
 > [!IMPORTANT]
 > This repository contains the Constella frontend (Web + Electron). For the backend, use [Constella_CORE](https://github.com/TiiJeiJ8/Constella_CORE).
@@ -40,7 +41,7 @@ Constella focuses on structured thinking, connecting nodes, content, and collabo
 
 | Feature                 | Description                                                                                 |
 | ----------------------- | ------------------------------------------------------------------------------------------- |
-| Infinite canvas         | Nodes, edges, free dragging, and zooming                                                    |
+| Canvas and Graph views  | Organize nodes and edges on an infinite canvas or explore relationships in the Graph view   |
 | Real-time collaboration | CRDT-based synchronization with Yjs + y-websocket for simultaneous editing and shared state |
 | Plugin-based nodes      | Text, Markdown, Image, Hyperlink, and more, with support for importing node plugins         |
 | Room permissions        | Defined member roles and collaboration boundaries                                           |
@@ -66,6 +67,8 @@ Navigate to the frontend's `web` directory, then install dependencies and start 
 npm install
 npm run dev
 ```
+
+The development server uses port 5173 by default. If it is occupied or reserved by Windows, an available port is selected automatically. Use the URL printed in the terminal.
 
 On first launch, enter your backend URL on the home page. The address is saved locally for future sessions.
 

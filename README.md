@@ -4,12 +4,13 @@
 
 # Constella
 
-**面向知识结构化与协作式思维外化的实时协作无限画布**
+**面向结构化知识与团队共创的实时协作画布和 Graph 图谱**
 
 Vue 3 · TypeScript · Vite · Electron · Yjs
 
 [![GitHub Stars](https://img.shields.io/github/stars/TiiJeiJ8/constella?style=flat-square&logo=github)](https://github.com/TiiJeiJ8/constella/stargazers)
 [![GitHub Forks](https://img.shields.io/github/forks/TiiJeiJ8/constella?style=flat-square&logo=github)](https://github.com/TiiJeiJ8/constella/forks)
+[![GitHub Downloads](https://img.shields.io/github/downloads/TiiJeiJ8/constella/total?style=flat-square&logo=github)](https://github.com/TiiJeiJ8/constella/releases)
 [![GitHub Issues](https://img.shields.io/github/issues/TiiJeiJ8/constella?style=flat-square&logo=github)](https://github.com/TiiJeiJ8/constella/issues)
 [![License](https://img.shields.io/github/license/TiiJeiJ8/constella?style=flat-square)](./LICENSE)
 
@@ -25,7 +26,7 @@ Vue 3 · TypeScript · Vite · Electron · Yjs
 
 ## 项目介绍
 
-Constella 关注结构化思维表达，通过无限画布连接节点、内容与协作者，支持 Web 浏览器和 Electron 桌面端。
+Constella 关注结构化思维表达，提供自由画布与 Graph 图谱视图，帮助团队连接节点、内容与关系。支持 Web 浏览器和 Electron 桌面端，并可部署到自有服务器。
 
 > [!IMPORTANT]
 > 本仓库是 Constella 的前端工程（Web + Electron），后端请使用 [Constella_CORE](https://github.com/TiiJeiJ8/Constella_CORE)。
@@ -35,18 +36,18 @@ Constella 关注结构化思维表达，通过无限画布连接节点、内容�
 > [!NOTE]
 > **从源码开发或构建**需要安装 Node.js。
 >
-> **桌面发行版（installer / zip）**已内置 Node.js 环境，终端用户无需额外安装。
+> **桌面发行版（installer / zip）** 已内置 Node.js 环境，终端用户无需额外安装。
 
 ## 核心功能
 
-| 功能         | 说明                                                       |
-| ------------ | ---------------------------------------------------------- |
-| 无限画布     | 支持节点、连线、拖拽与缩放                                 |
-| 实时协作     | 基于 CRDT（Yjs + y-websocket），实现多人同步编辑与状态共享 |
-| 插件化节点   | 支持 Text、Markdown、Image、Hyperlink 等节点及节点插件导入 |
-| 房间权限     | 区分成员角色，明确协作边界                                 |
-| 国际化与主题 | 支持中英文切换、亮色与暗色主题                             |
-| 数据持久化   | Web 端使用 IndexedDB，桌面端使用 electron-store            |
+| 功能              | 说明                                                       |
+| ----------------- | ---------------------------------------------------------- |
+| 画布与 Graph 图谱 | 在无限画布中组织节点和连线，也可切换至关系图谱探索关联     |
+| 实时协作          | 基于 CRDT（Yjs + y-websocket），实现多人同步编辑与状态共享 |
+| 插件化节点        | 支持 Text、Markdown、Image、Hyperlink 等节点及节点插件导入 |
+| 房间权限          | 区分成员角色，明确协作边界                                 |
+| 国际化与主题      | 支持中英文切换、亮色与暗色主题                             |
+| 数据持久化        | Web 端使用 IndexedDB，桌面端使用 electron-store            |
 
 ## 快速开始
 
@@ -67,6 +68,8 @@ git clone https://github.com/TiiJeiJ8/constella.git
 npm install
 npm run dev
 ```
+
+开发服务器默认使用 5173 端口；若端口被占用或被 Windows 保留，会自动选择可用端口，请以终端输出的网址为准。
 
 首次启动后，在首页输入后端地址；该地址将持久化保存到本地。
 
