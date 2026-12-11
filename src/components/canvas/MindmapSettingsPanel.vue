@@ -64,7 +64,7 @@ function handleInput(key: keyof MindmapViewSettings, event: Event, kind: 'text' 
       </label>
       <label class="mindmap-panel-slider">
         <span>{{ t('mindmap.gravity') }}</span><output>{{ settings.gravity }}%</output>
-        <input type="range" min="0" max="60" :value="settings.gravity" @input="handleInput('gravity', $event, 'number')" />
+        <input type="range" min="0" max="100" :value="settings.gravity" @input="handleInput('gravity', $event, 'number')" />
       </label>
     </section>
 

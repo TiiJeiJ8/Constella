@@ -184,6 +184,9 @@
 .feature-canvas {
     background: rgba(59, 130, 246, 0.12);
 }
+.feature-graph {
+    background: rgba(20, 184, 166, 0.12);
+}
 .feature-collab {
     background: rgba(16, 185, 129, 0.12);
 }

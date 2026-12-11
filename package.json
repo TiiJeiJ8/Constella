@@ -27,6 +27,7 @@
     "build:electron:dir": "npm run build:server && npm run prepare:server-runtime && npm run prepare:node-runtime && npm run build && electron-builder --dir",
     "test:release-updates": "node scripts/validate-release-updates.cjs",
     "test:product-ui": "node scripts/validate-product-ui.cjs",
+    "test:entry-ui": "node scripts/validate-entry-ui.cjs",
     "test:editor-cursors": "node scripts/validate-editor-cursors.cjs",
     "test:product-packages": "node scripts/validate-product-packages.cjs",
     "test:image-cache": "node scripts/validate-image-cache.cjs",

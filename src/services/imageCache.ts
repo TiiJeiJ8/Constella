@@ -138,6 +138,34 @@ export class ImageCacheService {
         return this.roomAssetCatalogs.get(roomScopeKey(scope))?.assetIds.has(scope.assetId) ?? true
     }
 
+    /** Cache-only lookup for passive previews. A miss never starts a download. */
+    async getCached(options: ImageCacheScope & {
+        version: string
+        variant?: ImageCacheVariant
+    }): Promise<Blob | null> {
+        const { version, variant = 'original', ...scope } = options
+        const generation = this.cacheGeneration
+        if (!this.isListedAsset(scope)) return null
+        try {
+            // Do not race queued clears or catalogue reconciliation from this session.
+            await this.mutationQueue
+            if (generation !== this.cacheGeneration || !this.isListedAsset(scope)) return null
+            const db = await this.db()
+            const transaction = db.transaction(STORE_NAME, 'readonly')
+            const cached = await requestValue(transaction.objectStore(STORE_NAME).get(makeKey(scope, version, variant))) as ImageCacheEntry | undefined
+            if (generation !== this.cacheGeneration || !this.isListedAsset(scope)
+                || !cached || !(cached.blob instanceof Blob) || !Number.isFinite(cached.lastAccess)
+                || cached.version !== version || (cached.variant ?? 'original') !== variant
+                || normalizedServer(cached.serverUrl) !== normalizedServer(scope.serverUrl)
+                || cached.userId !== scope.userId || cached.roomId !== scope.roomId || cached.assetId !== scope.assetId
+                || Date.now() - cached.lastAccess >= this.maxAgeMs) return null
+            return cached.blob
+        } catch {
+            // IndexedDB disabled, closed or unavailable is a normal placeholder state.
+            return null
+        }
+    }
+
     async getOrFetch(options: ImageCacheScope & {
         version: string
         variant?: ImageCacheVariant

@@ -138,8 +138,8 @@ async function checkDefaultPanel(source) {
         && statement.expression.arguments[0]?.getText(source) === 'workspaceMode')
     assert.ok(modeWatch, 'production view handles workspace mode changes')
     let callback
-    new Function('watch', 'workspaceMode', 'workspaceModeStorageKey', 'props', 'mindmapTool', 'handleMindmapSelect', 'activePanel', 'isPanelCollapsed', 'nextTick', 'mindmapCanvasRef', transpile(modeWatch.getText(source)))(
-        (_source, handler) => { callback = handler }, ref('canvas'), roomId => `test-mode:${roomId}`, { roomId: 'room-a' }, ref('pointer'), () => {}, activePanel, ref(false), nextTick, ref(null),
+    new Function('watch', 'workspaceMode', 'workspaceModeStorageKey', 'props', 'mindmapTool', 'handleMindmapSelect', 'activePanel', 'isPanelCollapsed', 'nextTick', 'mindmapCanvasRef', 'clearWorkspaceHoverPreview', transpile(modeWatch.getText(source)))(
+        (_source, handler) => { callback = handler }, ref('canvas'), roomId => `test-mode:${roomId}`, { roomId: 'room-a' }, ref('pointer'), () => {}, activePanel, ref(false), nextTick, ref(null), () => {},
     )
     for (const mode of ['mindmap', 'canvas', 'mindmap']) {
         activePanel.value = 'mindmap'

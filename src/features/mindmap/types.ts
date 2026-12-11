@@ -91,7 +91,7 @@ export const DEFAULT_FORCE_SETTINGS: Readonly<ForceSettings> = {
   repulsion: 65,
   strength: 45,
   length: 100,
-  gravity: 20,
+  gravity: 60,
   damping: 0.82,
   alphaDecay: 0.986,
 }

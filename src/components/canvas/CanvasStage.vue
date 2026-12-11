@@ -3,6 +3,8 @@
         class="canvas-stage-container" 
         ref="containerRef"
         @mouseleave="handleMouseLeave"
+        @pointermove.capture="handleHoverPointerMove"
+        @pointerdown.capture="cancelHoverPreview"
         @mousedown.capture="handleCanvasMouseDownCapture"
         @contextmenu.capture="handleCanvasContextMenuCapture"
     >
@@ -18,6 +20,7 @@
         <v-stage
             ref="stageRef"
             :config="stageConfig"
+            style="width: 100%; height: 100%"
             @wheel="handleWheel"
             @contextmenu="handleStageContextMenu"
             @mousedown="handleMouseDown"
@@ -96,6 +99,7 @@
                     @dragstart="handleNodeDragStart(node)"
                     @dragmove="handleNodeDragMove(node, $event)"
                     @dragend="handleNodeDragEnd(node, $event)"
+                    @transformstart="handleNodeTransformStart"
                     @transformend="handleNodeTransformEnd(node, $event)"
                 >
                     <!-- 远程用户选中高亮边框（在节点背景下面） -->
@@ -226,6 +230,7 @@ import { resolveCanvasNodePaint } from '@/utils/canvasNodePaint'
 import { DEFAULT_CANVAS_EDGE_COLOR } from '@/utils/canvasEdgeDefaults'
 import { createCanvasSecondaryGesture, createCanvasPrimaryClickTracker, createCanvasContextMenuGuard } from '@/utils/canvasSecondaryGesture'
 import { filterContextMenuActions, isContextMenuActionAllowed } from '@/utils/contextMenuPolicy'
+import { createCanvasHoverPreview, CANVAS_HOVER_PREVIEW_SCALE_THRESHOLD } from '@/composables/useCanvasHoverPreview'
 import {
     useUnifiedRafScheduler,
     createEdgeBoundsCache,
@@ -294,10 +299,14 @@ const props = defineProps({
     isReadOnly: {
         type: Boolean,
         default: false
+    },
+    hoverPreviewEnabled: {
+        type: Boolean,
+        default: true
     }
 })
 
-const emit = defineEmits(['zoom-change', 'position-change', 'node-select', 'node-update', 'node-delete', 'node-create', 'node-dblclick', 'nodes-copy', 'nodes-duplicate', 'objects-copy', 'objects-duplicate', 'objects-delete', 'canvas-paste', 'cursor-move', 'cursor-leave', 'undo', 'redo', 'stage-transform', 'edge-select', 'edge-create', 'edge-delete', 'edge-dblclick', 'render-stats'])
+const emit = defineEmits(['zoom-change', 'position-change', 'node-select', 'node-update', 'node-delete', 'node-create', 'node-dblclick', 'nodes-copy', 'nodes-duplicate', 'objects-copy', 'objects-duplicate', 'objects-delete', 'canvas-paste', 'cursor-move', 'cursor-leave', 'undo', 'redo', 'stage-transform', 'edge-select', 'edge-create', 'edge-delete', 'edge-dblclick', 'render-stats', 'hover-preview-change'])
 
 // Refs
 const containerRef = ref(null)
@@ -307,6 +316,7 @@ const mainLayerRef = ref(null)
 const cursorLayerRef = ref(null)
 const transformerRef = ref(null)
 const draggingNodeIds = ref(new Set())
+const isTransformingNode = ref(false)
 const frameScheduler = useUnifiedRafScheduler()
 const edgeBoundsCache = createEdgeBoundsCache()
 const contextMenu = ref({
@@ -641,6 +651,89 @@ const edgeCreation = ref({
     currentY: 0
 })
 
+const hoverPointerMedia = typeof window.matchMedia === 'function'
+    ? window.matchMedia('(any-hover: hover) and (any-pointer: fine)')
+    : null
+const hasHoverPointer = ref(hoverPointerMedia?.matches === true)
+let hoverPreviewDisposed = false
+const hoverPreview = createCanvasHoverPreview({
+    resolveTarget: resolveHoverPreviewTarget,
+    isEnabled: isHoverPreviewAvailable,
+    onChange: target => emit('hover-preview-change', {
+        nodeId: target?.nodeId ?? null,
+        bounds: target?.bounds ?? null
+    })
+})
+
+function isHoverPreviewAvailable() {
+    return props.hoverPreviewEnabled && hasHoverPointer.value && !document.hidden
+        && props.activeTool === 'select' && !props.isEditorOpen
+        && stageConfig.value.scaleX <= CANVAS_HOVER_PREVIEW_SCALE_THRESHOLD
+        && !isPanning.value && !isSpacePressed.value && !isSelecting.value
+        && !secondaryGesture.active && !edgeCreation.value.active
+        && !draggingNodeIds.value.size && !isTransformingNode.value && !contextMenu.value.open
+}
+
+function resolveHoverPreviewTarget(point) {
+    const stage = stageRef.value?.getNode()
+    if (!stage?.content) return null
+    const contentRect = stage.content.getBoundingClientRect()
+    if (point.x < contentRect.left || point.x > contentRect.right
+        || point.y < contentRect.top || point.y > contentRect.bottom) return null
+
+    stage.setPointersPositions({ clientX: point.x, clientY: point.y })
+    const pointer = stage.getPointerPosition()
+    // Remote cursor decorations are in a separate layer and must not replace
+    // the content node under the local pointer.
+    const shape = pointer && mainLayerRef.value?.getNode()?.getIntersection(pointer)
+    const group = shape?.findAncestor('.canvas-node', true)
+    const nodeId = group?.getAttr('nodeId')
+    if (!nodeId) return null
+    const nodeShape = group.findOne('.node-resize-shape')
+    if (!nodeShape) return null
+    const bounds = nodeShape.getClientRect({ skipStroke: true, skipShadow: true })
+    const cssScaleX = contentRect.width / stage.width()
+    const cssScaleY = contentRect.height / stage.height()
+    return {
+        nodeId,
+        bounds: {
+            x: bounds.x * cssScaleX,
+            y: bounds.y * cssScaleY,
+            width: bounds.width * cssScaleX,
+            height: bounds.height * cssScaleY
+        }
+    }
+}
+
+function handleHoverPointerMove(event) {
+    if (event.pointerType !== 'mouse' || event.buttons || !isStageDomEvent(event)) {
+        cancelHoverPreview()
+        return
+    }
+    hoverPreview.move({ x: event.clientX, y: event.clientY })
+}
+
+function cancelHoverPreview() {
+    hoverPreview.cancel()
+}
+
+function dismissHoverPreview() {
+    hoverPreview.cancel({ suppress: true })
+}
+
+function setHoverPreviewCardActive(active) {
+    hoverPreview.setCardActive(active)
+}
+
+function handleHoverPointerMediaChange() {
+    hasHoverPointer.value = hoverPointerMedia?.matches === true
+    if (!hasHoverPointer.value) cancelHoverPreview()
+}
+
+function handleHoverVisibilityChange() {
+    if (document.hidden) hoverPreview.cancel({ forgetPointer: true })
+}
+
 // 光标插帧管理器
 const cursorManager = new CursorInterpolationManager()
 const interpolatedCursors = ref(new Map())
@@ -760,6 +853,7 @@ const gridLines = computed(() => {
 // 滚轮缩放
 function handleWheel(e) {
     e.evt.preventDefault()
+    cancelHoverPreview()
     
     const stage = stageRef.value.getNode()
     // A wheel event can arrive at a new screen coordinate without a distinct
@@ -792,6 +886,7 @@ function handleWheel(e) {
     
     emitZoomChange()
     scheduleStageTransformEmit()
+    hoverPreview.wheel({ x: e.evt.clientX, y: e.evt.clientY })
 }
 
 function isStageDomEvent(event) {
@@ -812,6 +907,7 @@ function contextTargetAtPointer(stage, event) {
 
 function handleCanvasMouseDownCapture(event) {
     if (!isStageDomEvent(event)) return
+    cancelHoverPreview()
     contextMenuGuard.reset()
     if (event.button !== 0) primaryClicks.reset()
     if (event.button === 0) {
@@ -838,6 +934,7 @@ function handleCanvasMouseDownCapture(event) {
 }
 
 function handleCanvasContextMenuCapture(event) {
+    cancelHoverPreview()
     if (props.activeTool !== 'select' || props.isEditorOpen || !isStageDomEvent(event)) return
     // Let keyboard context-menu events reach Konva so the focused stage can
     // open its contextual menu. A mouse right-click may report button=2 or
@@ -854,6 +951,7 @@ function handleCanvasContextMenuCapture(event) {
 }
 
 function updateSecondaryPan(event) {
+    cancelHoverPreview()
     const position = secondaryGesture.move({ x: event.clientX, y: event.clientY })
     if (!position) return
     if (!isPanning.value) {
@@ -906,12 +1004,14 @@ function cancelSecondaryGesture() {
 }
 
 function handleWindowBlur() {
+    hoverPreview.cancel({ forgetPointer: true })
     primaryClicks.reset()
     cancelSecondaryGesture()
 }
 
 // 鼠标按下
 function handleMouseDown(e) {
+    cancelHoverPreview()
     if (props.isReadOnly && props.activeTool === 'node') {
         return
     }
@@ -1089,11 +1189,13 @@ function handleMouseUp(e) {
 
 // 鼠标离开画布
 function handleMouseLeave() {
+    hoverPreview.leaveStage()
     emit('cursor-leave')
 }
 
 // 节点点击
 function handleNodeClick(node, e) {
+    cancelHoverPreview()
     const button = e?.evt?.button
     if (button !== undefined && button !== 0) return
     if (button !== undefined) primaryClicks.record(`node:${node.id}`, e.evt.timeStamp)
@@ -1148,6 +1250,7 @@ function handleNodeClick(node, e) {
 
 // 节点双击 - 进入编辑模式
 function handleNodeDblClick(node, e) {
+    cancelHoverPreview()
     const button = e?.evt?.button
     if (button !== undefined && button !== 0) return
     if (secondaryGesture.active) return
@@ -1163,6 +1266,7 @@ function contextMenuLabel(chinese, english) {
 }
 
 function openContextMenu(target, event, items) {
+    cancelHoverPreview()
     primaryClicks.reset()
     const nativeEvent = event?.evt || event
     nativeEvent?.preventDefault?.()
@@ -1241,6 +1345,7 @@ function canvasContextItems() {
 }
 
 function resetCanvasView() {
+    cancelHoverPreview()
     stageConfig.value.scaleX = 1
     stageConfig.value.scaleY = 1
     stageConfig.value.x = 0
@@ -1250,6 +1355,7 @@ function resetCanvasView() {
 }
 
 function fitCanvasView() {
+    cancelHoverPreview()
     const nodes = props.yjsNodes || []
     if (!nodes.length) {
         resetCanvasView()
@@ -1274,6 +1380,7 @@ function fitCanvasView() {
 }
 
 function zoomCanvasView(factor) {
+    cancelHoverPreview()
     const previousScale = Math.max(0.01, stageConfig.value.scaleX || 1)
     const scale = Math.max(0.1, Math.min(5, previousScale * factor))
     const centerX = stageConfig.value.width / 2
@@ -1449,6 +1556,7 @@ function handleContextMenuSelect(action) {
 
 // 连线点击
 function handleEdgeClick(edgeId, event) {
+    cancelHoverPreview()
     const nativeEvent = event?.evt || event
     if (nativeEvent?.button !== undefined && nativeEvent.button !== 0) return
     if (nativeEvent?.button !== undefined) primaryClicks.record(`edge:${edgeId}`, nativeEvent.timeStamp)
@@ -1467,6 +1575,7 @@ function handleEdgeClick(edgeId, event) {
 
 // 连线双击 - 编辑标签
 function handleEdgeDblClick(edgeId) {
+    cancelHoverPreview()
     if (props.isReadOnly || !primaryClicks.isDouble(`edge:${edgeId}`)) {
         return
     }
@@ -1476,6 +1585,7 @@ function handleEdgeDblClick(edgeId) {
 
 // 开始创建连线
 function startEdgeCreation(nodeId) {
+    cancelHoverPreview()
     const node = props.yjsNodes?.find(n => n.id === nodeId)
     if (!node) return
     
@@ -1547,6 +1657,7 @@ function throttle(key, fn, delay = 16) {
 
 // 节点拖拽开始
 function handleNodeDragStart(node) {
+    cancelHoverPreview()
     if (props.isReadOnly) {
         return
     }
@@ -1617,7 +1728,14 @@ function handleNodeDragEnd(node, e) {
 }
 
 // 节点变换结束（缩放、旋转）
+function handleNodeTransformStart() {
+    isTransformingNode.value = true
+    cancelHoverPreview()
+}
+
 function handleNodeTransformEnd(node, e) {
+    isTransformingNode.value = false
+    cancelHoverPreview()
     if (props.isReadOnly) {
         return
     }
@@ -1743,6 +1861,7 @@ function updateTransformer() {
 
 // 调整舞台大小
 function resizeStage() {
+    cancelHoverPreview()
     if (!containerRef.value) return
     
     const container = containerRef.value
@@ -1752,6 +1871,7 @@ function resizeStage() {
 
 // 监听工具变化
 watch(() => props.activeTool, (newTool) => {
+    cancelHoverPreview()
     cancelSecondaryGesture()
     primaryClicks.reset()
     if (stageRef.value) {
@@ -1770,9 +1890,26 @@ watch(() => props.isReadOnly, (isReadOnly) => {
 
 watch(() => props.isEditorOpen, isOpen => {
     if (isOpen) {
+        cancelHoverPreview()
         closeContextMenu()
         cancelSecondaryGesture()
     }
+})
+
+watch(() => props.hoverPreviewEnabled, enabled => {
+    if (!enabled) hoverPreview.cancel({ forgetPointer: true })
+})
+
+watch(() => props.yjsNodes, () => {
+    // A scheduler RAF may already precede Konva's batch draw. Redraw the hit
+    // canvas only when an active candidate/card needs scene revalidation.
+    nextTick(() => {
+        if (!hoverPreviewDisposed) {
+            frameScheduler.schedule('hover-preview-scene', () => {
+                hoverPreview.refresh(() => mainLayerRef.value?.getNode()?.drawHit())
+            })
+        }
+    })
 })
 
 watch(
@@ -1784,7 +1921,27 @@ watch(
 )
 
 // 监听空格键
+function isHoverPreviewKeyboardContext(event) {
+    const isInCard = target => {
+        const element = target?.nodeType === Node.ELEMENT_NODE ? target : target?.parentElement
+        return Boolean(element?.closest?.('[data-canvas-hover-preview]'))
+    }
+    if (isInCard(event.target) || isInCard(document.activeElement)) return true
+    const selection = window.getSelection()
+    return Boolean(selection && !selection.isCollapsed
+        && (isInCard(selection.anchorNode) || isInCard(selection.focusNode)))
+}
+
 function handleKeyDown(e) {
+    if (e.code === 'Escape') {
+        dismissHoverPreview()
+    }
+    if (isHoverPreviewKeyboardContext(e)) {
+        // Copy/select text may keep focus on body. Stop the later global tool
+        // shortcut listener too, while preserving the browser's text actions.
+        e.stopImmediatePropagation()
+        return
+    }
     // 如果编辑器打开或焦点在输入框/文本区域中，跳过所有快捷键
     const activeEl = document.activeElement
     const isInEditor = activeEl?.tagName === 'TEXTAREA' || 
@@ -1797,6 +1954,7 @@ function handleKeyDown(e) {
     }
     
     if (e.code === 'Space' && !e.repeat) {
+        cancelHoverPreview()
         e.preventDefault()
         isSpacePressed.value = true
         if (stageRef.value) {
@@ -1855,6 +2013,8 @@ onMounted(() => {
     window.addEventListener('mousemove', handleWindowMouseMove, true)
     window.addEventListener('mouseup', handleWindowMouseUp, true)
     window.addEventListener('blur', handleWindowBlur)
+    document.addEventListener('visibilitychange', handleHoverVisibilityChange)
+    hoverPointerMedia?.addEventListener('change', handleHoverPointerMediaChange)
     
     // 初始化光标（等待下一帧确保 DOM 已挂载）
     nextTick(() => {
@@ -1876,12 +2036,16 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
+    hoverPreviewDisposed = true
+    hoverPreview.dispose()
     window.removeEventListener('resize', resizeStage)
     window.removeEventListener('keydown', handleKeyDown)
     window.removeEventListener('keyup', handleKeyUp)
     window.removeEventListener('mousemove', handleWindowMouseMove, true)
     window.removeEventListener('mouseup', handleWindowMouseUp, true)
     window.removeEventListener('blur', handleWindowBlur)
+    document.removeEventListener('visibilitychange', handleHoverVisibilityChange)
+    hoverPointerMedia?.removeEventListener('change', handleHoverPointerMediaChange)
     cancelSecondaryGesture()
     frameScheduler.cancelAll()
     edgeBoundsCache.clear()
@@ -1899,6 +2063,7 @@ function selectNode(nodeId) {
 }
 
 function focusNode(nodeId) {
+    cancelHoverPreview()
     const node = (props.yjsNodes || []).find(item => item.id === nodeId)
     if (!node) return false
 
@@ -1933,6 +2098,9 @@ defineExpose({
     openNodeContextMenu,
     zoomBy: (factor) => zoomCanvasView(factor),
     fitView: fitCanvasView,
+    setHoverPreviewCardActive,
+    cancelHoverPreview,
+    dismissHoverPreview,
     getStage
 })
 </script>

@@ -71,6 +71,7 @@
             v-if="isRoomReady"
             class="canvas-area"
             ref="canvasAreaRef"
+            @mouseleave="handleCanvasAreaLeave"
             @dragover="handleWorkspaceDragOver"
             @drop.prevent="workspaceMode === 'canvas' && handleCanvasDrop($event)"
         >
@@ -93,6 +94,7 @@
                             :show-remote-cursors="appPreferences.showCursors"
                             :is-editor-open="!!editingNode || !!editingCustomNode || !!activeImage || isEdgeLabelDialogOpen"
                             :is-read-only="!canEditCanvas"
+                            :hover-preview-enabled="workspaceMode === 'canvas' && hoverPreviewAllowed"
                             @zoom-change="handleZoomChange"
                             @position-change="handlePositionChange"
                             @node-select="handleNodeSelect"
@@ -116,29 +118,32 @@
                             @redo="handleRedo"
                             @stage-transform="handleStageTransform"
                             @render-stats="handleRenderStats"
+                            @hover-preview-change="handleHoverPreviewChange($event, 'canvas')"
                         />
 
-                        <NodeContentOverlay
-                            v-for="(node, overlayOrder) in visibleOverlayNodes"
-                            :key="`content-${node.id}`"
-                            :node-id="node.id"
-                            :content="node.content"
-                            :x="node.x"
-                            :y="node.y"
-                            :width="node.width"
-                            :height="node.height"
-                            :z-index="node.zIndex || 0"
-                            :rotation="node.rotation || 0"
-                            :render-order="overlayOrder"
-                            :fill="node.rectConfig.fill"
-                            :stroke="node.rectConfig.stroke"
-                            :corner-radius="node.rectConfig.cornerRadius"
-                            :shape="node.shape"
-                            :occluding-nodes="overlayOcclusionIndex.get(node.id) || []"
-                            :stage-scale="stageScale"
-                            :stage-position="stagePosition"
-                            :markdown-lod-scale-threshold="markdownLodScaleThreshold"
-                        />
+                        <div class="canvas-content-layer">
+                            <NodeContentOverlay
+                                v-for="(node, overlayOrder) in visibleOverlayNodes"
+                                :key="`content-${node.id}`"
+                                :node-id="node.id"
+                                :content="node.content"
+                                :x="node.x"
+                                :y="node.y"
+                                :width="node.width"
+                                :height="node.height"
+                                :z-index="node.zIndex || 0"
+                                :rotation="node.rotation || 0"
+                                :render-order="overlayOrder"
+                                :fill="node.rectConfig.fill"
+                                :stroke="node.rectConfig.stroke"
+                                :corner-radius="node.rectConfig.cornerRadius"
+                                :shape="node.shape"
+                                :occluding-nodes="overlayOcclusionIndex.get(node.id) || []"
+                                :stage-scale="stageScale"
+                                :stage-position="stagePosition"
+                                :markdown-lod-scale-threshold="markdownLodScaleThreshold"
+                            />
+                        </div>
 
                         <PerformancePanel
                             v-if="isDevPerformancePanelVisible"
@@ -163,6 +168,7 @@
                         :view-settings="mindmapSettings"
                         :read-only="!canEditCanvas"
                         :is-editor-open="!!editingNode || !!editingCustomNode || !!activeImage || isEdgeLabelDialogOpen"
+                        :hover-preview-enabled="workspaceMode === 'mindmap' && hoverPreviewAllowed"
                         @tool-change="handleMindmapToolChange"
                         @relation-kind-change="handleMindmapRelationKindChange"
                         @select="handleMindmapSelect"
@@ -173,8 +179,26 @@
                         @delete-nodes="handleMindmapDeleteNodes"
                         @asset-drop="handleMindmapAssetDrop"
                         @viewport-change="handleMindmapViewportChange"
+                        @hover-preview-change="handleHoverPreviewChange($event, 'mindmap')"
                     />
                 </div>
+            </Transition>
+
+            <Transition name="hover-preview">
+                <NodeHoverPreview
+                    v-if="hoverPreviewNode && hoverPreviewBounds && hoverPreviewAllowed"
+                    :key="`${props.roomId}:${workspaceMode}:${hoverPreviewNode.id}:${isPanelCollapsed}`"
+                    :content="hoverPreviewNode.content"
+                    :room-id="props.roomId"
+                    :bounds="hoverPreviewBounds"
+                    :viewport="canvasAreaSize"
+                    :avoid-rects="hoverPreviewAvoidRects"
+                    :plugin-label="hoverPreviewPluginLabel"
+                    :dark="isDark"
+                    @card-enter="handleHoverPreviewCardEnter"
+                    @card-leave="handleHoverPreviewCardLeave"
+                    @dismiss="handleHoverPreviewDismiss"
+                />
             </Transition>
         </div>
 
@@ -219,6 +243,7 @@
         <MembersPanel
             v-if="isRoomReady"
             v-model="isMembersPanelOpen"
+            @update:modelValue="handleHoverBlockingPanelChange"
             :room-id="roomId"
             :current-users="currentUsers"
             :room-role="roomRole"
@@ -231,6 +256,7 @@
         <RoomSettingsPanel
             v-if="isRoomReady"
             v-model="isRoomSettingsPanelOpen"
+            @update:modelValue="handleHoverBlockingPanelChange"
             :room-id="roomId"
             :can-manage-room="roomCapabilities.can_manage_room"
             :can-manage-security="roomRole === 'owner'"
@@ -240,6 +266,7 @@
         <InputDialog
             v-if="isRoomReady"
             v-model="isEdgeLabelDialogOpen"
+            @update:modelValue="handleHoverBlockingPanelChange"
             :title="t('canvas.edge.labelTitle')"
             :placeholder="t('canvas.edge.labelPlaceholder')"
             :default-value="editingEdgeLabel"
@@ -340,6 +367,7 @@ import CanvasStage from '@/components/canvas/CanvasStage.vue'
 import LocalCollaborationConflictDialog from '@/components/canvas/LocalCollaborationConflictDialog.vue'
 import ImageViewer, { resolveImageViewerAsset, type ImageViewerAsset } from '@/components/canvas/ImageViewer.vue'
 import NodeContentOverlay from '@/components/canvas/NodeContentOverlay.vue'
+import NodeHoverPreview from '@/components/canvas/NodeHoverPreview.vue'
 import PerformancePanel from '@/components/canvas/PerformancePanel.vue'
 import TextNodeEditorModalNext from '@/components/canvas/TextNodeEditorModalNext.vue'
 import MembersPanel from '@/components/canvas/MembersPanel.vue'
@@ -394,7 +422,14 @@ const activePanel = ref('properties')
 const mindmapTool = ref<MindmapTool>('pointer')
 const mindmapRelationKind = ref<CanvasRelationKind>('parent-child')
 const mindmapSeeds = ref(new Map<string, MindmapPoint>())
-const mindmapCanvasRef = ref<{ fit?: (animate?: boolean) => void; zoomIn?: () => void; zoomOut?: () => void } | null>(null)
+const mindmapCanvasRef = ref<{
+    fit?: (animate?: boolean) => void
+    zoomIn?: () => void
+    zoomOut?: () => void
+    cancelHoverPreview?: (settings?: { suppress?: boolean; forgetPointer?: boolean }) => void
+    dismissHoverPreview?: () => void
+    setHoverPreviewCardActive?: (active: boolean) => void
+} | null>(null)
 const {
     settings: mindmapSettings,
     updateSetting: handleMindmapSettingChange,
@@ -415,6 +450,8 @@ const stagePosition = ref({ x: 0, y: 0 })
 const canvasStageRef = ref<any>(null)
 const canvasAreaRef = ref<HTMLElement | null>(null)
 const canvasAreaSize = ref({ width: 0, height: 0 })
+const hoverPreviewNodeId = ref<string | null>(null)
+const hoverPreviewBounds = ref<{ x: number; y: number; width: number; height: number } | null>(null)
 const bubbleContainerRef = ref<{ addBubble?: (message: unknown) => void } | null>(null)
 const editingNodeId = ref<string | null>(null)
 const editingCustomNodeId = ref<string | null>(null)
@@ -484,6 +521,19 @@ const canManageSnapshots = computed(() => roomCapabilities.value.can_manage_snap
 
 const canvasNodes = computed(() => yjsNodes.nodes.value)
 const canvasEdges = computed(() => yjsEdges.edges.value)
+const hoverPreviewNode = computed(() => {
+    const node = canvasNodes.value.find(item => item.id === hoverPreviewNodeId.value)
+    return node ? withCurrentImageAsset(node, roomAssets.value) : null
+})
+const hoverPreviewAllowed = computed(() => isRoomReady.value
+    && !editingNodeId.value
+    && !editingCustomNodeId.value
+    && !activeImage.value
+    && !isEdgeLabelDialogOpen.value
+    && !isMembersPanelOpen.value
+    && !isRoomSettingsPanelOpen.value
+    && !isChatPanelOpen.value
+    && !localConflict.value)
 const canUndo = computed(() => yjsNodes.canUndo.value)
 const canRedo = computed(() => yjsNodes.canRedo.value)
 
@@ -662,6 +712,7 @@ const {
 })
 
 watch(workspaceMode, mode => {
+    clearWorkspaceHoverPreview({ forgetPointer: true })
     try {
         localStorage.setItem(workspaceModeStorageKey(props.roomId), mode)
     } catch {}
@@ -678,8 +729,135 @@ watch(workspaceMode, mode => {
     }
 })
 
+watch(() => props.roomId, () => {
+    clearWorkspaceHoverPreview({ forgetPointer: true })
+})
+
+watch(hoverPreviewAllowed, allowed => {
+    if (!allowed) {
+        clearWorkspaceHoverPreview()
+    }
+}, { flush: 'sync' })
+
+// These surfaces are teleported outside the stage. Their v-model can change
+// without a pointer event reaching CanvasStage, so clear the singleton card as
+// soon as any modal/panel opens.
+watch([
+    isMembersPanelOpen,
+    isRoomSettingsPanelOpen,
+    isChatPanelOpen,
+    isEdgeLabelDialogOpen,
+    activeImage,
+    localConflict
+], values => {
+    if (values.some(Boolean)) {
+        clearWorkspaceHoverPreview()
+    }
+}, { flush: 'sync' })
+
+watch(hoverPreviewNode, node => {
+    if (hoverPreviewNodeId.value && !node) {
+        clearWorkspaceHoverPreview()
+    }
+})
+
 function handleWorkspaceModeChange(mode: WorkspaceMode) {
+    clearWorkspaceHoverPreview({ forgetPointer: true })
     if (mode === 'canvas' || mode === 'mindmap') workspaceMode.value = mode
+}
+
+function handleCanvasAreaLeave() {
+    clearWorkspaceHoverPreview()
+}
+
+function handleHoverBlockingPanelChange(open: boolean) {
+    if (!open) return
+    clearWorkspaceHoverPreview()
+}
+
+function clearWorkspaceHoverPreview(settings?: { suppress?: boolean; forgetPointer?: boolean }) {
+    canvasStageRef.value?.cancelHoverPreview?.(settings)
+    mindmapCanvasRef.value?.cancelHoverPreview?.(settings)
+    hoverPreviewNodeId.value = null
+    hoverPreviewBounds.value = null
+}
+
+const hoverPreviewPluginLabel = computed(() => {
+    pluginCatalogVersion.value
+    const kind = hoverPreviewNode.value?.content?.kind
+    if (!kind || !pluginRegistry.has(kind)) return ''
+    return pluginRegistry.getMeta(kind)?.label || kind
+})
+
+const hoverPreviewAvoidRects = computed(() => {
+    // Measure the actual floating UI in the canvas container's coordinate space.
+    // The card keeps its reading type size and moves to a free side instead of
+    // shrinking under the product toolbars and panels.
+    const area = canvasAreaRef.value
+    if (!area) return []
+    // CSS-only panel collapse changes its occupied rectangle without changing
+    // the canvas size. Keep this measurement reactive so an already-open card
+    // is repositioned immediately when the side panel toggles.
+    void isPanelCollapsed.value
+    const areaRect = area.getBoundingClientRect()
+    const selectors = [
+        '.canvas-topbar', '.toolbox', '.right-panel', '.status-bar.visible',
+        '.chat-panel', '.members-panel', '.room-settings-panel', '[role="dialog"]',
+        '.context-menu', '.node-context-menu'
+    ]
+    const result: Array<{ x: number; y: number; width: number; height: number }> = []
+    for (const selector of selectors) {
+        document.querySelectorAll<HTMLElement>(selector).forEach(element => {
+            const rect = element.getBoundingClientRect()
+            if (rect.width <= 0 || rect.height <= 0) return
+            const left = Math.max(areaRect.left, rect.left)
+            const top = Math.max(areaRect.top, rect.top)
+            const right = Math.min(areaRect.right, rect.right)
+            const bottom = Math.min(areaRect.bottom, rect.bottom)
+            if (right > left && bottom > top) {
+                result.push({ x: left - areaRect.left, y: top - areaRect.top, width: right - left, height: bottom - top })
+            }
+        })
+    }
+    return result
+})
+
+function handleHoverPreviewChange(payload: {
+    nodeId: string | null
+    bounds: { x: number; y: number; width: number; height: number } | null
+}, mode: WorkspaceMode) {
+    // The outgoing stage can still emit during the mode transition.
+    if (mode !== workspaceMode.value) return
+    if (!payload?.nodeId || !payload.bounds || !hoverPreviewAllowed.value) {
+        hoverPreviewNodeId.value = null
+        hoverPreviewBounds.value = null
+        return
+    }
+    const node = canvasNodes.value.find(item => item.id === payload.nodeId)
+    if (!node) {
+        hoverPreviewNodeId.value = null
+        hoverPreviewBounds.value = null
+        return
+    }
+    hoverPreviewNodeId.value = node.id
+    hoverPreviewBounds.value = payload.bounds
+}
+
+function handleHoverPreviewCardEnter() {
+    const stage = workspaceMode.value === 'canvas' ? canvasStageRef.value : mindmapCanvasRef.value
+    stage?.setHoverPreviewCardActive?.(true)
+}
+
+function handleHoverPreviewCardLeave() {
+    const stage = workspaceMode.value === 'canvas' ? canvasStageRef.value : mindmapCanvasRef.value
+    stage?.setHoverPreviewCardActive?.(false)
+}
+
+function handleHoverPreviewDismiss() {
+    const stage = workspaceMode.value === 'canvas' ? canvasStageRef.value : mindmapCanvasRef.value
+    stage?.dismissHoverPreview?.()
+    hoverPreviewNodeId.value = null
+    hoverPreviewBounds.value = null
 }
 
 function handleMindmapToolChange(tool: MindmapTool) {
@@ -1435,6 +1613,13 @@ onUnmounted(() => {
 .canvas-mode-surface {
     position: absolute;
     inset: 0;
+}
+
+.canvas-content-layer {
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    pointer-events: none;
 }
 
 .canvas-mode-enter-active,

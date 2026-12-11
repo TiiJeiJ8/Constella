@@ -48,9 +48,10 @@
 
                     <div class="server-shell">
                         <div class="server-card">
-                            <label class="input-label">{{ t('home.serverInput.label') }}</label>
+                            <label class="input-label" for="home-server-url">{{ t('home.serverInput.label') }}</label>
                             <div class="input-group">
                                 <input
+                                    id="home-server-url"
                                     v-model="serverUrl"
                                     type="text"
                                     class="server-input"
@@ -60,7 +61,7 @@
                                         disabled: isConnecting
                                     }"
                                     :placeholder="t('home.serverInput.placeholder')"
-                                    :disabled="isConnecting"
+                                    :disabled="isConnecting || connectionSuccess"
                                     @keyup.enter="connectToServer()"
                                 />
                                 <button
@@ -101,6 +102,7 @@
                                         <button
                                             class="discovery-inline-icon"
                                             :title="discoveryText.hintTitle"
+                                            :aria-label="discoveryText.hintTitle"
                                             type="button"
                                         >
                                             <HelpCircleIcon />
@@ -112,7 +114,7 @@
                                 <button
                                     v-if="supportsLanDiscovery"
                                     class="discovery-icon-btn refresh-icon-btn"
-                                    :disabled="isDiscovering || isConnecting"
+                                    :disabled="isDiscovering || isConnecting || connectionSuccess"
                                     :title="isDiscovering ? discoveryText.searching : discoveryText.refresh"
                                     @click="refreshDiscoveredServers"
                                     type="button"
@@ -134,40 +136,22 @@
                                         v-for="server in discoveredServers"
                                         :key="server.id"
                                         class="discovery-pill"
-                                        :class="{ active: selectedDiscoveryId === server.id || normalizedInputUrl === server.url }"
-                                        :disabled="isConnecting"
-                                        @click="selectDiscoveredServer(server)"
+                                        :data-server-id="server.id"
+                                        :class="{ active: normalizedInputUrl === server.url.replace(/\/$/, '') }"
+                                        :aria-pressed="normalizedInputUrl === server.url.replace(/\/$/, '')"
+                                        :aria-describedby="previewServer?.id === server.id ? previewPopupId : undefined"
+                                        :disabled="isConnecting || connectionSuccess"
+                                        @pointerenter="onPreviewPointerEnter(server, $event)"
+                                        @pointerleave="onPreviewPointerLeave"
+                                        @focus="onPreviewFocus(server, $event)"
+                                        @blur="onPreviewBlur"
+                                        @click="selectDiscoveredServer(server, $event)"
                                         @dblclick="connectDiscoveredServer(server)"
                                     >
                                         <span class="discovery-pill-name">{{ server.name }}</span>
                                         <span v-if="server.version" class="discovery-pill-version">{{ server.version }}</span>
                                     </button>
                                 </div>
-
-                                <Transition name="strip-float">
-                                    <div v-if="selectedServer" class="selected-server-strip-layer">
-                                        <div class="selected-server-strip">
-                                            <div class="selected-server-accent"></div>
-                                            <div class="selected-server-strip-main">
-                                                <div class="selected-server-title-row">
-                                                    <span class="selected-server-name">{{ selectedServer.name }}</span>
-                                                    <span v-if="selectedServer.version" class="discovery-badge">{{ selectedServer.version }}</span>
-                                                </div>
-                                                <div class="selected-server-url">{{ selectedServer.url }}</div>
-                                            </div>
-                                            <div class="selected-server-strip-side">
-                                                <div class="selected-server-meta-item">
-                                                    <span class="selected-server-meta-label">Host</span>
-                                                    <span class="selected-server-meta-value">{{ selectedServer.host }}:{{ selectedServer.port }}</span>
-                                                </div>
-                                                <div class="selected-server-meta-item">
-                                                    <span class="selected-server-meta-label">ID</span>
-                                                    <span class="selected-server-meta-value">{{ selectedServer.instanceId }}</span>
-                                                </div>
-                                            </div>
-                                        </div>
-                                    </div>
-                                </Transition>
                             </template>
 
                             <div v-else class="discovery-empty">
@@ -179,12 +163,20 @@
             </Transition>
         </main>
 
+        <ServerDiscoveryPopover
+            :id="previewPopupId"
+            :server="previewServer"
+            :anchor="previewAnchor"
+            :labels="discoveryText"
+            @enter="onPreviewPopupEnter"
+            @leave="onPreviewPopupLeave"
+        />
         <SettingsPanel v-model="showSettings" />
     </div>
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
     SettingIcon,
@@ -196,23 +188,12 @@ import {
 } from 'tdesign-icons-vue-next'
 import SettingsPanel from '../components/base/SettingsPanel.vue'
 import WindowControls from '../components/base/WindowControls.vue'
+import ServerDiscoveryPopover from '../components/base/ServerDiscoveryPopover.vue'
+import { useServerDiscoveryPreview } from '../composables/useServerDiscoveryPreview'
 import { apiService } from '../services/api'
 import { handleApiError } from '../utils/errorHandler'
 import { getStoredTheme, setTheme } from '../utils/theme'
-
-interface DiscoveredServer {
-    id: string
-    name: string
-    url: string
-    host: string
-    port: number
-    apiPrefix: string
-    websocketPath: string
-    instanceId: string
-    version: string
-    addresses: string[]
-    discoveredAt: string
-}
+import type { DiscoveredServer } from '../utils/discoveredServer'
 
 interface DiscoveryText {
     refresh: string
@@ -223,6 +204,9 @@ interface DiscoveryText {
     label: string
     countSuffix: string
     hintTitle: string
+    address: string
+    host: string
+    instanceId: string
 }
 
 interface ElectronApi {
@@ -243,7 +227,10 @@ const ZH_DISCOVERY_TEXT: DiscoveryText = {
     failed: '扫描局域网失败，请稍后重试。',
     label: '局域网发现',
     countSuffix: '台服务器',
-    hintTitle: '单击查看，双击直连'
+    hintTitle: '悬停查看详情，单击填入，双击连接',
+    address: '地址',
+    host: '主机',
+    instanceId: '实例 ID'
 }
 
 const EN_DISCOVERY_TEXT: DiscoveryText = {
@@ -254,7 +241,10 @@ const EN_DISCOVERY_TEXT: DiscoveryText = {
     failed: 'Failed to scan the local network. Please try again.',
     label: 'LAN Discovery',
     countSuffix: 'servers',
-    hintTitle: 'Click to preview, double-click to connect'
+    hintTitle: 'Hover for details, click to fill, double-click to connect',
+    address: 'Address',
+    host: 'Host',
+    instanceId: 'Instance ID'
 }
 
 const props = withDefaults(defineProps<{ playIntro?: boolean }>(), {
@@ -268,6 +258,10 @@ const emit = defineEmits<{
 
 const showIntro = ref(props.playIntro)
 let introTimer: number | null = null
+let navigationTimer: number | null = null
+let disposed = false
+let discoveryRequest = 0
+let connectionRequest = 0
 const serverUrl = ref('')
 const logoChars = 'Constella'.split('')
 const isDark = ref(false)
@@ -278,7 +272,6 @@ const connectionSuccess = ref(false)
 const discoveredServers = ref<DiscoveredServer[]>([])
 const isDiscovering = ref(false)
 const discoveryError = ref('')
-const selectedDiscoveryId = ref('')
 
 const electronApi = (window as Window & { electron?: ElectronApi }).electron
 
@@ -303,30 +296,32 @@ const discoveryCountText = computed(() => {
         ? `已发现 ${discoveredServers.value.length} ${discoveryText.value.countSuffix}`
         : `${discoveredServers.value.length} ${discoveryText.value.countSuffix} found`
 })
-const selectedServer = computed(() => {
-    return discoveredServers.value.find((server) => server.id === selectedDiscoveryId.value) || null
-})
+const previewBlocked = computed(() =>
+    isConnecting.value || connectionSuccess.value || isDiscovering.value || showSettings.value || showIntro.value
+)
+const {
+    popupId: previewPopupId,
+    previewServer,
+    previewAnchor,
+    close: closeDiscoveryPreview,
+    onPointerEnter: onPreviewPointerEnter,
+    onPointerLeave: onPreviewPointerLeave,
+    onFocus: onPreviewFocus,
+    onBlur: onPreviewBlur,
+    onClick: onPreviewClick,
+    onPopupEnter: onPreviewPopupEnter,
+    onPopupLeave: onPreviewPopupLeave
+} = useServerDiscoveryPreview(discoveredServers, previewBlocked)
+
+watch(locale, closeDiscoveryPreview)
 
 onMounted(() => {
-    if (!props.playIntro) {
-        showIntro.value = false
-        return
+    if (props.playIntro) {
+        introTimer = window.setTimeout(() => {
+            showIntro.value = false
+            emit('intro-finished')
+        }, 2000)
     }
-
-    introTimer = window.setTimeout(() => {
-        showIntro.value = false
-        emit('intro-finished')
-    }, 2000)
-})
-
-onUnmounted(() => {
-    if (introTimer !== null) window.clearTimeout(introTimer)
-})
-
-onMounted(() => {
-    setTimeout(() => {
-        showIntro.value = false
-    }, 2000)
 
     isDark.value = getStoredTheme() === 'dark'
 
@@ -340,6 +335,15 @@ onMounted(() => {
     }
 })
 
+onUnmounted(() => {
+    disposed = true
+    discoveryRequest += 1
+    connectionRequest += 1
+    if (introTimer !== null) window.clearTimeout(introTimer)
+    if (navigationTimer !== null) window.clearTimeout(navigationTimer)
+    if (isConnecting.value) apiService.cancelRequest()
+})
+
 function openSettings() {
     showSettings.value = true
 }
@@ -351,11 +355,13 @@ function toggleLanguage() {
 }
 
 function toggleTheme() {
+    closeDiscoveryPreview()
     isDark.value = !isDark.value
     setTheme(isDark.value ? 'dark' : 'light')
 }
 
 function openGithub() {
+    closeDiscoveryPreview()
     const url = 'https://github.com/TiiJeiJ8/constella'
 
     if (electronApi?.openExternal) {
@@ -367,48 +373,44 @@ function openGithub() {
 }
 
 async function refreshDiscoveredServers() {
-    if (!electronApi?.discoverLanServers) {
+    if (!electronApi?.discoverLanServers || isDiscovering.value || isConnecting.value || connectionSuccess.value) {
         return
     }
 
+    closeDiscoveryPreview()
+    const request = ++discoveryRequest
     discoveryError.value = ''
     isDiscovering.value = true
 
     try {
-        discoveredServers.value = await electronApi.discoverLanServers(DISCOVERY_TIMEOUT_MS)
-
-        if (
-            selectedDiscoveryId.value &&
-            !discoveredServers.value.some((server) => server.id === selectedDiscoveryId.value)
-        ) {
-            selectedDiscoveryId.value = ''
-        }
+        const servers = await electronApi.discoverLanServers(DISCOVERY_TIMEOUT_MS)
+        if (disposed || request !== discoveryRequest) return
+        discoveredServers.value = servers
     } catch (error) {
+        if (disposed || request !== discoveryRequest) return
         console.error('Failed to discover LAN servers:', error)
         discoveryError.value = discoveryText.value.failed
         discoveredServers.value = []
     } finally {
-        isDiscovering.value = false
+        if (!disposed && request === discoveryRequest) isDiscovering.value = false
     }
 }
 
-function selectDiscoveredServer(server: DiscoveredServer) {
-    if (selectedDiscoveryId.value === server.id) {
-        selectedDiscoveryId.value = ''
-        return
-    }
-
-    selectedDiscoveryId.value = server.id
+function selectDiscoveredServer(server: DiscoveredServer, event: MouseEvent) {
+    if (isConnecting.value || connectionSuccess.value) return
     serverUrl.value = server.url
+    onPreviewClick(server, event)
 }
 
 async function connectDiscoveredServer(server: DiscoveredServer) {
-    selectedDiscoveryId.value = server.id
+    if (isConnecting.value || connectionSuccess.value) return
     serverUrl.value = server.url
     await connectToServer(server.url)
 }
 
 async function connectToServer(targetUrl?: string) {
+    if (disposed || isConnecting.value || connectionSuccess.value) return
+    closeDiscoveryPreview()
     const rawInput = (targetUrl ?? serverUrl.value).trim()
 
     if (!rawInput) {
@@ -419,6 +421,7 @@ async function connectToServer(targetUrl?: string) {
     connectionError.value = ''
     connectionSuccess.value = false
     isConnecting.value = true
+    const request = ++connectionRequest
 
     try {
         let normalizedUrl = rawInput
@@ -436,6 +439,7 @@ async function connectToServer(targetUrl?: string) {
         }
 
         const result = await apiService.healthCheck(normalizedUrl)
+        if (disposed || request !== connectionRequest) return
 
         if (result.success) {
             connectionSuccess.value = true
@@ -443,8 +447,11 @@ async function connectToServer(targetUrl?: string) {
             apiService.setBaseUrl(normalizedUrl)
             localStorage.setItem('serverUrl', normalizedUrl)
 
-            setTimeout(() => {
+            navigationTimer = window.setTimeout(() => {
+                if (disposed || request !== connectionRequest) return
+                navigationTimer = null
                 connectionSuccess.value = false
+                closeDiscoveryPreview()
                 emit('navigate', 'login')
             }, 1500)
             return
@@ -466,21 +473,24 @@ async function connectToServer(targetUrl?: string) {
             connectionError.value = result.message || t('home.serverInput.errors.unknown')
         }
     } catch (error) {
+        if (disposed || request !== connectionRequest) return
         console.error('Connection error:', error)
         connectionError.value =
             error instanceof Error ? error.message : t('home.serverInput.errors.unknown')
     } finally {
-        isConnecting.value = false
+        if (!disposed && request === connectionRequest) isConnecting.value = false
     }
 }
 
 function cancelConnection() {
+    connectionRequest += 1
     apiService.cancelRequest()
     isConnecting.value = false
     connectionError.value = t('home.serverInput.errors.cancelled')
 }
 
 function showInfo() {
+    closeDiscoveryPreview()
     emit('navigate', 'about')
 }
 </script>

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, onUpdated, reactive, ref, triggerRef, useId, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import ContextMenu, { type ContextMenuItem } from '@/components/base/ContextMenu.vue'
 import {
@@ -8,6 +8,7 @@ import {
   createCanvasSecondaryGesture,
 } from '@/utils/canvasSecondaryGesture'
 import { getNodeRadius, getRelationLineEndpoints } from './geometry'
+import { drawRasterFrame, RASTER_GRAPH_NODE_THRESHOLD, type RasterFrame, type RasterScene } from './rasterGraphRenderer'
 import {
   combineMindmapSelection,
   getMindmapSelectionRect,
@@ -18,6 +19,7 @@ import { layoutMindmapCircular, type MindmapPoint } from './circularLayout'
 import { getMindmapChildSeed } from './childSeeding'
 import { useForceMindmap } from './useForceMindmap'
 import { createDefaultMindmapViewSettings } from './viewSettings'
+import { createCanvasHoverPreview } from '@/composables/useCanvasHoverPreview'
 import type {
   ForceSettings,
   MindmapCreateRelationPayload,
@@ -43,6 +45,7 @@ interface Props {
   viewSettings: MindmapViewSettings
   readOnly?: boolean
   isEditorOpen?: boolean
+  hoverPreviewEnabled?: boolean
 }
 
 interface DroppedAsset {
@@ -61,9 +64,22 @@ interface RenderLink extends MindmapLink {
 }
 
 interface LabelRect { left: number; right: number; top: number; bottom: number }
+interface NodePaint {
+  radius: number
+  fill: string
+  emphasized: boolean
+  pending: boolean
+  dim: boolean
+  text: string
+  fontSize: number
+  fontWeight: number
+  labelWidth: number
+  labelPriority: number
+  matchesFilter: boolean
+}
 
 type DragState =
-  | { type: 'node'; pointerId: number; id: MindmapNodeId; startX: number; startY: number; members: Array<{ id: MindmapNodeId; originX: number; originY: number }>; moved: boolean; captured: boolean }
+  | { type: 'node'; pointerId: number; id: MindmapNodeId; startX: number; startY: number; camera: MindmapViewport; members: Array<{ id: MindmapNodeId; originX: number; originY: number }>; moved: boolean; captured: boolean }
   | { type: 'selection'; pointerId: number; startX: number; startY: number; currentX: number; currentY: number; moved: boolean; mode: 'replace' | 'add' | 'toggle'; baseIds: MindmapNodeId[] }
 
 type ContextMenuTarget = { kind: 'node'; nodeId: MindmapNodeId } | { kind: 'canvas'; point: MindmapPoint }
@@ -74,6 +90,7 @@ const props = withDefaults(defineProps<Props>(), {
   viewSettings: createDefaultMindmapViewSettings,
   readOnly: false,
   isEditorOpen: false,
+  hoverPreviewEnabled: true,
 })
 
 const emit = defineEmits<{
@@ -87,13 +104,18 @@ const emit = defineEmits<{
   (event: 'delete-nodes', ids: MindmapNodeId[]): void
   (event: 'asset-drop', payload: { asset: DroppedAsset; seedPosition: MindmapPoint }): void
   (event: 'viewport-change', viewport: MindmapViewport): void
+  (event: 'hover-preview-change', payload: { nodeId: MindmapNodeId | null; bounds: { x: number; y: number; width: number; height: number } | null }): void
 }>()
 
 const { t } = useI18n({ useScope: 'global' })
 const svgRef = ref<SVGSVGElement | null>(null)
+const rasterRef = ref<HTMLCanvasElement | null>(null)
 const selectedId = ref<MindmapNodeId | null>(null)
 const selectedIds = ref<MindmapNodeId[]>([])
 const hoveredId = ref<MindmapNodeId | null>(null)
+const keyboardNodeId = ref<MindmapNodeId | null>(null)
+const graphHasKeyboardFocus = ref(false)
+const keyboardOptionId = `graph-node-${useId()}`
 const pendingSourceId = ref<MindmapNodeId | null>(null)
 const showLabels = computed(() => props.viewSettings.showLabels)
 const showLinks = computed(() => props.viewSettings.showLinks)
@@ -109,11 +131,21 @@ const contextMenu = reactive({ open: false, x: 0, y: 0, target: null as ContextM
 const primaryClickTracker = createCanvasPrimaryClickTracker()
 const secondaryGesture = createCanvasSecondaryGesture<ContextMenuTarget>()
 const contextMenuGuard = createCanvasContextMenuGuard()
+// Force settings watchers are installed with `immediate: true` below. A
+// paused engine emits a synchronous tick while setup is still running, so the
+// frame callback must have a setup-safe gate before it reads any computed
+// values declared later in this module.
+const canvasReady = ref(false)
 let secondaryPointerId: number | null = null
 let contextMenuEventSeenDuringSecondaryGesture = false
 let drag: DragState | null = null
 let resizeObserver: ResizeObserver | null = null
+let themeObserver: MutationObserver | null = null
 let fitAnimationFrame: number | null = null
+let rasterDrawFrame: number | null = null
+let rasterSceneVersion = 0
+let rasterPointer: MindmapPoint | null = null
+let rasterHitCache: { x: number; y: number; version: number; node: RuntimeMindmapNode | null } | null = null
 
 const internalLinks = computed(() => toInternalLinks(props.links))
 const initialNodes = toInternalNodes(props.nodes, props.links)
@@ -133,10 +165,9 @@ const {
   pause,
   reheat,
   setLayoutTargets,
-  pinNode,
-  movePinnedNode,
+  movePinnedNodes,
   releaseNode,
-} = useForceMindmap(initialNodes, internalLinks.value, initialForceSettings)
+} = useForceMindmap(initialNodes, internalLinks.value, initialForceSettings, handleForceFrame)
 
 watch(() => [props.viewSettings.repulsion, props.viewSettings.strength, props.viewSettings.length, props.viewSettings.gravity] as const,
   ([repulsion, strength, length, gravity]) => Object.assign(settings, { repulsion, strength, length, gravity }),
@@ -159,8 +190,238 @@ const relatedIds = computed(() => {
   return ids
 })
 
-const renderNodes = computed<RuntimeMindmapNode[]>(() => simulationNodes.value)
+// Keep the template subscribed directly to the shallow ref. Returning the
+// same array through a computed ref suppresses downstream updates when a force
+// frame mutates node coordinates in place, even after triggerRef(simulationNodes).
+const renderNodes = simulationNodes
+const useRasterGraph = computed(() => renderNodes.value.length >= RASTER_GRAPH_NODE_THRESHOLD)
 const renderNodeMap = computed(() => new Map(renderNodes.value.map((node) => [node.id, node])))
+const keyboardNode = computed(() => renderNodeMap.value.get(keyboardNodeId.value ?? '') ?? null)
+const keyboardNodeIndex = computed(() => renderNodes.value.findIndex(node => node.id === keyboardNodeId.value))
+const hoverPointerMedia = typeof window.matchMedia === 'function'
+  ? window.matchMedia('(any-hover: hover) and (any-pointer: fine)')
+  : null
+const hasHoverPointer = ref(hoverPointerMedia?.matches === true)
+let hoverPreviewDisposed = false
+const hoverPreview = createCanvasHoverPreview({
+  resolveTarget: resolveHoverPreviewTarget,
+  isEnabled: isHoverPreviewAvailable,
+  onChange: target => emit('hover-preview-change', {
+    nodeId: target?.nodeId ?? null,
+    bounds: target?.bounds ?? null,
+  }),
+})
+
+function isHoverPreviewAvailable(): boolean {
+  // Graph nodes remain dots and short labels even at high zoom levels.
+  return props.hoverPreviewEnabled && hasHoverPointer.value && !document.hidden
+    && props.activeTool === 'pointer' && !props.isEditorOpen
+    && !drag && !secondaryGesture.active && !contextMenu.open && !pendingSourceId.value
+    && fitAnimationFrame === null
+}
+
+function resolveHoverPreviewTarget(point: MindmapPoint) {
+  const svg = svgRef.value
+  if (!svg) return null
+  const svgRect = svg.getBoundingClientRect()
+  if (point.x < svgRect.left || point.x > svgRect.right
+    || point.y < svgRect.top || point.y > svgRect.bottom) return null
+
+  // In raster mode the SVG contains no per-node DOM hit layer. Confirm that
+  // the pointer is still over the graph surface, then resolve the nearest
+  // node in world space without forcing a DOM query or layout pass.
+  const top = document.elementsFromPoint(point.x, point.y).find(element =>
+    !element.closest('[data-canvas-hover-preview]'))
+  if (!top || !svg.contains(top)) return null
+  if (useRasterGraph.value) {
+    const node = findRasterNodeAtScreenPoint(point)
+    if (!node) return null
+    const bounds = rasterNodeScreenBounds(node)
+    return {
+      nodeId: node.id,
+      bounds: {
+        x: bounds.left - svgRect.left,
+        y: bounds.top - svgRect.top,
+        width: bounds.width,
+        height: bounds.height,
+      },
+    }
+  }
+  const group = top.closest<SVGGElement>('.cmindmap__node')
+  const nodeId = group?.dataset.nodeId
+  const core = group?.querySelector<SVGCircleElement>('.cmindmap__node-core')
+    ?? group?.querySelector<SVGCircleElement>('.cmindmap__node-hit')
+  if (!nodeId || !core || !renderNodeMap.value.has(nodeId)) return null
+  const bounds = core.getBoundingClientRect()
+  return {
+    nodeId,
+    bounds: {
+      x: bounds.left - svgRect.left,
+      y: bounds.top - svgRect.top,
+      width: bounds.width,
+      height: bounds.height,
+    },
+  }
+}
+
+function rasterNodeScreenBounds(node: RuntimeMindmapNode): { left: number; top: number; width: number; height: number } {
+  const svg = svgRef.value
+  const rect = svg?.getBoundingClientRect()
+  if (!rect) return { left: 0, top: 0, width: 0, height: 0 }
+  const index = rasterPresented?.indices.get(node.id)
+  const position = index === undefined ? node : {
+    x: rasterPresented!.frame.positions[index * 2]!, y: rasterPresented!.frame.positions[index * 2 + 1]!,
+  }
+  const camera = rasterPresented?.frame.viewport ?? viewport
+  const radius = index === undefined ? nodeRadius(node) : rasterPresented!.scene.nodes[index]!.radius
+  const diameter = radius * 2 * camera.scale
+  return {
+    left: rect.left + camera.x + (position.x - radius) * camera.scale,
+    top: rect.top + camera.y + (position.y - radius) * camera.scale,
+    width: diameter,
+    height: diameter,
+  }
+}
+
+function findRasterNodeAtScreenPoint(point: MindmapPoint): RuntimeMindmapNode | null {
+  if (!useRasterGraph.value || !svgRef.value) return null
+  if (rasterHitCache?.version === rasterSceneVersion
+    && rasterHitCache.x === point.x && rasterHitCache.y === point.y) return rasterHitCache.node
+  const rect = svgRef.value.getBoundingClientRect()
+  const camera = rasterPresented?.frame.viewport ?? viewport
+  const worldX = (point.x - rect.left - camera.x) / camera.scale
+  const worldY = (point.y - rect.top - camera.y) / camera.scale
+  let winner: RuntimeMindmapNode | null = null
+  // Match SVG paint order, including its transparent hit radius: the last
+  // painted hit target wins, even when another circle's centre is closer.
+  const order = rasterPresented?.nodeIds
+  const positions = rasterPresented?.frame.positions
+  for (let index = (order?.length ?? renderNodes.value.length) - 1; index >= 0; index -= 1) {
+    const node = order ? nodeMap.value.get(order[index]!) : renderNodes.value[index]
+    if (!node) continue
+    const radius = Math.max(16, (rasterPresented?.scene.nodes[index]?.radius ?? nodeRadius(node)) + 9)
+    const dx = worldX - (positions ? positions[index * 2]! : node.x)
+    const dy = worldY - (positions ? positions[index * 2 + 1]! : node.y)
+    const distanceSquared = dx * dx + dy * dy
+    if (distanceSquared > radius * radius) continue
+    winner = node
+    break
+  }
+  rasterHitCache = { x: point.x, y: point.y, version: rasterSceneVersion, node: winner }
+  return winner
+}
+
+function handleHoverPointerMove(event: PointerEvent): void {
+  if (event.pointerType !== 'mouse' || event.buttons) {
+    rasterPointer = null
+    cancelHoverPreview()
+    return
+  }
+  if (useRasterGraph.value) {
+    rasterPointer = { x: event.clientX, y: event.clientY }
+    const hit = findRasterNodeAtScreenPoint(rasterPointer)
+    hoveredId.value = hit?.id ?? null
+  }
+  hoverPreview.move({ x: event.clientX, y: event.clientY })
+}
+
+function cancelHoverPreview(settings: { suppress?: boolean; forgetPointer?: boolean } = {}): void {
+  if (settings.forgetPointer) {
+    rasterPointer = null
+    if (useRasterGraph.value) hoveredId.value = null
+  }
+  hoverPreview.cancel(settings)
+}
+
+function dismissHoverPreview(): void {
+  cancelHoverPreview({ suppress: true })
+}
+
+function setHoverPreviewCardActive(active: boolean): void {
+  hoverPreview.setCardActive(active)
+}
+
+function handleHoverPointerMediaChange(): void {
+  hasHoverPointer.value = hoverPointerMedia?.matches === true
+  if (!hasHoverPointer.value) cancelHoverPreview({ forgetPointer: true })
+}
+
+function onGraphFocus(): void {
+  if (!useRasterGraph.value) return
+  graphHasKeyboardFocus.value = svgRef.value?.matches(':focus-visible') === true
+  if (!keyboardNode.value) keyboardNodeId.value = selectedId.value ?? renderNodes.value[0]?.id ?? null
+}
+
+function onGraphKeyDown(event: KeyboardEvent): void {
+  if (!useRasterGraph.value || props.isEditorOpen || event.target !== svgRef.value) return
+  graphHasKeyboardFocus.value = true
+  const nodes = renderNodes.value
+  if (!nodes.length) return
+  let index = Math.max(0, keyboardNodeIndex.value)
+  if (['ArrowRight', 'ArrowDown', 'ArrowLeft', 'ArrowUp', 'Home', 'End'].includes(event.key)) {
+    event.preventDefault()
+    if (event.key === 'Home') index = 0
+    else if (event.key === 'End') index = nodes.length - 1
+    else index = (index + (event.key === 'ArrowLeft' || event.key === 'ArrowUp' ? -1 : 1) + nodes.length) % nodes.length
+    const node = nodes[index]!
+    keyboardNodeId.value = node.id
+    const x = viewport.x + node.x * viewport.scale
+    const y = viewport.y + node.y * viewport.scale
+    if (x < 24 || x > svgSize.width - 24 || y < 24 || y > svgSize.height - 24) {
+      viewport.x = svgSize.width / 2 - node.x * viewport.scale
+      viewport.y = svgSize.height / 2 - node.y * viewport.scale
+    }
+  } else if (event.key === 'Enter' || event.key === ' ') {
+    event.preventDefault()
+    if (keyboardNode.value) selectNode(keyboardNode.value.id)
+  } else if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) {
+    event.preventDefault()
+    const node = keyboardNode.value
+    if (!node) return
+    cancelHoverPreview()
+    selectNode(node.id)
+    const bounds = rasterNodeScreenBounds(node)
+    contextMenu.target = { kind: 'node', nodeId: node.id }
+    contextMenu.x = bounds.left + bounds.width / 2
+    contextMenu.y = bounds.top + bounds.height / 2
+    contextMenu.open = true
+  }
+}
+
+function handleHoverVisibilityChange(): void {
+  if (document.hidden) cancelHoverPreview({ forgetPointer: true })
+}
+
+function isHoverPreviewKeyboardContext(event: KeyboardEvent): boolean {
+  const isInCard = (target: EventTarget | null) => {
+    const node = target as Node | null
+    const element = node?.nodeType === Node.ELEMENT_NODE ? node as Element : node?.parentElement
+    return Boolean(element?.closest?.('[data-canvas-hover-preview]'))
+  }
+  if (isInCard(event.target) || isInCard(document.activeElement)) return true
+  const selection = window.getSelection()
+  return Boolean(selection && !selection.isCollapsed
+    && (isInCard(selection.anchorNode) || isInCard(selection.focusNode)))
+}
+
+function handleHoverKeyDown(event: KeyboardEvent): void {
+  if (event.key === 'Escape') dismissHoverPreview()
+  if (isHoverPreviewKeyboardContext(event)) {
+    // Selected card text may leave focus on body. Preserve native text
+    // actions and prevent later graph/global shortcut listeners from firing.
+    if (event.key === 'Escape') event.preventDefault()
+    event.stopImmediatePropagation()
+  }
+}
+
+// Force ticks already update this ref. Revalidate after Vue updates the SVG;
+// the shared controller performs no hit test unless a candidate/card exists.
+watch(simulationNodes, () => {
+  if (!hoverPreviewDisposed) hoverPreview.refresh()
+}, { flush: 'post' })
+watch(() => props.hoverPreviewEnabled, enabled => {
+  if (!enabled) cancelHoverPreview({ forgetPointer: true })
+})
 const renderLinks = computed<RenderLink[]>(() => simulationLinks.value.flatMap((link) => {
   const source = renderNodeMap.value.get(link.source)
   const target = renderNodeMap.value.get(link.target)
@@ -176,7 +437,82 @@ const nodeDegrees = computed(() => {
   return degrees
 })
 
-const labelNodes = computed<RuntimeMindmapNode[]>(() => {
+const labelNodes = computed(selectLabelNodes)
+
+// Cache paint/label metadata separately from mutable simulation positions.
+// A tick changes x/y only; text measurement and priority sorting should run
+// when content, focus, selection or view settings actually change.
+const nodePaint = computed(() => {
+  const selected = new Set(selectedIds.value)
+  const hovered = hoveredId.value
+  const pending = pendingSourceId.value
+  const related = relatedIds.value
+  const focus = focusId.value
+  const filter = normalizedFilter.value
+  const sources = graphNodeMap.value
+  const colors = props.groupColors
+  const size = nodeScale.value
+  const font = fontScale.value
+  const result = new Map<MindmapNodeId, NodePaint>()
+  for (const node of renderNodes.value) {
+    const source = sources.get(node.id)
+    const isSelected = selected.has(node.id)
+    const isHovered = hovered === node.id
+    const isRelated = related.has(node.id)
+    const isRoot = node.level === 0
+    const original = source?.label ?? node.label
+    const maximum = isSelected || isHovered ? 32 : isRoot ? 24 : 18
+    const characters = Array.from(original)
+    const text = characters.length > maximum ? `${characters.slice(0, maximum - 1).join('')}…` : original
+    const fontSize = (isRoot ? 13 : node.level === 1 ? 12 : 11) * font
+    const matchesFilter = !filter || `${original} ${source?.summary ?? ''}`.toLocaleLowerCase().includes(filter)
+    result.set(node.id, {
+      radius: getNodeRadius(node, size),
+      fill: node.color ?? colors[node.group] ?? '#8b96a6',
+      emphasized: isSelected || isHovered,
+      pending: pending === node.id,
+      dim: !isSelected && (filter ? !matchesFilter : Boolean(focus) && !isRelated),
+      text,
+      fontSize,
+      fontWeight: isSelected ? 600 : isRoot ? 650 : 400,
+      labelWidth: estimateLabelWidth(text, fontSize),
+      labelPriority: isSelected ? 0 : isHovered ? 1 : isRoot ? 2 : filter ? 3 : isRelated ? 4 : node.level === 1 ? 5 : 6,
+      matchesFilter,
+    })
+  }
+  return result
+})
+const orderedLabelNodes = computed(() => {
+  const paints = nodePaint.value
+  const degrees = nodeDegrees.value
+  return renderNodes.value.slice().sort((a, b) => paints.get(a.id)!.labelPriority - paints.get(b.id)!.labelPriority
+    || (degrees.get(b.id) ?? 0) - (degrees.get(a.id) ?? 0)
+    || a.id.localeCompare(b.id))
+})
+const linkPaint = computed(() => {
+  const filter = normalizedFilter.value
+  const paints = nodePaint.value
+  const focus = focusId.value
+  const pending = pendingSourceId.value
+  const baseWidth = linkWidth.value
+  return simulationLinks.value.map(link => {
+    const active = Boolean(focus) && (link.source === focus || link.target === focus)
+    const dim = filter ? !paints.get(link.source)?.matchesFilter || !paints.get(link.target)?.matchesFilter : Boolean(focus) && !active
+    const isPending = pending === link.source || pending === link.target
+    return {
+      link,
+      alpha: isPending ? 0.9 : dim ? 0.1 : active ? 0.92 : link.kind === 'reference' ? 0.36 : 0.54,
+      accent: active || isPending,
+      width: baseWidth * (active ? 1.4 : 1),
+      dash: isPending ? [5, 4] : link.kind === 'reference' ? [4, 5] : [],
+      styleKey: `${isPending}|${dim}|${active}|${link.kind}`,
+    }
+  })
+})
+
+// Raster force frames mutate positions in place without invalidating Vue's
+// shallow ref. Recompute spatial label avoidance when drawing those frames.
+function selectLabelNodes(): RuntimeMindmapNode[] {
   if (!showLabels.value) return []
   const scale = Math.max(0.01, viewport.scale)
   const buffer = 140 / scale
@@ -186,42 +522,21 @@ const labelNodes = computed<RuntimeMindmapNode[]>(() => {
     top: -viewport.y / scale - buffer,
     bottom: (svgSize.height - viewport.y) / scale + buffer,
   }
-  const candidates = renderNodes.value.filter((node) => {
-    if (node.x < visible.left || node.x > visible.right || node.y < visible.top || node.y > visible.bottom) return false
-    const source = graphNodeMap.value.get(node.id)
-    const matchesFilter = normalizedFilter.value
-      ? `${source?.label ?? node.label} ${source?.summary ?? ''}`.toLocaleLowerCase().includes(normalizedFilter.value)
-      : true
-    if (normalizedFilter.value) return matchesFilter
-    if (selectedIds.value.includes(node.id) || relatedIds.value.has(node.id) || node.level === 0) return true
-    if (scale < 0.34) return false
-    if (scale < 0.62) return node.level <= 1
-    return true
-  })
-  const priority = (node: RuntimeMindmapNode): number => {
-    if (selectedIds.value.includes(node.id)) return 0
-    if (node.id === hoveredId.value) return 1
-    if (node.level === 0) return 2
-    if (normalizedFilter.value) return 3
-    if (relatedIds.value.has(node.id)) return 4
-    if (node.level === 1) return 5
-    return 6
-  }
-  candidates.sort((a, b) => priority(a) - priority(b)
-    || (nodeDegrees.value.get(b.id) ?? 0) - (nodeDegrees.value.get(a.id) ?? 0)
-    || a.id.localeCompare(b.id),
-  )
+  const paints = nodePaint.value
+  const filtered = Boolean(normalizedFilter.value)
 
   const cellSize = 160
   const grid = new Map<string, LabelRect[]>()
   const accepted: RuntimeMindmapNode[] = []
   const cellKey = (x: number, y: number) => `${x},${y}`
-  candidates.forEach((node) => {
-    const fontSize = nodeFontSize(node)
-    const text = labelText(node)
-    const width = estimateLabelWidth(text, fontSize)
+  for (const node of orderedLabelNodes.value) {
+    if (node.x < visible.left || node.x > visible.right || node.y < visible.top || node.y > visible.bottom) continue
+    const paint = paints.get(node.id)!
+    if (filtered ? !paint.matchesFilter : paint.labelPriority > 4 && (scale < 0.34 || (scale < 0.62 && node.level > 1))) continue
+    const fontSize = paint.fontSize
+    const width = paint.labelWidth
     const leftward = isLabelLeft(node)
-    const offset = nodeRadius(node) + 10
+    const offset = paint.radius + 10
     const rect: LabelRect = {
       left: leftward ? node.x - offset - width : node.x + offset,
       right: leftward ? node.x - offset : node.x + offset + width,
@@ -232,13 +547,15 @@ const labelNodes = computed<RuntimeMindmapNode[]>(() => {
     const maxCellX = Math.floor(rect.right / cellSize)
     const minCellY = Math.floor(rect.top / cellSize)
     const maxCellY = Math.floor(rect.bottom / cellSize)
-    const occupied: LabelRect[] = []
-    for (let x = minCellX; x <= maxCellX; x += 1) {
-      for (let y = minCellY; y <= maxCellY; y += 1) occupied.push(...(grid.get(cellKey(x, y)) ?? []))
+    let overlaps = false
+    for (let x = minCellX; x <= maxCellX && !overlaps; x += 1) {
+      for (let y = minCellY; y <= maxCellY && !overlaps; y += 1) {
+        const occupied = grid.get(cellKey(x, y))
+        if (occupied?.some(other => !(rect.right < other.left || rect.left > other.right
+          || rect.bottom < other.top || rect.top > other.bottom))) overlaps = true
+      }
     }
-    const overlaps = occupied.some((other) => !(rect.right < other.left || rect.left > other.right
-      || rect.bottom < other.top || rect.top > other.bottom))
-    if (overlaps) return
+    if (overlaps) continue
     accepted.push(node)
     for (let x = minCellX; x <= maxCellX; x += 1) {
       for (let y = minCellY; y <= maxCellY; y += 1) {
@@ -248,9 +565,9 @@ const labelNodes = computed<RuntimeMindmapNode[]>(() => {
         grid.set(key, bucket)
       }
     }
-  })
+  }
   return accepted
-})
+}
 
 watch(() => [props.nodes, props.links] as const, ([nodes, links]) => {
   setData(toInternalNodes(nodes, links, simulationNodes.value), toInternalLinks(links))
@@ -260,8 +577,10 @@ watch(() => props.nodes.map((node) => node.id), ids => {
   const available = new Set(ids)
   const next = selectedIds.value.filter((id) => available.has(id))
   if (next.length !== selectedIds.value.length) setSelectedNodes(next)
+  if (keyboardNodeId.value && !available.has(keyboardNodeId.value)) keyboardNodeId.value = ids[0] ?? null
 })
 watch(() => props.activeTool, (next, previous) => {
+  cancelHoverPreview()
   cancelPrimaryPointerDrag()
   if (previous !== 'create-link' && next === 'create-link') enterCircularLayout()
   else if (previous === 'create-link' && next !== 'create-link') leaveCircularLayout()
@@ -272,6 +591,7 @@ watch(() => props.readOnly, (readOnly) => {
 })
 watch(() => props.isEditorOpen, (isOpen) => {
   if (!isOpen) return
+  cancelHoverPreview({ forgetPointer: true })
   closeContextMenu()
   primaryClickTracker.reset()
   cancelPrimaryPointerDrag()
@@ -281,9 +601,20 @@ watch(viewport, value => {
   emit('viewport-change', { ...value })
   if (isCircularLayout.value) applyCircularLayoutTargets()
 }, { deep: true })
+watch(viewport, () => {
+  rasterSceneVersion += 1
+  hoverPreview.refresh()
+}, { deep: true, flush: 'post' })
+watch(() => [props.viewSettings.nodeScale, props.viewSettings.filterText], () => {
+  rasterSceneVersion += 1
+  hoverPreview.refresh()
+}, { flush: 'post' })
 watch(() => [props.viewSettings.nodeScale, props.viewSettings.fontScale] as const, () => {
   if (isCircularLayout.value) applyCircularLayoutTargets()
 })
+// Raster painting reads these inputs outside Vue's render effect. A paused
+// engine must still repaint when the user changes filters, sizes or colours.
+watch(() => [props.viewSettings, props.groupColors], scheduleRasterDraw, { deep: true, flush: 'post' })
 
 function selectNode(id: MindmapNodeId | null): void {
   setSelectedNodes(id ? [id] : [], id)
@@ -333,11 +664,16 @@ function finishBoxSelection(state: Extract<DragState, { type: 'selection' }>): v
     { x: state.startX, y: state.startY },
     { x: state.currentX, y: state.currentY },
   )
-  const worldSelection = getMindmapSelectionWorldRect(selection, viewport)
+  const presented = useRasterGraph.value ? rasterPresented : null
+  const worldSelection = getMindmapSelectionWorldRect(selection, presented?.frame.viewport ?? viewport)
+  const nodes = presented ? renderNodes.value.flatMap(node => {
+    const index = presented.indices.get(node.id)
+    return index === undefined ? [] : [{ ...node, x: presented.frame.positions[index * 2]!, y: presented.frame.positions[index * 2 + 1]! }]
+  }) : renderNodes.value
   const selectedInBox = getNodesInMindmapSelection(
-    renderNodes.value,
+    nodes,
     worldSelection,
-    nodeScale.value,
+    presented?.scene.nodeScale ?? nodeScale.value,
   )
   setSelectedNodes(combineMindmapSelection(state.baseIds, selectedInBox, state.mode))
 }
@@ -432,6 +768,120 @@ function isLabelLeft(node: RuntimeMindmapNode): boolean {
   const angle = Math.atan2(node.y, node.x)
   return Math.cos(angle) < -0.18
 }
+
+// Rendering is synchronous: each successful draw publishes its hit-test snapshot.
+const rasterRenderState = { requested: 0, submitted: 0, committed: 0, busy: false, pending: false, mode: 'main', transport: 'uninitialized', lastDrawMs: 0, lastFrameAgeMs: 0 }
+let rasterPaintCache: {
+  nodes: RuntimeMindmapNode[]; paints: Map<MindmapNodeId, NodePaint>; links: typeof linkPaint.value
+  colors: string; showLinks: boolean; scene: RasterScene; indices: Map<MindmapNodeId, number>
+} | null = null
+let rasterPresented: { frame: RasterFrame; scene: RasterScene; indices: Map<MindmapNodeId, number>; nodeIds: MindmapNodeId[] } | null = null
+let rasterOrderCache: { indices: Map<MindmapNodeId, number>; ids: MindmapNodeId[] } | null = null
+let rasterPositionBuffer: Float64Array | null = null
+let rasterLabelBuffer: Uint32Array | null = null
+
+function prepareRasterCanvas(frame: RasterFrame): HTMLCanvasElement | null {
+  const canvas = rasterRef.value
+  if (!canvas) return null
+  const pixelWidth = Math.max(1, Math.round(frame.width * frame.ratio))
+  const pixelHeight = Math.max(1, Math.round(frame.height * frame.ratio))
+  if (canvas.width !== pixelWidth || canvas.height !== pixelHeight) {
+    canvas.width = pixelWidth
+    canvas.height = pixelHeight
+  }
+  return canvas
+}
+
+function commitRasterFrame(frame: RasterFrame, scene: RasterScene, indices: Map<MindmapNodeId, number>): void {
+  if (!canvasReady.value || !useRasterGraph.value) return
+  const canvas = prepareRasterCanvas(frame)
+  if (!canvas) return
+  // Favor Chromium's CPU-backed 2D surface. Large animated graphs otherwise
+  // accumulate expensive deferred GPU raster work despite short JS draw times.
+  // No pixel readback is needed by the product rendering path.
+  const context = canvas.getContext('2d', { willReadFrequently: true })
+  if (!context) return
+  rasterRenderState.transport = '2d'
+  const startedAt = performance.now()
+  drawRasterFrame(context, scene, frame)
+  rasterRenderState.lastDrawMs = performance.now() - startedAt
+  rasterRenderState.lastFrameAgeMs = rasterRenderState.lastDrawMs
+  // Hit testing and card anchors use the coordinates actually on screen,
+  // rather than the simulation's newer, not-yet-painted positions.
+  rasterPositionBuffer = rasterPresented?.frame.positions ?? null
+  rasterLabelBuffer = frame.labels
+  if (rasterOrderCache?.indices !== indices) rasterOrderCache = { indices, ids: [...indices.keys()] }
+  rasterPresented = { frame, scene, indices, nodeIds: rasterOrderCache.ids }
+  rasterRenderState.committed = frame.id
+  rasterSceneVersion += 1
+  if (rasterPointer && !drag && !secondaryGesture.active) {
+    hoveredId.value = findRasterNodeAtScreenPoint(rasterPointer)?.id ?? null
+  }
+  hoverPreview.refresh()
+}
+
+function drawRasterGraph(nodes: RuntimeMindmapNode[]): void {
+  if (!canvasReady.value || !svgRef.value || !useRasterGraph.value) return
+  rasterRenderState.requested += 1
+  const css = getComputedStyle(svgRef.value)
+  const colors = {
+    defaultEdge: css.getPropertyValue('--relationship-edge-default').trim() || '#000000',
+    accent: css.getPropertyValue('--cm-accent').trim() || '#5b7fff',
+    border: css.getPropertyValue('--cm-node-border').trim() || '#d7deea',
+    labelBackground: css.getPropertyValue('--cm-bg').trim() || '#fff',
+    labelForeground: css.getPropertyValue('--cm-text').trim() || '#334155',
+    labelSecondary: css.getPropertyValue('--cm-text-secondary').trim() || '#334155',
+    fontFamily: css.fontFamily || 'sans-serif',
+  }
+  const colorKey = Object.values(colors).join('|')
+  const paints = nodePaint.value
+  const links = linkPaint.value
+  if (!rasterPaintCache || rasterPaintCache.nodes !== nodes || rasterPaintCache.paints !== paints
+    || rasterPaintCache.links !== links || rasterPaintCache.colors !== colorKey || rasterPaintCache.showLinks !== showLinks.value) {
+    const indices = new Map(nodes.map((node, index) => [node.id, index]))
+    const scene: RasterScene = {
+      nodes: nodes.map(node => ({ ...paints.get(node.id)! })),
+      links: showLinks.value ? links.flatMap(paint => {
+        const source = indices.get(paint.link.source), target = indices.get(paint.link.target)
+        return source === undefined || target === undefined ? [] : [{ ...paint, source, target, kind: paint.link.kind }]
+      }) : [],
+      colors,
+      nodeScale: nodeScale.value,
+    }
+    rasterPaintCache = { nodes, paints, links, colors: colorKey, showLinks: showLinks.value, scene, indices }
+  }
+  const { scene, indices } = rasterPaintCache
+  const positions = rasterPositionBuffer?.length === nodes.length * 2 ? rasterPositionBuffer : new Float64Array(nodes.length * 2)
+  rasterPositionBuffer = null
+  for (let index = 0; index < nodes.length; index += 1) {
+    positions[index * 2] = nodes[index]!.x
+    positions[index * 2 + 1] = nodes[index]!.y
+  }
+  const selectedLabels = selectLabelNodes()
+  const labels = rasterLabelBuffer?.length === selectedLabels.length ? rasterLabelBuffer : new Uint32Array(selectedLabels.length)
+  rasterLabelBuffer = null
+  for (let index = 0; index < selectedLabels.length; index += 1) labels[index] = indices.get(selectedLabels[index]!.id)!
+  const frame: RasterFrame = {
+    id: rasterRenderState.requested, width: svgSize.width, height: svgSize.height,
+    ratio: window.devicePixelRatio || 1, viewport: { ...viewport }, positions, labels,
+    focusedIndex: graphHasKeyboardFocus.value && keyboardNode.value ? indices.get(keyboardNode.value.id) ?? -1 : -1,
+  }
+  rasterRenderState.submitted = frame.id
+  commitRasterFrame(frame, scene, indices)
+}
+
+function handleForceFrame(nodes: RuntimeMindmapNode[]): void {
+  if (!canvasReady.value) return
+  if (useRasterGraph.value) {
+    if (rasterDrawFrame !== null) cancelAnimationFrame(rasterDrawFrame)
+    rasterDrawFrame = null
+    drawRasterGraph(nodes)
+  }
+  else {
+    rasterSceneVersion += 1
+    triggerRef(simulationNodes)
+  }
+}
 function estimateLabelWidth(text: string, fontSize: number): number {
   return Array.from(text).reduce((sum, character) => sum + (character.charCodeAt(0) > 255 ? 1 : 0.58), 0) * fontSize
 }
@@ -455,9 +905,9 @@ function isLinkActive(link: RenderLink): boolean {
   return Boolean(focusId.value) && (link.source === focusId.value || link.target === focusId.value)
 }
 
-function screenPoint(event: MouseEvent | PointerEvent): MindmapPoint {
+function screenPoint(event: MouseEvent | PointerEvent, camera: MindmapViewport = viewport): MindmapPoint {
   const rect = svgRef.value!.getBoundingClientRect()
-  return { x: (event.clientX - rect.left - viewport.x) / viewport.scale, y: (event.clientY - rect.top - viewport.y) / viewport.scale }
+  return { x: (event.clientX - rect.left - camera.x) / camera.scale, y: (event.clientY - rect.top - camera.y) / camera.scale }
 }
 
 function closeContextMenu(): void {
@@ -467,6 +917,7 @@ function closeContextMenu(): void {
 
 function openContextMenu(event: MouseEvent, target: ContextMenuTarget): void {
   if (props.isEditorOpen) return
+  cancelHoverPreview()
   event.preventDefault()
   event.stopPropagation()
   contextMenu.x = event.clientX
@@ -555,6 +1006,7 @@ function onNodeContextMenu(event: MouseEvent, id: MindmapNodeId): void {
 
 function deleteSelectedNodes(): void {
   if (props.readOnly || props.isEditorOpen || !selectedIds.value.length) return
+  cancelHoverPreview()
   const ids = [...selectedIds.value]
   closeContextMenu()
   primaryClickTracker.reset()
@@ -567,6 +1019,7 @@ function deleteSelectedNodes(): void {
 }
 
 function onDeleteKeyDown(event: KeyboardEvent): void {
+  if (isHoverPreviewKeyboardContext(event)) return
   if (event.defaultPrevented || event.isComposing || event.repeat || props.readOnly || props.isEditorOpen) return
   if (event.ctrlKey || event.metaKey || event.altKey) return
   if (event.key !== 'Delete' && event.key !== 'Backspace') return
@@ -590,11 +1043,13 @@ function onWorkspaceContextMenuCapture(event: MouseEvent): void {
 
   const nodeElement = (event.target as Element)?.closest?.('.cmindmap__node') as SVGElement | null
   const nodeId = nodeElement?.dataset.nodeId
+    ?? (useRasterGraph.value ? findRasterNodeAtScreenPoint({ x: event.clientX, y: event.clientY })?.id : undefined)
   if (nodeId) onNodeContextMenu(event, nodeId)
   else onCanvasContextMenu(event)
 }
 
 function onSecondaryPointerDownCapture(event: PointerEvent): void {
+  cancelHoverPreview()
   if (event.button !== 2) return
   contextMenuGuard.reset()
   if (props.activeTool !== 'pointer' || isCircularLayout.value || !svgRef.value) return
@@ -606,6 +1061,7 @@ function onSecondaryPointerDownCapture(event: PointerEvent): void {
 
   const nodeElement = (event.target as Element)?.closest?.('.cmindmap__node') as SVGElement | null
   const nodeId = nodeElement?.dataset.nodeId
+    ?? (useRasterGraph.value ? findRasterNodeAtScreenPoint({ x: event.clientX, y: event.clientY })?.id : undefined)
   const target: ContextMenuTarget = nodeId
     ? { kind: 'node', nodeId }
     : { kind: 'canvas', point: screenPoint(event) }
@@ -617,6 +1073,20 @@ function onSecondaryPointerDownCapture(event: PointerEvent): void {
     target,
   )
   closeContextMenu()
+}
+
+function onRasterPointerDownCapture(event: PointerEvent): void {
+  if (!useRasterGraph.value || event.button !== 0) return
+  const node = findRasterNodeAtScreenPoint({ x: event.clientX, y: event.clientY })
+  if (!node) return
+  event.preventDefault()
+  event.stopPropagation()
+  onNodePointerDown(event, node.id)
+}
+
+function onPointerDownCapture(event: PointerEvent): void {
+  onRasterPointerDownCapture(event)
+  onSecondaryPointerDownCapture(event)
 }
 
 function onSecondaryPointerMove(event: PointerEvent): void {
@@ -664,12 +1134,15 @@ function cancelSecondaryPointerGesture(): void {
 }
 
 function onWindowBlur(): void {
+  rasterPointer = null
+  cancelHoverPreview({ forgetPointer: true })
   primaryClickTracker.reset()
   cancelPrimaryPointerDrag()
   cancelSecondaryPointerGesture()
 }
 
 function onNodePointerDown(event: PointerEvent, id: MindmapNodeId): void {
+  cancelHoverPreview()
   if (event.button !== 0) return
   const node = nodeMap.value.get(id)
   if (!node) return
@@ -718,17 +1191,24 @@ function onNodePointerDown(event: PointerEvent, id: MindmapNodeId): void {
   if (props.readOnly || isCircularLayout.value) return
   const svg = svgRef.value
   if (!svg) return
-  const point = screenPoint(event)
+  const camera = { ...(useRasterGraph.value ? rasterPresented?.frame.viewport ?? viewport : viewport) }
+  const point = screenPoint(event, camera)
   const memberIds = selectedIds.value.includes(id) ? selectedIds.value : [id]
   const members = memberIds.flatMap((memberId) => {
     const member = nodeMap.value.get(memberId)
-    return member ? [{ id: memberId, originX: member.x, originY: member.y }] : []
+    if (!member) return []
+    const index = useRasterGraph.value ? rasterPresented?.indices.get(memberId) : undefined
+    return [{ id: memberId,
+      originX: index === undefined ? member.x : rasterPresented!.frame.positions[index * 2]!,
+      originY: index === undefined ? member.y : rasterPresented!.frame.positions[index * 2 + 1]!,
+    }]
   })
-  drag = { type: 'node', pointerId: event.pointerId, id, startX: point.x, startY: point.y, members, moved: false, captured: false }
+  drag = { type: 'node', pointerId: event.pointerId, id, startX: point.x, startY: point.y, camera, members, moved: false, captured: false }
   svg.setPointerCapture(event.pointerId)
 }
 
 function onBackgroundPointerDown(event: PointerEvent): void {
+  cancelHoverPreview()
   if (event.button !== 0 || !svgRef.value || event.target !== svgRef.value) return
   svgRef.value.focus({ preventScroll: true })
   primaryClickTracker.reset()
@@ -760,9 +1240,10 @@ function onBackgroundPointerDown(event: PointerEvent): void {
 }
 
 function onPointerMove(event: PointerEvent): void {
+  handleHoverPointerMove(event)
   if (!drag || drag.pointerId !== event.pointerId) return
   if (drag.type === 'node') {
-    const point = screenPoint(event)
+    const point = screenPoint(event, drag.camera)
     const dx = point.x - drag.startX
     const dy = point.y - drag.startY
     if (Math.hypot(point.x - drag.startX, point.y - drag.startY) > 2) {
@@ -770,12 +1251,11 @@ function onPointerMove(event: PointerEvent): void {
       primaryClickTracker.reset()
       if (!drag.captured) {
         drag.captured = true
-        drag.members.forEach(({ id, originX, originY }) => pinNode(id, originX, originY))
         svgRef.value?.setPointerCapture(event.pointerId)
       }
     }
     if (!drag.captured) return
-    drag.members.forEach(({ id, originX, originY }) => movePinnedNode(id, originX + dx, originY + dy))
+    movePinnedNodes(drag.members.map(({ id, originX, originY }) => ({ id, x: originX + dx, y: originY + dy })))
     return
   }
   const point = pointerScreenPoint(event)
@@ -810,11 +1290,19 @@ function onPointerUp(event: PointerEvent): void {
 }
 
 function onPointerCancel(event: PointerEvent): void {
+  cancelHoverPreview({ forgetPointer: true })
   if (!drag || drag.pointerId !== event.pointerId) return
   cancelPrimaryPointerDrag()
 }
 
+function handleHoverPointerLeave(): void {
+  rasterPointer = null
+  if (useRasterGraph.value) hoveredId.value = null
+  hoverPreview.leaveStage()
+}
+
 function handleAssetDragOver(event: DragEvent): void {
+  cancelHoverPreview()
   const transfer = event.dataTransfer
   if (!transfer || !Array.from(transfer.types).includes('application/x-constella-asset')) return
   event.preventDefault()
@@ -843,6 +1331,7 @@ function handleAssetDrop(event: DragEvent): void {
 function onWheel(event: WheelEvent): void {
   const svg = svgRef.value
   if (!svg) return
+  hoverPreview.wheel({ x: event.clientX, y: event.clientY })
   const rect = svg.getBoundingClientRect()
   zoomAt(event.clientX - rect.left, event.clientY - rect.top, clamp(viewport.scale * Math.exp(-event.deltaY * 0.0012), 0.18, 2.4))
 }
@@ -853,12 +1342,14 @@ function zoomAt(mouseX: number, mouseY: number, nextScale: number): void {
   viewport.scale = nextScale
 }
 function zoomBy(factor: number): void {
+  cancelHoverPreview()
   const svg = svgRef.value
   if (!svg) return
   zoomAt(svg.clientWidth / 2, svg.clientHeight / 2, clamp(viewport.scale * factor, 0.18, 2.4))
 }
 
 function fit(animate = false): void {
+  cancelHoverPreview()
   const svg = svgRef.value
   if (!svg || svg.clientWidth <= 0 || svg.clientHeight <= 0) return
   if (renderNodes.value.length === 0) {
@@ -951,20 +1442,49 @@ function prefersReducedMotion(): boolean {
 }
 function updateSvgSize(): void {
   if (!svgRef.value) return
+  rasterSceneVersion += 1
   svgSize.width = svgRef.value.clientWidth
   svgSize.height = svgRef.value.clientHeight
 }
 
+function scheduleRasterDraw(): void {
+  if (canvasReady.value && useRasterGraph.value && rasterDrawFrame === null) {
+    rasterDrawFrame = requestAnimationFrame(() => {
+      rasterDrawFrame = null
+      drawRasterGraph(simulationNodes.value)
+    })
+  }
+}
+
+watch(useRasterGraph, enabled => {
+  if (!enabled) {
+    rasterPresented = null
+    rasterOrderCache = null
+    rasterPaintCache = null
+    rasterPositionBuffer = null
+    rasterLabelBuffer = null
+  }
+})
+
+onUpdated(scheduleRasterDraw)
+
 onMounted(() => {
   window.addEventListener('keydown', onDeleteKeyDown)
+  window.addEventListener('keydown', handleHoverKeyDown, true)
   window.addEventListener('pointermove', onSecondaryPointerMove, true)
   window.addEventListener('pointerup', onSecondaryPointerUp, true)
   window.addEventListener('pointercancel', cancelSecondaryPointerGesture, true)
   window.addEventListener('blur', onWindowBlur)
+  document.addEventListener('visibilitychange', handleHoverVisibilityChange)
+  hoverPointerMedia?.addEventListener?.('change', handleHoverPointerMediaChange)
+  themeObserver = new MutationObserver(scheduleRasterDraw)
+  themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] })
   updateSvgSize()
   nextTick(() => {
     updateSvgSize()
+    canvasReady.value = true
     fit()
+    drawRasterGraph(simulationNodes.value)
     if (props.activeTool === 'create-link') enterCircularLayout()
     else if (props.viewSettings.physics) reheat(0.48)
     else pause()
@@ -979,21 +1499,37 @@ onMounted(() => {
   }
 })
 onBeforeUnmount(() => {
+  canvasReady.value = false
+  rasterPresented = null
+  rasterOrderCache = null
+  rasterPaintCache = null
+  rasterPositionBuffer = null
+  rasterLabelBuffer = null
+  hoverPreviewDisposed = true
+  hoverPreview.dispose()
   closeContextMenu()
   primaryClickTracker.reset()
   cancelPrimaryPointerDrag()
   cancelSecondaryPointerGesture()
   contextMenuGuard.reset()
   window.removeEventListener('keydown', onDeleteKeyDown)
+  window.removeEventListener('keydown', handleHoverKeyDown, true)
   window.removeEventListener('pointermove', onSecondaryPointerMove, true)
   window.removeEventListener('pointerup', onSecondaryPointerUp, true)
   window.removeEventListener('pointercancel', cancelSecondaryPointerGesture, true)
   window.removeEventListener('blur', onWindowBlur)
+  document.removeEventListener('visibilitychange', handleHoverVisibilityChange)
+  hoverPointerMedia?.removeEventListener?.('change', handleHoverPointerMediaChange)
   resizeObserver?.disconnect()
+  themeObserver?.disconnect()
   if (fitAnimationFrame !== null) cancelAnimationFrame(fitAnimationFrame)
+  if (rasterDrawFrame !== null) cancelAnimationFrame(rasterDrawFrame)
 })
 
 defineExpose({
+  cancelHoverPreview,
+  dismissHoverPreview,
+  setHoverPreviewCardActive,
   fit,
   focusNode: (id: MindmapNodeId) => {
     const node = renderNodeMap.value.get(id)
@@ -1001,6 +1537,14 @@ defineExpose({
     viewport.x = svgRef.value.clientWidth * 0.48 - node.x * viewport.scale
     viewport.y = svgRef.value.clientHeight * 0.48 - node.y * viewport.scale
     selectNode(id)
+  },
+  getRasterRenderState: () => ({ ...rasterRenderState }),
+  getRenderedNodePosition: (id: MindmapNodeId) => {
+    const index = rasterPresented?.indices.get(id)
+    return index === undefined ? null : {
+      x: rasterPresented!.frame.positions[index * 2], y: rasterPresented!.frame.positions[index * 2 + 1],
+      viewport: { ...rasterPresented!.frame.viewport }, frameId: rasterPresented!.frame.id,
+    }
   },
   getNodePosition: (id: MindmapNodeId) => {
     const node = nodeMap.value.get(id)
@@ -1013,28 +1557,46 @@ defineExpose({
 
 <template>
   <section class="cmindmap" :class="{ 'is-circular-layout': isCircularLayout }" :aria-label="t('mindmap.canvasLabel')">
+    <canvas ref="rasterRef" class="cmindmap__raster" :class="{ 'is-active': useRasterGraph }" aria-hidden="true" />
     <svg
       ref="svgRef"
       class="cmindmap__svg"
-      tabindex="-1"
-      :class="{ 'is-create-node': activeTool === 'create-node', 'is-create-link': activeTool === 'create-link' }"
-      @pointerdown.capture="onSecondaryPointerDownCapture"
+      :tabindex="useRasterGraph ? 0 : -1"
+      :role="useRasterGraph ? 'listbox' : undefined"
+      :aria-label="useRasterGraph ? t('mindmap.keyboardGraph') : undefined"
+      :aria-activedescendant="useRasterGraph && keyboardNode ? keyboardOptionId : undefined"
+      :aria-multiselectable="useRasterGraph ? true : undefined"
+      :class="{ 'is-rasterized': useRasterGraph, 'is-create-node': activeTool === 'create-node', 'is-create-link': activeTool === 'create-link' }"
+      @pointerdown.capture="onPointerDownCapture"
       @pointerdown="onBackgroundPointerDown"
       @pointermove="onPointerMove"
+      @pointerleave="handleHoverPointerLeave"
       @pointerup="onPointerUp"
       @pointercancel="onPointerCancel"
       @wheel.prevent="onWheel"
       @contextmenu.capture="onWorkspaceContextMenuCapture"
       @dragover="handleAssetDragOver"
       @drop.prevent.stop="handleAssetDrop"
+      @focus="onGraphFocus"
+      @blur="graphHasKeyboardFocus = false"
+      @keydown="onGraphKeyDown"
     >
+      <g
+        v-if="useRasterGraph && keyboardNode"
+        :id="keyboardOptionId"
+        role="option"
+        :aria-label="graphNodeMap.get(keyboardNode.id)?.label ?? keyboardNode.label"
+        :aria-selected="selectedIds.includes(keyboardNode.id)"
+        :aria-posinset="keyboardNodeIndex + 1"
+        :aria-setsize="renderNodes.length"
+      />
       <defs>
         <marker id="cmindmap-arrow" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse">
           <path d="M 0 1 L 9 5 L 0 9 z" fill="context-stroke" />
         </marker>
       </defs>
       <g :transform="viewportTransform">
-        <g v-if="showLinks" class="cmindmap__links">
+        <g v-if="showLinks && !useRasterGraph" class="cmindmap__links">
           <line
             v-for="link in renderLinks"
             :key="link.id"
@@ -1046,10 +1608,11 @@ defineExpose({
               'is-pending': pendingSourceId === link.source || pendingSourceId === link.target,
             }"
             :style="{ strokeWidth: `${linkWidth * (isLinkActive(link) ? 1.4 : 1)}px`, markerEnd: link.kind === 'hierarchy' ? 'url(#cmindmap-arrow)' : undefined }"
+            :data-link-id="link.id"
             :x1="link.x1" :y1="link.y1" :x2="link.x2" :y2="link.y2"
           />
         </g>
-        <g class="cmindmap__nodes">
+        <g v-if="!useRasterGraph" class="cmindmap__nodes">
           <g
             v-for="node in renderNodes"
             :key="node.id"
@@ -1080,7 +1643,7 @@ defineExpose({
             <circle class="cmindmap__node-hit" :r="Math.max(16, nodeRadius(node) + 9)" />
           </g>
         </g>
-        <g v-if="showLabels" class="cmindmap__labels" aria-hidden="true">
+        <g v-if="showLabels && !useRasterGraph" class="cmindmap__labels" aria-hidden="true">
           <text
             v-for="node in labelNodes"
             :key="node.id"
@@ -1090,6 +1653,7 @@ defineExpose({
             :text-anchor="isLabelLeft(node) ? 'end' : 'start'"
             y="4"
             :font-size="nodeFontSize(node)"
+            :data-node-id="node.id"
           >{{ labelText(node) }}</text>
         </g>
       </g>

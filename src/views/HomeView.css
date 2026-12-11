@@ -212,6 +212,7 @@
 
 .server-input {
     flex: 1;
+    min-width: 0;
     padding: 12px 16px;
     font-size: 1rem;
     background: var(--bg-primary);
@@ -376,7 +377,7 @@
     display: flex;
     gap: 10px;
     overflow-x: auto;
-    padding: 2px 2px 52px;
+    padding: 2px 2px 4px;
     scroll-behavior: smooth;
     scrollbar-width: none;
 }
@@ -387,6 +388,8 @@
 
 .discovery-pill {
     flex: 0 0 auto;
+    max-width: min(360px, 100%);
+    min-width: 0;
     border: 1px solid var(--border-color);
     background: color-mix(in srgb, var(--bg-secondary) 74%, white 26%);
     color: var(--text-primary);
@@ -404,7 +407,16 @@
         transform 0.22s ease;
 }
 
-.discovery-pill:hover:not(:disabled),
+.discovery-pill:hover:not(:disabled) {
+    border-color: var(--accent-primary);
+    transform: translateY(-1px);
+}
+
+.discovery-pill:focus-visible {
+    outline: 2px solid var(--accent-primary);
+    outline-offset: 2px;
+}
+
 .discovery-pill.active {
     border-color: var(--accent-primary);
     background: color-mix(in srgb, var(--accent-primary) 12%, var(--bg-secondary) 88%);
@@ -418,23 +430,21 @@
 }
 
 .discovery-pill-name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
     font-size: 0.88rem;
     font-weight: 700;
 }
 
 .discovery-pill-version {
+    max-width: 35%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    flex-shrink: 0;
     font-size: 0.72rem;
     font-weight: 700;
     color: var(--text-secondary);
-}
-
-.discovery-badge {
-    padding: 3px 8px;
-    border-radius: 999px;
-    background: rgba(var(--accent-primary-rgb), 0.12);
-    color: var(--accent-primary);
-    font-size: 0.75rem;
-    font-weight: 700;
 }
 
 .discovery-empty {
@@ -447,165 +457,47 @@
     line-height: 1.5;
 }
 
-/* ==================== 已选服务器详情 ==================== */
-
-.selected-server-strip-layer {
-    position: absolute;
-    left: 14px;
-    right: 14px;
-    top: calc(100% - 30px);
-    z-index: 12;
-    pointer-events: none;
-}
-
-.selected-server-strip {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    padding: 10px 12px;
-    border-radius: 16px;
-    background: color-mix(in srgb, var(--bg-secondary) 78%, white 22%);
-    border: 1px solid color-mix(in srgb, var(--border-light) 72%, white 28%);
-    box-shadow:
-        0 14px 30px rgba(15, 23, 42, 0.1),
-        0 4px 12px rgba(15, 23, 42, 0.05);
-    backdrop-filter: blur(16px);
-    pointer-events: auto;
-}
-
-.selected-server-accent {
-    width: 5px;
-    align-self: stretch;
-    border-radius: 999px;
-    background: linear-gradient(
-        180deg,
-        var(--accent-primary),
-        color-mix(in srgb, var(--accent-primary) 55%, white 45%)
-    );
-    box-shadow: 0 0 0 1px var(--accent-focus-ring);
-}
-
-.selected-server-strip-main {
-    min-width: 0;
-    flex: 1;
-}
-
-.selected-server-title-row {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    min-width: 0;
-}
-
-.selected-server-name {
-    font-size: 0.92rem;
-    font-weight: 700;
-    color: var(--text-primary);
-}
-
-.selected-server-url {
-    margin-top: 4px;
-    color: var(--text-secondary);
-    font-size: 0.8rem;
-    line-height: 1.4;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-
-.selected-server-strip-side {
-    flex-shrink: 0;
-    min-width: clamp(136px, 18vw, 160px);
-    display: grid;
-    gap: 6px;
-}
-
-.selected-server-meta-item {
-    display: grid;
-    gap: 2px;
-    text-align: right;
-}
-
-.selected-server-meta-label {
-    color: var(--text-secondary);
-    font-size: 0.64rem;
-    font-weight: 700;
-    text-transform: uppercase;
-    letter-spacing: 0.08em;
-}
-
-.selected-server-meta-value {
-    color: var(--text-primary);
-    font-size: 0.74rem;
-    font-weight: 600;
-    line-height: 1.35;
-    max-width: 180px;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-
 /* ==================== 深色主题适配 ==================== */
 
-html[data-theme='dark'] .discovery-icon-btn {
+:global(html[data-theme='dark'] .discovery-icon-btn) {
     background: rgba(45, 45, 45, 0.92);
     border-color: rgba(255, 255, 255, 0.12);
     color: var(--text-primary);
     box-shadow: 0 6px 16px rgba(0, 0, 0, 0.28);
 }
 
-html[data-theme='dark'] .discovery-icon-btn:hover:not(:disabled) {
+:global(html[data-theme='dark'] .discovery-icon-btn:hover:not(:disabled)) {
     background: rgba(var(--accent-primary-rgb), 0.14);
     border-color: rgba(var(--accent-primary-rgb), 0.5);
     color: var(--accent-hover);
     box-shadow: 0 0 0 3px rgba(var(--accent-primary-rgb), 0.12);
 }
 
-html[data-theme='dark'] .discovery-pill {
+:global(html[data-theme='dark'] .discovery-pill) {
     background: rgba(45, 45, 45, 0.92);
     border-color: rgba(255, 255, 255, 0.12);
     color: var(--text-primary);
     box-shadow: 0 8px 20px rgba(0, 0, 0, 0.28);
 }
 
-html[data-theme='dark'] .discovery-pill:hover:not(:disabled),
-html[data-theme='dark'] .discovery-pill.active {
+:global(html[data-theme='dark'] .discovery-pill:hover:not(:disabled)) {
+    border-color: rgba(var(--accent-primary-rgb), 0.5);
+}
+
+:global(html[data-theme='dark'] .discovery-pill.active) {
     background: rgba(var(--accent-primary-rgb), 0.16);
     border-color: rgba(var(--accent-primary-rgb), 0.5);
     color: var(--text-primary);
     box-shadow: 0 0 0 3px rgba(var(--accent-primary-rgb), 0.12);
 }
 
-html[data-theme='dark'] .discovery-pill-version {
+:global(html[data-theme='dark'] .discovery-pill-version) {
     color: var(--text-secondary);
 }
 
-html[data-theme='dark'] .discovery-badge {
-    background: rgba(var(--accent-primary-rgb), 0.18);
-    color: var(--accent-hover);
-}
-
-html[data-theme='dark'] .discovery-empty {
+:global(html[data-theme='dark'] .discovery-empty) {
     background: rgba(45, 45, 45, 0.72);
     border-color: rgba(255, 255, 255, 0.12);
-}
-
-html[data-theme='dark'] .selected-server-strip {
-    background: rgba(45, 45, 45, 0.96);
-    border-color: rgba(255, 255, 255, 0.12);
-    box-shadow:
-        0 16px 34px rgba(0, 0, 0, 0.36),
-        0 4px 12px rgba(0, 0, 0, 0.22);
-}
-
-html[data-theme='dark'] .selected-server-accent {
-    background: linear-gradient(180deg, var(--accent-primary), var(--color-primary));
-    box-shadow: 0 0 0 1px rgba(var(--accent-primary-rgb), 0.18);
-}
-
-html[data-theme='dark'] .selected-server-url,
-html[data-theme='dark'] .selected-server-meta-label {
-    color: var(--text-secondary);
 }
 
 /* ==================== 加载与反馈状态 ==================== */
@@ -671,19 +563,6 @@ html[data-theme='dark'] .selected-server-meta-label {
     transform: translateY(-5px);
 }
 
-.strip-float-enter-active,
-.strip-float-leave-active {
-    transition:
-        opacity 0.22s ease,
-        transform 0.22s ease;
-}
-
-.strip-float-enter-from,
-.strip-float-leave-to {
-    opacity: 0;
-    transform: translateY(-8px) scale(0.985);
-}
-
 /* ==================== 响应式布局 ==================== */
 
 @media (max-width: 768px) {
@@ -715,30 +594,6 @@ html[data-theme='dark'] .selected-server-meta-label {
 
     .discovery-icon-btn {
         align-self: flex-start;
-    }
-
-    .selected-server-strip-layer {
-        left: 0;
-        right: 0;
-        top: calc(100% - 22px);
-    }
-
-    .selected-server-strip {
-        flex-direction: column;
-        align-items: stretch;
-        gap: 12px;
-    }
-
-    .selected-server-strip-side {
-        min-width: 0;
-    }
-
-    .selected-server-meta-item {
-        text-align: left;
-    }
-
-    .selected-server-meta-value {
-        max-width: none;
     }
 
     .char {

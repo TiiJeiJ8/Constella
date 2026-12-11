@@ -2,6 +2,7 @@ import { createApp, h, nextTick, reactive } from 'vue'
 import ContextMenu from '../src/components/base/ContextMenu.vue'
 import UpdateNotice from '../src/components/base/UpdateNotice.vue'
 import SettingsPanel from '../src/components/base/SettingsPanel.vue'
+import AboutView from '../src/views/AboutView.vue'
 import { i18n } from '../src/locales'
 import {
     extractReleaseSummary, readUpdateReminderPreferences, saveUpdateReminderPreferences,
@@ -212,6 +213,55 @@ export async function run(capture: (name: string) => Promise<void> = async () =>
     }
     stackApp.unmount(); stackRoot.remove(); settingsOpener.remove()
 
+    const assertNoSingletonFeatureRow = (items: Element[], label: string) => {
+        const rows = new Map<number, number>()
+        items.forEach(item => {
+            const rowTop = Math.round(item.getBoundingClientRect().top)
+            rows.set(rowTop, (rows.get(rowTop) || 0) + 1)
+        })
+        assert(Array.from(rows.values()).every(count => count > 1), `${label} has a singleton feature row`)
+    }
+
+    const aboutRoot = document.createElement('div'); document.body.append(aboutRoot)
+    const aboutApp = createApp(AboutView, { onNavigate: () => {} })
+    aboutApp.use(i18n); aboutApp.mount(aboutRoot); await settle()
+    const assertAboutFeatures = (locale: string, expected: string) => {
+        const items = Array.from(document.querySelectorAll('.about-view .feature-item'))
+        assert(items.length === 6, `About view feature count changed for ${locale}`)
+        assert(items.length % 2 === 0, `About view feature count is odd for ${locale}`)
+        assertNoSingletonFeatureRow(items, `About view (${locale})`)
+        assert(items.every(item => item.textContent?.trim()), `About view has an empty feature for ${locale}`)
+        assert(document.querySelector('.about-view .feature-graph'), `About view Graph icon missing for ${locale}`)
+        assert(!document.body.textContent?.includes(locale === 'zh-CN' ? '资源与快照工作流' : 'Assets and snapshots workflow'), `About view retained replaced feature for ${locale}`)
+        assert(document.body.textContent?.includes(expected), `About view Graph label missing for ${locale}`)
+    }
+    i18n.global.locale.value = 'zh-CN'; await settle(); assertAboutFeatures('zh-CN', 'Graph 图谱视图')
+    i18n.global.locale.value = 'en-US'; await new Promise(resolve => setTimeout(resolve, 350)); await settle()
+    assertAboutFeatures('en-US', 'Graph view')
+    aboutApp.unmount(); aboutRoot.remove()
+
+    const settingsRoot = document.createElement('div'); document.body.append(settingsRoot)
+    const settingsState = reactive({ modelValue: true })
+    const settingsAboutApp = createApp({ render: () => h(SettingsPanel, {
+        modelValue: settingsState.modelValue,
+        'onUpdate:modelValue': (visible: boolean) => { settingsState.modelValue = visible }
+    }) })
+    settingsAboutApp.use(i18n); settingsAboutApp.mount(settingsRoot); await settle()
+    const aboutNav = document.querySelector<HTMLButtonElement>('[aria-controls="settings-section-about"]')!
+    aboutNav.click(); await settle()
+    const assertSettingsFeatures = (locale: string, expected: string) => {
+        const items = Array.from(document.querySelectorAll('#settings-section-about .about-feature-item'))
+        assert(items.length === 6, `Settings About feature count changed for ${locale}`)
+        assert(items.length % 2 === 0, `Settings About feature count is odd for ${locale}`)
+        assertNoSingletonFeatureRow(items, `Settings About (${locale})`)
+        assert(items.every(item => item.textContent?.trim()), `Settings About has an empty feature for ${locale}`)
+        assert(document.body.textContent?.includes(expected), `Settings About Graph label missing for ${locale}`)
+        assert(!document.body.textContent?.includes(locale === 'zh-CN' ? '资源与快照工作流' : 'Assets and snapshots workflow'), `Settings About retained replaced feature for ${locale}`)
+    }
+    i18n.global.locale.value = 'zh-CN'; await settle(); assertSettingsFeatures('zh-CN', 'Graph 图谱视图')
+    i18n.global.locale.value = 'en-US'; await settle(); assertSettingsFeatures('en-US', 'Graph view')
+    settingsAboutApp.unmount(); settingsRoot.remove(); i18n.global.locale.value = 'zh-CN'
+
     const scope = { serverUrl: 'https://server.test/', userId: 'test-user' }
     saveCanvasSession(scope, 'offline-room')
     assert(readCanvasSession(scope) === 'offline-room', 'Canvas session not persisted')
@@ -223,5 +273,6 @@ export async function run(capture: (name: string) => Promise<void> = async () =>
         releaseDialogLocales: true, safeReleaseText: true, reminderPersistence: true, manualReopen: true,
         updateCloseButton: true, updateEscapeDismiss: true, updateOverlayDismiss: true,
         updateNoDragRegion: true, stackedUpdateKeyboard: true, updateFocusRestoration: true,
-        updateClosedKeyboard: true, updateContentClick: true, updateRapidReopenFocus: true, canvasSessionIsolation: true }
+        updateClosedKeyboard: true, updateContentClick: true, updateRapidReopenFocus: true, canvasSessionIsolation: true,
+        aboutViewFeatures: true, settingsAboutFeatures: true }
 }

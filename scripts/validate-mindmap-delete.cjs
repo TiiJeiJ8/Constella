@@ -13,7 +13,7 @@ const Y = require('yjs')
 const srcRoot = path.resolve(__dirname, '../src')
 const originalResolveFilename = Module._resolveFilename
 const originalTsExtension = require.extensions['.ts']
-const originalGlobals = Object.fromEntries(['window', 'document', 'Element', 'HTMLElement', 'Node', 'requestAnimationFrame', 'cancelAnimationFrame'].map(key => [key, globalThis[key]]))
+const originalGlobals = Object.fromEntries(['window', 'document', 'Element', 'HTMLElement', 'Node', 'MutationObserver', 'requestAnimationFrame', 'cancelAnimationFrame'].map(key => [key, globalThis[key]]))
 const listeners = new Map()
 const frames = new Map()
 let nextFrameId = 0
@@ -43,7 +43,18 @@ class TestElement {
 globalThis.Element = TestElement
 globalThis.HTMLElement = TestElement
 globalThis.Node = TestElement
-globalThis.document = { activeElement: new TestElement('BODY'), documentElement: new TestElement('HTML') }
+globalThis.MutationObserver = class { observe() {} disconnect() {} }
+globalThis.document = {
+    activeElement: new TestElement('BODY'),
+    documentElement: new TestElement('HTML'),
+    hidden: false,
+    addEventListener(type, listener) {
+        const registered = listeners.get(`document:${type}`) || new Set()
+        registered.add(listener)
+        listeners.set(`document:${type}`, registered)
+    },
+    removeEventListener(type, listener) { listeners.get(`document:${type}`)?.delete(listener) }
+}
 globalThis.window = {
     addEventListener(type, listener) {
         const registered = listeners.get(type) || new Set()
@@ -51,6 +62,7 @@ globalThis.window = {
         listeners.set(type, registered)
     },
     removeEventListener(type, listener) { listeners.get(type)?.delete(listener) },
+    getSelection: () => null,
     matchMedia: () => ({ matches: true }),
 }
 globalThis.requestAnimationFrame = callback => {
@@ -85,6 +97,8 @@ function loadMindmapComponent() {
     loaded.require = request => {
         if (request === 'vue-i18n') return { useI18n: () => ({ t: key => key }) }
         if (request.endsWith('ContextMenu.vue')) return { default: { render: () => null } }
+        // This Node harness exercises the real main-thread renderer fallback.
+        // Vite owns the worker URL; import.meta cannot be loaded as CommonJS.
         return nativeRequire(request)
     }
     loaded._compile(compiled, filename)

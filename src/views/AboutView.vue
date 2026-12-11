@@ -23,7 +23,7 @@
                     <div class="features-section">
                         <h2 class="section-title">{{ t('about.features.title') }}</h2>
                         <div class="features-grid">
-                            <div v-for="feature in featureItems" :key="feature.titleKey" class="feature-item">
+                            <div v-for="feature in featureItems" :key="feature.key" class="feature-item">
                                 <span class="feature-icon" :class="`feature-${feature.iconKey}`" aria-hidden="true">
                                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
                                         <template v-if="feature.iconKey === 'canvas'">
@@ -31,6 +31,12 @@
                                             <rect x="13.5" y="4.5" width="6" height="6" rx="1" />
                                             <rect x="4.5" y="13.5" width="6" height="6" rx="1" />
                                             <rect x="13.5" y="13.5" width="6" height="6" rx="1" />
+                                        </template>
+                                        <template v-else-if="feature.iconKey === 'graph'">
+                                            <circle cx="6" cy="7" r="2.2" />
+                                            <circle cx="18" cy="6" r="2.2" />
+                                            <circle cx="12" cy="18" r="2.2" />
+                                            <path d="m8 7 7.8-.8M7.2 9l3.6 7M16.8 8l-3.6 7" />
                                         </template>
                                         <template v-else-if="feature.iconKey === 'collab'">
                                             <circle cx="9" cy="8" r="3" />
@@ -47,17 +53,13 @@
                                             <circle cx="18.5" cy="17.5" r="2.2" />
                                             <path d="m10.9 7.5-4.3 8M13.1 7.5l4.3 8M7.8 17.5h8.4" />
                                         </template>
-                                        <template v-else-if="feature.iconKey === 'assets'">
-                                            <path d="M3.8 7.5h6l1.8 2h8.6v8.8a1.7 1.7 0 0 1-1.7 1.7H5.5a1.7 1.7 0 0 1-1.7-1.7V7.5Z" />
-                                            <path d="M4 9.5h15.5" />
-                                        </template>
                                         <template v-else>
                                             <path d="M9 4.5v3a2 2 0 1 1-4 0v-3h-1v7h3a2 2 0 1 1 0 4H4v4h7v-3a2 2 0 1 1 4 0v3h5v-7h-3a2 2 0 1 1 0-4h3v-7h-7v3a2 2 0 1 1-4 0v-3H9Z" />
                                         </template>
                                     </svg>
                                 </span>
                                 <div class="feature-content">
-                                    <span class="feature-text">{{ t(`about.features.${feature.titleKey}`) }}</span>
+                                    <span class="feature-text">{{ t(`about.features.${feature.key}`) }}</span>
                                 </div>
                             </div>
                         </div>
@@ -127,11 +129,7 @@ import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ChevronLeftIcon, LogoGithubIcon } from 'tdesign-icons-vue-next'
 import WindowControls from '@/components/base/WindowControls.vue'
-
-interface FeatureItem {
-    iconKey: 'canvas' | 'collab' | 'permissions' | 'network' | 'assets' | 'plugins'
-    titleKey: 'structuredCanvas' | 'collaboration' | 'roomPermissions' | 'lanDiscovery' | 'assetsSnapshots' | 'pluginsExport'
-}
+import { ABOUT_FEATURES } from '@/utils/aboutFeatures'
 
 interface LicenseItem {
     mark: string
@@ -148,14 +146,7 @@ const appVersion = __APP_VERSION__
 const isElectron = ref(!!(window as Window & { electron?: unknown }).electron)
 const currentLocale = computed(() => locale.value)
 
-const featureItems: FeatureItem[] = [
-    { iconKey: 'canvas', titleKey: 'structuredCanvas' },
-    { iconKey: 'collab', titleKey: 'collaboration' },
-    { iconKey: 'permissions', titleKey: 'roomPermissions' },
-    { iconKey: 'network', titleKey: 'lanDiscovery' },
-    { iconKey: 'assets', titleKey: 'assetsSnapshots' },
-    { iconKey: 'plugins', titleKey: 'pluginsExport' }
-]
+const featureItems = ABOUT_FEATURES
 
 const licenseItems = computed<LicenseItem[]>(() => [
     {

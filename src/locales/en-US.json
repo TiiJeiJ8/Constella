@@ -193,6 +193,7 @@
     "imageNode": "Image",
     "emptyNode": "Empty node",
     "canvasLabel": "Graph canvas",
+    "keyboardGraph": "Graph nodes. Use arrow keys to browse, Home and End for first and last, Enter or Space to select, and Shift+F10 for the node menu.",
     "forceRunning": "Layout running",
     "forcePaused": "Layout paused",
     "forceStable": "Layout stable",
@@ -842,9 +843,11 @@
     "passwordPlaceholder": "Enter your password",
     "confirmPassword": "Confirm Password",
     "confirmPasswordPlaceholder": "Re-enter your password",
-    "hint": "Sign in with your account password.",
-    "hintConfirm": "Account not found. Confirm password to create a new account.",
-    "submit": "Login / Register",
+    "hint": "New here? Confirm your password to create an account.",
+    "hintConfirm": "First time here. Confirm your password to create an account.",
+    "submit": "Sign in",
+    "createAccount": "Create account & sign in",
+    "submitting": "Signing in…",
     "success": "Login successful!",
     "controls": {
       "back": "Back"
@@ -860,7 +863,7 @@
     "title": "About Constella",
     "subtitle": "Open Source ⦁ Collaboration ⦁ Infinite Possibilities",
     "version": "Version",
-    "description": "Constella is a real-time collaborative canvas you can host on your own server to organize notes, diagrams, and media.",
+    "description": "Constella is a self-hostable real-time collaborative workspace with an infinite canvas and a Graph view for organizing notes, diagrams, and media.",
     "features": {
       "title": "Features",
       "crossPlatform": "Cross-platform desktop app",
@@ -876,7 +879,7 @@
       "collaboration": "Real-time multi-user collaboration",
       "roomPermissions": "Room and permission control",
       "lanDiscovery": "LAN server discovery",
-      "assetsSnapshots": "Assets and snapshots workflow",
+      "graphView": "Graph view",
       "pluginsExport": "Plugin extensibility and export support"
     },
     "tech": {

@@ -121,6 +121,172 @@ try {
   assert.ok(Math.abs(Math.hypot(childSeeds[3].x - parentSeed.x, childSeeds[3].y - parentSeed.y) - 216) < 0.001,
     'additional siblings use a farther seed ring instead of overlapping')
 
+  const tickArrayEngine = new ForceDirectedEngine([
+    { id: 'tick-array', label: 'Tick array', x: 10, y: 0, level: 1, group: 'default' },
+  ], [], { gravity: 0, repulsion: 0, alphaDecay: 0.95, damping: 0.82 })
+  try {
+    const tickArrays = []
+    tickArrayEngine.onTick((currentNodes) => tickArrays.push(currentNodes))
+    tickArrayEngine.reheat(0.8)
+    advanceFrames(2)
+    assert.ok(tickArrays.length >= 2, 'force simulation emits successive render ticks')
+    assert.equal(tickArrays[0], tickArrays[1], 'animation ticks reuse the same runtime node array')
+    const detachedSnapshot = tickArrayEngine.getNodes()
+    detachedSnapshot[0].x = 999
+    assert.notEqual(tickArrayEngine.getNode('tick-array')?.x, 999,
+      'public getNodes snapshots remain detached from engine-owned runtime nodes')
+    tickArrayEngine.setData([
+      { id: 'tick-array', label: 'Tick array', x: 10, y: 0, level: 1, group: 'default' },
+      { id: 'tick-array-added', label: 'Added', x: 25, y: 0, level: 1, group: 'default' },
+    ], [])
+    assert.notEqual(tickArrays.at(-1), tickArrays[0], 'topology updates replace the runtime array')
+  } finally {
+    tickArrayEngine.destroy()
+  }
+
+  const spatialNodes = Array.from({ length: 81 }, (_, index) => ({
+    id: `spatial-${index}`, label: `Spatial ${index}`,
+    x: 30 + (index % 9) * 60, y: 30 + Math.floor(index / 9) * 60,
+    level: 1, group: 'default',
+  }))
+  const spatialEngine = new ForceDirectedEngine(spatialNodes, [], {
+    gravity: 0, repulsion: 30, alphaDecay: 0.95, damping: 0.82,
+  })
+  const spatialCache = () => new Map([...spatialEngine.spatialGrid].flatMap(([x, row]) =>
+    [...row].map(([y, bucket]) => [`${x},${y}`, bucket])))
+  const assertSpatialCache = (label) => {
+    const current = spatialEngine.getNodes()
+    const occupied = new Map()
+    current.forEach((node, index) => {
+      const key = `${Math.floor(node.x / 240)},${Math.floor(node.y / 240)}`
+      if (!occupied.has(key)) occupied.set(key, [])
+      occupied.get(key).push(index)
+      assert.ok([node.x, node.y, node.vx, node.vy].every(Number.isFinite), `${label}: finite node state`)
+    })
+    const cached = spatialCache()
+    assert.deepEqual([...cached.keys()].sort(), [...occupied.keys()].sort(),
+      `${label}: cache contains only currently occupied cells, not historically visited cells`)
+    for (const [key, bucket] of cached) {
+      assert.deepEqual(bucket, occupied.get(key), `${label}: ${key} has only its current node indices`)
+    }
+    const occupiedRows = new Set(current.map(node => Math.floor(node.x / 240)))
+    assert.equal(spatialEngine.spatialGrid.size, occupiedRows.size, `${label}: empty rows are removed`)
+    assert.equal(spatialEngine.activeSpatialBuckets.length, occupied.size, `${label}: only current buckets are active`)
+    return cached
+  }
+  const assertEmptySpatialCache = (label) => {
+    assert.equal(spatialEngine.spatialGrid.size, 0, `${label}: spatial rows are released`)
+    assert.equal(spatialEngine.activeSpatialBuckets.length, 0, `${label}: active bucket references are released`)
+  }
+  try {
+    // Keep all 81 nodes pinned so real force ticks build the large-graph grid
+    // without drifting across a cell boundary during an identity comparison.
+    for (let step = 0; step < 48; step += 1) {
+      const offset = (step % 2 === 0 ? 1 : -1) * (step + 1) * 2400
+      spatialEngine.movePinnedNodes(spatialNodes.map(node => ({
+        id: node.id, x: node.x + offset, y: node.y - offset,
+      })))
+      assert.equal(advanceFrames(1), 1, 'translated large graph advances a real physics tick')
+      const occupied = assertSpatialCache(`translation ${step}`)
+      assert.equal(advanceFrames(1), 1, 'unchanged occupancy advances another real physics tick')
+      const reused = assertSpatialCache(`stable occupancy ${step}`)
+      for (const [key, bucket] of occupied) {
+        assert.equal(reused.get(key), bucket, `stable occupancy ${step}: ${key} reuses its bucket array`)
+      }
+    }
+
+    spatialEngine.pause()
+    spatialEngine.setData(spatialNodes.slice(0, 5), [], false)
+    assertEmptySpatialCache('paused topology shrinks below spatial threshold')
+    spatialEngine.setData(spatialNodes, [], false)
+    spatialEngine.play()
+    assert.equal(advanceFrames(1), 1, 'large topology rebuilds a populated grid')
+    assertSpatialCache('rebuilt large topology')
+    spatialEngine.pause()
+    spatialEngine.setData([], [])
+    assertEmptySpatialCache('empty topology')
+    spatialEngine.setData(spatialNodes, [], false)
+    spatialEngine.play()
+    assert.equal(advanceFrames(1), 1, 'destroy starts with a populated spatial grid')
+    assertSpatialCache('before destroy')
+  } finally {
+    spatialEngine.destroy()
+  }
+  assertEmptySpatialCache('destroyed engine')
+
+  const batchEngine = new ForceDirectedEngine([
+    { id: 'batch-a', label: 'A', x: 180, y: 80, level: 1, group: 'default' },
+    { id: 'batch-b', label: 'B', x: -180, y: 120, level: 1, group: 'default' },
+    { id: 'batch-c', label: 'C', x: 90, y: -160, level: 1, group: 'default' },
+    { id: 'batch-untouched', label: 'Untouched', x: 260, y: 160, level: 1, group: 'default' },
+  ], [], { gravity: 20, repulsion: 20, alphaDecay: 0.95, damping: 0.82 })
+  try {
+    advanceFrames(1)
+    assert.ok(batchEngine.getNodes().every(node => Math.hypot(node.vx, node.vy) > 0),
+      'batch drag begins with moving nodes so velocity resets are observable')
+    const untouched = batchEngine.getNode('batch-untouched')
+    const ticks = [], statuses = []
+    // Copy inside the callback: retained runtime references would hide any
+    // partially applied group update after the method returns.
+    batchEngine.onTick(nodes => ticks.push(nodes.map(node => ({ ...node }))))
+    batchEngine.onStatus(status => statuses.push({ ...status }))
+    const updates = [
+      { id: 'batch-a', x: 210, y: 115 },
+      { id: 'unknown-batch-node', x: 999, y: 999 },
+      { id: 'batch-b', x: -150, y: 155 },
+      { id: 'batch-c', x: 120, y: -125 },
+    ]
+    batchEngine.movePinnedNodes(updates)
+    assert.equal(ticks.length, 1, 'one group pointer update emits one synchronous render tick')
+    assert.equal(statuses.length, 1, 'one group pointer update reheats the simulation once')
+    assert.equal(callbacks.size, 1, 'batch movement keeps a single scheduled force frame')
+    for (const update of updates.filter(({ id }) => id !== 'unknown-batch-node')) {
+      const observed = ticks[0].find(({ id }) => id === update.id)
+      assert.deepEqual(
+        { x: observed.x, y: observed.y, fx: observed.fx, fy: observed.fy, vx: observed.vx, vy: observed.vy },
+        { x: update.x, y: update.y, fx: update.x, fy: update.y, vx: 0, vy: 0 },
+        `the only render tick observes final position, pin and zero velocity for ${update.id}`,
+      )
+    }
+    assert.deepEqual(batchEngine.getNode('batch-untouched'), untouched,
+      'batch movement leaves an unselected node unchanged synchronously')
+    assert.equal(batchEngine.getNodes().length, 4, 'unknown batch IDs never create runtime nodes')
+
+    advanceFrames(1)
+    for (const update of updates.filter(({ id }) => id !== 'unknown-batch-node')) {
+      const pinned = batchEngine.getNode(update.id)
+      assert.deepEqual({ x: pinned.x, y: pinned.y, vx: pinned.vx, vy: pinned.vy },
+        { x: update.x, y: update.y, vx: 0, vy: 0 },
+        `the next force frame keeps ${update.id} at its dragged position`)
+    }
+
+    batchEngine.pause()
+    ticks.length = 0; statuses.length = 0
+    assert.equal(callbacks.size, 0, 'pausing drains the scheduled force frame before paused drag')
+    batchEngine.movePinnedNodes([])
+    batchEngine.movePinnedNodes([{ id: 'unknown-batch-node', x: 1, y: 2 }])
+    assert.equal(ticks.length, 0, 'empty and all-unknown batches emit no render tick')
+    assert.equal(statuses.length, 0, 'empty and all-unknown batches emit no status')
+    assert.equal(callbacks.size, 0, 'empty and all-unknown batches do not schedule work')
+
+    batchEngine.movePinnedNodes([{ id: 'batch-a', x: 240, y: 140 }, { id: 'batch-b', x: -120, y: 180 }])
+    assert.equal(ticks.length, 1, 'a paused group drag still renders once immediately')
+    assert.equal(batchEngine.getStatus().status, 'paused', 'dragging does not enable paused physics')
+    assert.equal(callbacks.size, 0, 'a paused group drag does not schedule a simulation')
+    assert.deepEqual(ticks[0].filter(({ id }) => ['batch-a', 'batch-b'].includes(id)).map(({ id, x, y, fx, fy, vx, vy }) => ({ id, x, y, fx, fy, vx, vy })), [
+      { id: 'batch-a', x: 240, y: 140, fx: 240, fy: 140, vx: 0, vy: 0 },
+      { id: 'batch-b', x: -120, y: 180, fx: -120, fy: 180, vx: 0, vy: 0 },
+    ], 'paused rendering observes both group members in their final state')
+    ticks.length = 0
+    batchEngine.movePinnedNode('batch-c', 150, -100)
+    assert.equal(ticks.length, 1, 'the existing single-node movement API still emits one tick')
+    assert.deepEqual(batchEngine.getNode('batch-c'), ticks[0].find(({ id }) => id === 'batch-c'),
+      'the single-node movement API exposes the same final pinned state')
+    assert.equal(callbacks.size, 0, 'the existing single-node API preserves paused scheduling')
+  } finally {
+    batchEngine.destroy()
+  }
+
   const topologyEngine = new ForceDirectedEngine([], [], { gravity: 20, repulsion: 0, alphaDecay: 0.986, damping: 0.82 })
   try {
     assert.equal(callbacks.size, 0, 'empty topology does not schedule a force frame')
@@ -166,7 +332,7 @@ try {
   assert.equal((canvasSource.match(/emit\('add-child'/g) ?? []).length, 1,
     'all child creation interactions share a single seeded emission path')
 
-  console.log('Mind Map force layout validation passed: ring targets settle; child seeds separate siblings; topology changes reheat while retaining velocity; center gravity pulls inward.')
+  console.log('Mind Map force layout validation passed: ring targets settle; child seeds separate siblings; spatial buckets stay bounded and reuse current occupancy; group drag updates atomically; topology changes reheat while retaining velocity; center gravity pulls inward.')
 } finally {
   engine.destroy()
   callbacks.clear()

@@ -34,6 +34,9 @@ export class ForceDirectedEngine {
   private nodeById = new Map<MindmapNodeId, RuntimeMindmapNode>()
   private links: MindmapLink[] = []
   private indexedLinks: IndexedLink[] = []
+  private forces = new Float64Array(0)
+  private readonly spatialGrid = new Map<number, Map<number, number[]>>()
+  private readonly activeSpatialBuckets: number[][] = []
   private settings: ForceSettings = { ...DEFAULT_FORCE_SETTINGS }
   private layoutTargets = new Map<MindmapNodeId, { x: number; y: number }>()
   private layoutTargetStrength = 0
@@ -60,6 +63,8 @@ export class ForceDirectedEngine {
    * 传入 preserveLayout=false 可恢复输入数据中的初始坐标。
    */
   setData(nodes: MindmapNode[], links: MindmapLink[], preserveLayout = true): void {
+    this.spatialGrid.clear()
+    this.activeSpatialBuckets.length = 0
     const previous = new Map(this.nodes.map((node) => [node.id, node]))
     const previousIds = new Set(previous.keys())
     const previousLinks = new Map(this.links.map((link) => [link.id, link]))
@@ -87,6 +92,9 @@ export class ForceDirectedEngine {
         fy: null,
       }
     })
+    if (this.forces.length !== this.nodes.length * 2) {
+      this.forces = new Float64Array(this.nodes.length * 2)
+    }
     this.nodeById = new Map(this.nodes.map((node) => [node.id, node]))
     this.links = nextLinks
     const indexById = new Map(this.nodes.map((node, index) => [node.id, index]))
@@ -201,14 +209,24 @@ export class ForceDirectedEngine {
   }
 
   movePinnedNode(id: MindmapNodeId, x: number, y: number): void {
-    const node = this.findNode(id)
-    if (!node) return
-    node.x = x
-    node.y = y
-    node.fx = x
-    node.fy = y
-    node.vx = 0
-    node.vy = 0
+    this.movePinnedNodes([{ id, x, y }])
+  }
+
+  /** Move a dragged selection atomically so renderers never see a partial group. */
+  movePinnedNodes(updates: readonly { id: MindmapNodeId; x: number; y: number }[]): void {
+    let changed = false
+    for (const { id, x, y } of updates) {
+      const node = this.findNode(id)
+      if (!node) continue
+      node.x = x
+      node.y = y
+      node.fx = x
+      node.fy = y
+      node.vx = 0
+      node.vy = 0
+      changed = true
+    }
+    if (!changed) return
     this.reheat(0.32)
     this.emitTick()
   }
@@ -224,6 +242,8 @@ export class ForceDirectedEngine {
 
   destroy(): void {
     this.pause()
+    this.spatialGrid.clear()
+    this.activeSpatialBuckets.length = 0
     this.tickListeners.clear()
     this.statusListeners.clear()
   }
@@ -274,8 +294,10 @@ export class ForceDirectedEngine {
 
   private simulate(dt: number): void {
     const alpha = this.alpha
-    // 连续数组避免每帧创建 Map，并让节点对和连线共享同一组受力累加器。
-    const forces = new Float64Array(this.nodes.length * 2)
+    // Reuse the dense accumulator; large graphs run this path on every frame.
+    const forces = this.forces
+    forces.fill(0)
+    const damping = Math.pow(this.settings.damping, dt)
 
     // 小图使用精确两两斥力；大图由 forEachNodePair 自动切换到空间网格邻域。
     this.forEachNodePair((a, b, aIndex, bIndex) => {
@@ -312,10 +334,11 @@ export class ForceDirectedEngine {
     })
 
     // 端点索引在 setData 时预解析，逐帧不再按 ID 查找节点。
-    this.indexedLinks.forEach((link) => {
+    for (let linkIndex = 0; linkIndex < this.indexedLinks.length; linkIndex += 1) {
+      const link = this.indexedLinks[linkIndex]!
       const source = this.nodes[link.sourceIndex]
       const target = this.nodes[link.targetIndex]
-      if (!source || !target) return
+      if (!source || !target) continue
       const dx = target.x - source.x
       const dy = target.y - source.y
       const distance = Math.hypot(dx, dy) || 1
@@ -338,15 +361,16 @@ export class ForceDirectedEngine {
       forces[link.sourceIndex * 2 + 1]! += fy
       forces[link.targetIndex * 2]! -= fx
       forces[link.targetIndex * 2 + 1]! -= fy
-    })
+    }
 
-    this.nodes.forEach((node, index) => {
+    for (let index = 0; index < this.nodes.length; index += 1) {
+      const node = this.nodes[index]!
       if (node.fx !== null && node.fy !== null) {
         node.x = node.fx
         node.y = node.fy
         node.vx = 0
         node.vy = 0
-        return
+        continue
       }
       const centerStrength = 0.00006 * this.settings.gravity * alpha * (node.level === 0 ? 4.5 : 1)
       const target = this.layoutTargets.get(node.id)
@@ -361,16 +385,17 @@ export class ForceDirectedEngine {
       const layoutForceY = target ? (target.y - node.y) * targetStrength : 0
       const forceX = forces[index * 2]! - node.x * centerStrength + layoutForceX
       const forceY = forces[index * 2 + 1]! - node.y * centerStrength + layoutForceY
-      node.vx = (node.vx + forceX * dt) * Math.pow(this.settings.damping, dt)
-      node.vy = (node.vy + forceY * dt) * Math.pow(this.settings.damping, dt)
-      const speed = Math.hypot(node.vx, node.vy)
-      if (speed > MAX_SPEED) {
+      node.vx = (node.vx + forceX * dt) * damping
+      node.vy = (node.vy + forceY * dt) * damping
+      const speedSquared = node.vx * node.vx + node.vy * node.vy
+      if (speedSquared > MAX_SPEED * MAX_SPEED) {
+        const speed = Math.sqrt(speedSquared)
         node.vx = node.vx / speed * MAX_SPEED
         node.vy = node.vy / speed * MAX_SPEED
       }
       node.x += node.vx * dt
       node.y += node.vy * dt
-    })
+    }
   }
 
   private isLayoutConverging(): boolean {
@@ -418,37 +443,64 @@ export class ForceDirectedEngine {
       return
     }
 
-    // 大图只计算邻近网格，避免完整 O(n²)。cellSize 覆盖常见标签与节点间距。
+    // 大图只计算邻近网格，避免完整 O(n²)。Keep numeric coordinates and
+    // reuse rows/buckets so a force tick does not allocate keys or bucket objects.
     const cellSize = 240
-    const grid = new Map<string, Array<{ node: RuntimeMindmapNode; index: number }>>()
-    const cellKey = (x: number, y: number): string => `${x},${y}`
-    this.nodes.forEach((node, index) => {
+    for (let bucketIndex = 0; bucketIndex < this.activeSpatialBuckets.length; bucketIndex += 1) {
+      this.activeSpatialBuckets[bucketIndex]!.length = 0
+    }
+    this.activeSpatialBuckets.length = 0
+
+    for (let index = 0; index < this.nodes.length; index += 1) {
+      const node = this.nodes[index]!
       const cellX = Math.floor(node.x / cellSize)
       const cellY = Math.floor(node.y / cellSize)
-      const key = cellKey(cellX, cellY)
-      const bucket = grid.get(key) ?? []
-      bucket.push({ node, index })
-      grid.set(key, bucket)
-    })
-    this.nodes.forEach((node, index) => {
+      let row = this.spatialGrid.get(cellX)
+      if (!row) {
+        row = new Map<number, number[]>()
+        this.spatialGrid.set(cellX, row)
+      }
+      let bucket = row.get(cellY)
+      if (!bucket) {
+        bucket = []
+        row.set(cellY, bucket)
+      }
+      if (bucket.length === 0) this.activeSpatialBuckets.push(bucket)
+      bucket.push(index)
+    }
+
+    // Reuse still-occupied buckets without retaining every world cell visited
+    // during a long running session. The map holds only the previous/current grid.
+    for (const [cellX, row] of this.spatialGrid) {
+      for (const [cellY, bucket] of row) {
+        if (bucket.length === 0) row.delete(cellY)
+      }
+      if (row.size === 0) this.spatialGrid.delete(cellX)
+    }
+
+    for (let index = 0; index < this.nodes.length; index += 1) {
+      const node = this.nodes[index]!
       const cellX = Math.floor(node.x / cellSize)
       const cellY = Math.floor(node.y / cellSize)
       for (let offsetX = -1; offsetX <= 1; offsetX += 1) {
         for (let offsetY = -1; offsetY <= 1; offsetY += 1) {
-          const bucket = grid.get(cellKey(cellX + offsetX, cellY + offsetY))
+          const bucket = this.spatialGrid.get(cellX + offsetX)?.get(cellY + offsetY)
           if (!bucket) continue
-          bucket.forEach((entry) => {
-            if (entry.index > index) callback(node, entry.node, index, entry.index)
-          })
+          for (let bucketIndex = 0; bucketIndex < bucket.length; bucketIndex += 1) {
+            const otherIndex = bucket[bucketIndex]!
+            if (otherIndex > index) callback(node, this.nodes[otherIndex]!, index, otherIndex)
+          }
         }
       }
-    })
+    }
   }
 
   private emitTick(): void {
     if (this.tickListeners.size === 0) return
-    const snapshot = this.getNodes()
-    this.tickListeners.forEach((listener) => listener(snapshot))
+    // Runtime nodes are owned by this engine and stay in one array between
+    // topology changes. Consumers that render frames can observe mutations
+    // without allocating a clone of every node on each animation frame.
+    this.tickListeners.forEach((listener) => listener(this.nodes))
   }
 
   private emitStatus(): void {

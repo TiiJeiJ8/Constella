@@ -446,6 +446,7 @@
 <script setup>
 import { ref, reactive, watch, computed, nextTick, onMounted, onUnmounted } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { ABOUT_FEATURES } from '@/utils/aboutFeatures'
 import {
     UserIcon,
     SettingIcon,
@@ -539,14 +540,7 @@ const aboutCards = computed(() => [
     }
 ])
 
-const aboutFeatureKeys = [
-    'structuredCanvas',
-    'collaboration',
-    'roomPermissions',
-    'lanDiscovery',
-    'assetsSnapshots',
-    'pluginsExport'
-]
+const aboutFeatureKeys = ABOUT_FEATURES.map(feature => feature.key)
 
 const defaultShortcuts = {
     select: 'v',

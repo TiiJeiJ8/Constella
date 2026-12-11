@@ -193,6 +193,7 @@
     "imageNode": "图片",
     "emptyNode": "空节点",
     "canvasLabel": "图谱画布",
+    "keyboardGraph": "图谱节点。方向键浏览，Home 和 End 跳至首尾，回车或空格选择，Shift+F10 打开节点菜单。",
     "forceRunning": "力场运行中",
     "forcePaused": "力场已暂停",
     "forceStable": "布局已稳定",
@@ -842,9 +843,11 @@
     "passwordPlaceholder": "请输入密码",
     "confirmPassword": "确认密码",
     "confirmPasswordPlaceholder": "请再次输入密码",
-    "hint": "如果是首次登录，系统将自动为您创建账户",
-    "hintConfirm": "未检测到该账户，请确认密码以创建新账户。",
-    "submit": "登录 / 注册",
+    "hint": "首次使用会在确认密码后创建账户。",
+    "hintConfirm": "首次使用，请再次输入密码以创建账户。",
+    "submit": "登录",
+    "createAccount": "创建账户并登录",
+    "submitting": "正在提交…",
     "success": "登录成功！",
     "controls": {
       "back": "返回"
@@ -860,7 +863,7 @@
     "title": "关于 Constella",
     "subtitle": "开源 ⦁ 协作 ⦁ 无限可能",
     "version": "版本",
-    "description": "Constella 是一款可部署到自有服务器的实时协作画布，用于整理笔记、图形与多媒体内容。",
+    "description": "Constella 是一款可部署到自有服务器的实时协作画布，提供自由画布与 Graph 图谱视图，帮助团队整理笔记、图形与多媒体内容。",
     "features": {
       "title": "功能特色",
       "crossPlatform": "跨平台桌面应用",
@@ -876,7 +879,7 @@
       "collaboration": "实时多人协作",
       "roomPermissions": "房间与权限控制",
       "lanDiscovery": "局域网服务发现",
-      "assetsSnapshots": "资源与快照工作流",
+      "graphView": "Graph 图谱视图",
       "pluginsExport": "插件扩展与导出支持"
     },
     "tech": {

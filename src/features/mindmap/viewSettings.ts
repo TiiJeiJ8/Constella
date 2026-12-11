@@ -18,7 +18,7 @@ const NUMBER_RANGES = {
   repulsion: [20, 120],
   strength: [10, 100],
   length: [70, 150],
-  gravity: [0, 60],
+  gravity: [0, 100],
   damping: [0, 1],
   alphaDecay: [0, 1],
   nodeScale: [0.6, 1.8],

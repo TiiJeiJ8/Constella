@@ -16,6 +16,7 @@ const originalTsExtension = require.extensions['.ts']
 const globalNames = ['window', 'document', 'Element', 'HTMLElement', 'Node', 'ResizeObserver', 'MutationObserver', 'requestAnimationFrame', 'cancelAnimationFrame']
 const originalGlobals = Object.fromEntries(globalNames.map(key => [key, Object.getOwnPropertyDescriptor(globalThis, key)]))
 const listeners = new Map()
+const documentListeners = new Map()
 const observers = []
 const frames = new Map()
 let frameId = 0
@@ -48,7 +49,15 @@ Object.assign(globalThis, {
     Element: TestElement, HTMLElement: TestElement, Node: TestElement,
     ResizeObserver: TestResizeObserver,
     MutationObserver: class { observe() {} disconnect() {} },
-    document: { activeElement: new TestElement('body'), documentElement: new TestElement('html') },
+    document: {
+        activeElement: new TestElement('body'), documentElement: new TestElement('html'),
+        addEventListener(type, listener) {
+            const registered = documentListeners.get(type) || new Set()
+            registered.add(listener)
+            documentListeners.set(type, registered)
+        },
+        removeEventListener(type, listener) { documentListeners.get(type)?.delete(listener) },
+    },
     window: {
         addEventListener(type, listener) { if (!listeners.has(type)) listeners.set(type, new Set()); listeners.get(type).add(listener) },
         removeEventListener(type, listener) { listeners.get(type)?.delete(listener) },
@@ -89,6 +98,8 @@ function loadGraph() {
     loaded.require = request => {
         if (request === 'vue-i18n') return { useI18n: () => ({ t: key => key }) }
         if (request.endsWith('ContextMenu.vue')) return { default: { render: () => null } }
+        // This Node harness exercises the real main-thread renderer fallback.
+        // Vite owns the worker URL; import.meta cannot be loaded as CommonJS.
         return nativeRequire(request)
     }
     loaded._compile(transpile(script.content), filename)
@@ -149,6 +160,7 @@ async function checkGraph() {
     assert.deepEqual({ ...state.viewport }, { x: 600, y: 400, scale: 1 }, 'empty fit after deletion/resize restores a centered force origin')
     app.unmount()
     assert.equal(frames.size, 0, 'Graph cleanup cancels scheduled animation frames')
+    assert.equal(documentListeners.get('visibilitychange')?.size || 0, 0, 'Graph cleanup removes document visibility listeners')
 }
 
 function loadParentLifecycle(dependencies) {
