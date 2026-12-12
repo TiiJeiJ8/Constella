@@ -127,7 +127,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { ChevronLeftIcon, LogoGithubIcon } from 'tdesign-icons-vue-next'
+import { ChevronLeftIcon, LogoGithubIcon } from '@/components/icons'
 import WindowControls from '@/components/base/WindowControls.vue'
 import { ABOUT_FEATURES } from '@/utils/aboutFeatures'
 

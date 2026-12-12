@@ -170,7 +170,7 @@ function loadParentLifecycle(dependencies) {
     const functions = new Set(['updateCanvasAreaSize', 'getMindmapCanvasPosition', 'createMindmapNode', 'randomMindmapNodeId', 'handleMindmapAddRoot', 'handleStageTransform'])
     const statements = source.statements.filter(statement => {
         if (ts.isFunctionDeclaration(statement)) return functions.has(statement.name?.text) || /CanvasArea/.test(statement.name?.text || '')
-        if (ts.isVariableStatement(statement)) return statement.declarationList.declarations.some(declaration => /^canvasArea|^themeObserver$/.test(declaration.name.getText(source)))
+        if (ts.isVariableStatement(statement)) return statement.declarationList.declarations.some(declaration => /^canvasArea|^themeObserver$|^cancelEditorWarmup$|^cancelStartupReveal$/.test(declaration.name.getText(source)))
         if (!ts.isExpressionStatement(statement) || !ts.isCallExpression(statement.expression)) return false
         const call = statement.expression
         return ['onMounted', 'onUnmounted'].includes(call.expression.getText(source))

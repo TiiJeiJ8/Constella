@@ -89,8 +89,9 @@ async function main() {
     delete env.ELECTRON_RUN_AS_NODE; delete env.VITE_DEV_SERVER_URL; delete env.SKIP_BACKEND
     const output = fs.openSync(path.join(root, 'application.log'), 'a')
     const result = { measuredAt: new Date().toISOString(), mode, executable, evidence: root }
+    const launchArgs = [`--user-data-dir=${path.join(root, 'profile')}`, `--remote-debugging-port=${debugPort}`, '--remote-debugging-address=127.0.0.1', '--no-first-run', '--disable-gpu', '--in-process-gpu', '--disable-gpu-compositing', '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows']
     try {
-        child = spawn(executable, [`--user-data-dir=${path.join(root, 'profile')}`, `--remote-debugging-port=${debugPort}`, '--remote-debugging-address=127.0.0.1', '--no-first-run', '--disable-gpu', '--in-process-gpu', '--disable-gpu-compositing', '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows'], { env, stdio: ['ignore', output, output], windowsHide: true })
+        child = spawn(executable, launchArgs, { env, stdio: ['ignore', output, output], windowsHide: false })
         child.on('error', () => {})
         await until(async () => (await fetch(`${base}/health`)).ok, 'bundled backend startup')
         result.backendStarted = true
@@ -248,7 +249,9 @@ async function main() {
         result.offlineOpenCanvasEditReconnectSecondClient = true
         await cdp.click('.right-panel .tab-btn[title="History"]')
         // The initial REST list request ran while HTTP was intentionally
-        // unavailable. Exercise the existing visible retry after reconnect.
+        // unavailable. Wait for it to settle before deciding whether the
+        // existing visible retry is needed; a pending request has no alert yet.
+        await until(() => cdp.exists('.snapshot-item, .history-panel [role="alert"] .snapshot-btn'), 'snapshot list or recoverable error after reload')
         if (await cdp.exists('.history-panel [role="alert"] .snapshot-btn')) {
             await cdp.click('.history-panel [role="alert"] .snapshot-btn')
             result.snapshotListRetryAfterOfflineReload = true
@@ -262,6 +265,36 @@ async function main() {
         assert.ok(cdp.requests.some(request => request.method === 'POST' && request.pathname.endsWith('/restore')), 'UI did not use server restore')
         assert.equal(cdp.errors.length, 0, 'Uncaught renderer exceptions')
         result.canonicalLoginRequest = true; result.uncaughtRendererExceptions = cdp.errors; result.requests = cdp.requests
+
+        // Restart the whole packaged application and its bundled backend, not
+        // just the renderer. Reuse only this test's isolated profile/data.
+        provider.disconnect()
+        // Closing Chromium can close its CDP transport before an RPC reply.
+        // The owned process exit is the actual shutdown completion signal.
+        void cdp.call('Browser.close').catch(() => undefined)
+        await until(() => child.exitCode !== null, 'first packaged process exits')
+        assert.equal(child.exitCode, 0, 'First packaged application did not exit normally')
+        cdp.close(); cdp = null
+        child = spawn(executable, launchArgs, { env, stdio: ['ignore', output, output], windowsHide: false })
+        await until(async () => (await fetch(`${base}/health`)).ok, 'bundled backend after application restart')
+        const restartedAccount = await api('POST', '/auth/login', { username, password })
+        assert.ok((await api('GET', `/rooms/${room.id}`, undefined, restartedAccount.access_token)).room, 'SQLite room did not survive restart')
+        const persistedAssets = await api('GET', `/rooms/${room.id}/assets`, undefined, restartedAccount.access_token)
+        assert.ok((persistedAssets.assets || persistedAssets).length > 0, 'Attachment catalogue did not survive restart')
+        provider.connect()
+        await until(() => provider.synced && observer.getMap('nodes').size === before + 1, 'independent Yjs document after backend restart')
+        const restartedPage = await until(async () => (await (await fetch(`http://127.0.0.1:${debugPort}/json/list`)).json()).find(target => target.type === 'page' && target.url.startsWith('file:')), 'restarted packaged renderer')
+        const restartedSocket = new WebSocket(restartedPage.webSocketDebuggerUrl)
+        await new Promise((resolve, reject) => { restartedSocket.once('open', resolve); restartedSocket.once('error', reject) })
+        cdp = new CDP(restartedSocket)
+        await cdp.call('Runtime.enable'); await cdp.call('Page.enable'); await cdp.call('Page.bringToFront')
+        await until(() => cdp.evaluate(`Boolean(window.__CONSTELLA_STARTUP__?.snapshot().marks.interactive) && document.querySelectorAll('.node-content-overlay').length === ${before + 1}`), 'remembered room after whole application restart')
+        assert.equal(await cdp.evaluate('window.__CONSTELLA_STARTUP__.snapshot().intro'), true, 'Full application restart must replay the shared intro')
+        await until(() => cdp.evaluate('Array.from(document.querySelectorAll(".image-renderer img")).some(image=>image.complete&&image.naturalWidth>0)'), 'persisted image decoded after application restart')
+        assert.equal(cdp.errors.length, 0, 'Restarted renderer exceptions')
+        await cdp.screenshot('05-application-restart-persistence')
+        result.sqliteLeveldbAssetsAfterApplicationRestart = true
+        result.rememberedRoomWithIntroAfterApplicationRestart = true
         result.passed = true
     } catch (error) {
         if (cdp) { await cdp.screenshot('failure').catch(() => {}); result.visibleTextOnFailure = await cdp.evaluate('document.body.innerText.slice(0,4000)').catch(() => '') }

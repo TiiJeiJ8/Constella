@@ -60,7 +60,7 @@ export function resolveImageViewerAsset(
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { CloseIcon, CopyIcon, FullscreenIcon, ZoomInIcon, ZoomOutIcon } from 'tdesign-icons-vue-next'
+import { CloseIcon, CopyIcon, FullscreenIcon, ZoomInIcon, ZoomOutIcon } from '@/components/icons'
 import { apiService } from '@/services/api'
 import { imageCacheService } from '@/services/imageCache'
 import { getUserId } from '@/utils/storage'

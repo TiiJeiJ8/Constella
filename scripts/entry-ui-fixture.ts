@@ -6,6 +6,7 @@ import { i18n } from '../src/locales'
 import { apiService, type ApiResponse } from '../src/services/api'
 import { setTheme } from '../src/utils/theme'
 import type { DiscoveredServer } from '../src/utils/discoveredServer'
+import type { BackendStatus } from '../src/types/startup'
 import '../src/style.css'
 
 type Method = 'login' | 'register' | 'health' | 'discovery'
@@ -20,6 +21,7 @@ interface MountOptions {
     serverUrl?: string
     playIntro?: boolean
     settings?: Record<string, unknown>
+    backendStatus?: BackendStatus
 }
 
 const syntheticAvatar = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100" viewBox="0 0 100 100"><rect width="100" height="100" fill="#dbeafe"/><path d="M12 100c1-28 20-39 38-39s37 11 38 39" fill="#667eea"/><circle cx="50" cy="41" r="24" fill="#f4c7a4"/><path d="M25 40C19 7 76 3 76 42L65 24 38 25z" fill="#374151"/><circle cx="42" cy="42" r="2"/><circle cx="58" cy="42" r="2"/><path d="M43 53q7 5 14 0" fill="none" stroke="#8b4a39" stroke-width="2"/></svg>')}`
@@ -48,6 +50,7 @@ let app: App | null = null
 let host: HTMLElement | null = null
 let servers = structuredClone(exampleServers)
 let activeScenario: Partial<Record<Method, Behavior>> = {}
+let backendListener: ((status: BackendStatus) => void) | undefined
 const waiting: Array<{ method: Method; resolve: (result: any) => void }> = []
 
 const success = (): ApiResponse => ({
@@ -94,6 +97,7 @@ async function settle() {
 }
 function unmount() {
     app?.unmount(); app = null
+    backendListener = undefined
     host?.remove(); host = null
 }
 function resetStats() {
@@ -129,6 +133,11 @@ async function mount(view: 'login' | 'home', options: MountOptions = {}) {
     else fixtureWindow.electron = {
         minimize() {}, toggleMaximize() {}, close() {},
         openExternal(url: string) { stats.external.push(url) },
+        getBackendStatus() { return Promise.resolve(options.backendStatus ?? { phase: 'disabled', generation: 'fixture', changedAt: 0 }) },
+        onBackendStatus(listener: (status: BackendStatus) => void) {
+            backendListener = listener
+            return () => { if (backendListener === listener) backendListener = undefined }
+        },
         discoverLanServers(timeoutMs?: number) { stats.discovery.push(timeoutMs); return invoke('discovery') }
     }
     host = document.createElement('div'); host.id = 'app'; document.body.append(host)
@@ -154,6 +163,7 @@ async function release(method: Method = 'login', value?: Behavior) {
 const fixture = {
     mount, scenario, release, stats, unmount, settle,
     setServers(value: DiscoveredServer[]) { servers = structuredClone(value) },
+    async backendStatus(value: BackendStatus) { backendListener?.(value); await settle() },
     pending() { return waiting.map(entry => entry.method) },
     examples: { servers: exampleServers, avatar: syntheticAvatar }
 }

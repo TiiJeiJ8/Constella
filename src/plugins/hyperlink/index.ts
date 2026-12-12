@@ -1,9 +1,10 @@
+import { defineAsyncComponent } from 'vue'
 /**
  * Hyperlink 节点插件
  */
 import type { NodePlugin, PluginI18nMessages } from '../index'
-import HyperlinkRenderer from './HyperlinkRenderer.vue'
-import HyperlinkEditor from './HyperlinkEditor.vue'
+const HyperlinkRenderer = defineAsyncComponent(() => import('./HyperlinkRenderer.vue'))
+const HyperlinkEditor = defineAsyncComponent(() => import('./HyperlinkEditor.vue'))
 import { manifest } from './manifest'
 
 export const pluginI18n: PluginI18nMessages = {

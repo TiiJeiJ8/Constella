@@ -217,6 +217,7 @@
 </script>
 
 <script setup>
+import { Stage as VStage, Layer as VLayer, Line as VLine, Group as VGroup, Ellipse as VEllipse, Rect as VRect, Label as VLabel, Tag as VTag, Text as VText, Transformer as VTransformer } from 'vue-konva'
 import { ref, computed, onMounted, onUnmounted, watch, nextTick } from 'vue'
 import { useI18n } from 'vue-i18n'
 import Konva from 'konva'

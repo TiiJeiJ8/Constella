@@ -1,8 +1,9 @@
+import { defineAsyncComponent } from 'vue'
 /**
  * 空白节点插件
  */
 import type { NodePlugin, PluginI18nMessages } from '../index'
-import BlankRenderer from './BlankRenderer.vue'
+const BlankRenderer = defineAsyncComponent(() => import('./BlankRenderer.vue'))
 import { manifest } from './manifest'
 
 export const pluginI18n: PluginI18nMessages = {

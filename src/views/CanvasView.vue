@@ -202,7 +202,8 @@
             </Transition>
         </div>
 
-        <MarkdownNodeEditorModalNext
+        <LazyNodeEditor
+            kind="markdown"
             v-if="isRoomReady && editingNode && editingNode.content?.kind === 'markdown'"
             :node-id="editingNode.id"
             :content="editingNode.content"
@@ -218,7 +219,8 @@
             @close="handleCloseEditor"
         />
 
-        <TextNodeEditorModalNext
+        <LazyNodeEditor
+            kind="text"
             v-else-if="isRoomReady && editingNode && editingNode.content?.kind === 'text'"
             :node-id="editingNode.id"
             :content="editingNode.content"
@@ -369,13 +371,12 @@ import ImageViewer, { resolveImageViewerAsset, type ImageViewerAsset } from '@/c
 import NodeContentOverlay from '@/components/canvas/NodeContentOverlay.vue'
 import NodeHoverPreview from '@/components/canvas/NodeHoverPreview.vue'
 import PerformancePanel from '@/components/canvas/PerformancePanel.vue'
-import TextNodeEditorModalNext from '@/components/canvas/TextNodeEditorModalNext.vue'
 import MembersPanel from '@/components/canvas/MembersPanel.vue'
 import RoomSettingsPanel from '@/components/canvas/RoomSettingsPanel.vue'
 import InputDialog from '@/components/base/InputDialog.vue'
 import ChatPanel from '@/components/canvas/ChatPanel.vue'
 import ChatBubbleContainer from '@/components/canvas/ChatBubbleContainer.vue'
-import { loadMarkdownEditorNext, scheduleMarkdownEditorWarmup } from '@/utils/markdownEditorWarmup'
+import { scheduleMarkdownEditorWarmup } from '@/utils/markdownEditorWarmup'
 import { getSelectionObjects, remapSelectionEdges, type CanvasObjectSelection } from '@/utils/canvasClipboard'
 import { buildNodeOcclusionIndex } from '@/utils/nodeOcclusionMask'
 import { findMindmapCanvasPosition, getCanvasWorldCenter, type MindmapPoint } from '@/utils/mindmapCanvasPlacement'
@@ -396,7 +397,7 @@ const props = defineProps({
 const emit = defineEmits(['navigate'])
 const { t } = useI18n()
 const toast = useToast()
-const MarkdownNodeEditorModalNext = defineAsyncComponent(loadMarkdownEditorNext)
+import LazyNodeEditor from '@/components/canvas/LazyNodeEditor.vue'
 const MindmapCanvas = defineAsyncComponent(() => import('@/features/mindmap/MindmapCanvas.vue'))
 
 type WorkspaceMode = 'canvas' | 'mindmap'
@@ -1559,10 +1560,14 @@ function observeCanvasArea(element: HTMLElement | null) {
 // after this view's onMounted hook has already run.
 watch(canvasAreaRef, observeCanvasArea, { flush: 'post' })
 
+let cancelEditorWarmup: (() => void) | undefined
+let cancelStartupReveal: (() => void) | undefined
 onMounted(() => {
     window.addEventListener('settings-updated', handleSettingsUpdated)
     appPreferences.value = readCanvasAppPreferences()
-    scheduleMarkdownEditorWarmup({ delayMs: 250, timeoutMs: 1400 })
+    const warm = () => { cancelEditorWarmup = scheduleMarkdownEditorWarmup({ delayMs: 250, timeoutMs: 1400 }) }
+    if (window.__CONSTELLA_STARTUP__) cancelStartupReveal = window.__CONSTELLA_STARTUP__.whenRevealed(warm)
+    else void nextTick(() => requestAnimationFrame(warm))
 
     updateTheme()
     updateCanvasAreaSize()
@@ -1579,6 +1584,8 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
+    cancelStartupReveal?.()
+    cancelEditorWarmup?.()
     window.removeEventListener('settings-updated', handleSettingsUpdated)
     canvasAreaResizeObserver?.disconnect()
     canvasAreaResizeObserver = null

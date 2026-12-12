@@ -4,6 +4,7 @@ import fs from 'fs'
 import os from 'os'
 import { fileURLToPath } from 'url'
 import { dirname } from 'path'
+import type { BackendStatus, StartupMilestone } from '../src/types/startup'
 import { spawn, ChildProcess } from 'child_process'
 import Bonjour, { Service } from 'bonjour-service'
 import {
@@ -151,6 +152,49 @@ interface DevelopmentPluginWatchEventPayload {
 
 let mainWindow: BrowserWindow | null = null
 let serverProcess: ChildProcess | null = null
+let startupIntroClaimed = false
+let backendGeneration = 0
+let backendStatus: BackendStatus = { phase: 'stopped', generation: '', changedAt: Date.now() }
+const startupProcessAt = performance.now()
+const startupMetrics: Record<string, number> = {}
+
+function setBackendStatus(status: Omit<BackendStatus, 'changedAt'>) {
+    backendStatus = { ...status, changedAt: Date.now() }
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('backend-status-changed', backendStatus)
+}
+
+function assertMainFrame(event: Electron.IpcMainInvokeEvent | Electron.IpcMainEvent) {
+    if (!mainWindow || mainWindow.isDestroyed() || event.sender !== mainWindow.webContents || event.senderFrame !== mainWindow.webContents.mainFrame) {
+        throw new Error('Main window frame required')
+    }
+}
+
+ipcMain.handle('startup-shell-ready', event => {
+    assertMainFrame(event)
+    const playIntro = !startupIntroClaimed
+    startupIntroClaimed = true
+    if (mainWindow && !mainWindow.isVisible()) {
+        mainWindow.show()
+        startupMetrics.windowShown = performance.now() - startupProcessAt
+    }
+    return { playIntro }
+})
+ipcMain.on('startup-milestone', (event, payload: { name?: StartupMilestone; rendererMs?: number }) => {
+    try { assertMainFrame(event) } catch { return }
+    const names: StartupMilestone[] = ['shellVisible', 'animationStarted', 'animationFinished', 'targetPresentable', 'interactive']
+    if (!payload || !names.includes(payload.name!) || !Number.isFinite(payload.rendererMs) || payload.rendererMs! < 0) return
+    startupMetrics[payload.name!] = performance.now() - startupProcessAt
+    console.info('[Startup]', payload.name, JSON.stringify({ processMs: startupMetrics[payload.name!], rendererMs: payload.rendererMs }))
+    if (payload.name === 'interactive' && process.env.VITE_DEV_SERVER_URL && process.env.CONSTELLA_STARTUP_TEST !== 'true') {
+        mainWindow?.webContents.openDevTools()
+    }
+})
+ipcMain.handle('backend-status', event => { assertMainFrame(event); return backendStatus })
+ipcMain.handle('backend-retry', event => {
+    assertMainFrame(event)
+    if (!serverProcess && backendStatus.phase !== 'disabled') startBackendServer()
+    return backendStatus
+})
 const developmentPluginDiagnostics = new Map<string, PluginDiagnosticRecord>()
 const developmentPluginWatchers = new Map<string, fs.FSWatcher>()
 const developmentPluginWatchDebounceTimers = new Map<string, NodeJS.Timeout>()
@@ -971,6 +1015,7 @@ function createWindow() {
     const constraints = getWindowSizeConstraints(primaryDisplay)
 
     mainWindow = new BrowserWindow({
+        show: false,
         width: constraints.defaultWidth,
         height: constraints.defaultHeight,
         minWidth: constraints.minWidth,
@@ -988,17 +1033,33 @@ function createWindow() {
         }
     })
 
-    if (process.env.VITE_DEV_SERVER_URL) {
-        mainWindow.loadURL(process.env.VITE_DEV_SERVER_URL)
-        mainWindow.webContents.openDevTools()
-    } else {
-        mainWindow.loadFile(path.join(__dirname, '../dist/index.html'))
-    }
+    const window = mainWindow
+    startupMetrics.windowCreated = performance.now() - startupProcessAt
+    const load = () => process.env.VITE_DEV_SERVER_URL
+        ? window.loadURL(process.env.VITE_DEV_SERVER_URL)
+        : window.loadFile(path.join(__dirname, '../dist/index.html'))
+    window.webContents.on('did-fail-load', (_event, code, _description, _url, isMainFrame) => {
+        if (!isMainFrame || code === -3 || window.isDestroyed()) return
+        // A local same-window fallback also works when the Vite server is unavailable.
+        const html = '<!doctype html><meta charset="utf-8"><title>Constella</title><style>body{font:16px system-ui;background:#f5f7fa;color:#334155;display:grid;place-content:center;height:95vh}button{padding:12px}</style><h1>Constella</h1><p>工作区未能加载 / Unable to load the workspace</p><button onclick="window.electron.retryMainDocument()">重试 / Retry</button>'
+        void window.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`)
+        window.show()
+    })
+    window.webContents.on('render-process-gone', () => { if (!window.isDestroyed()) void load().catch(() => undefined) })
+    void load().catch(error => console.warn('[Startup] Main document load failed:', error))
 
     mainWindow.on('closed', () => {
         mainWindow = null
     })
 }
+
+ipcMain.handle('startup-retry-document', event => {
+    assertMainFrame(event)
+    if (!mainWindow?.webContents.getURL().startsWith('data:text/html')) return
+    return process.env.VITE_DEV_SERVER_URL
+        ? mainWindow.loadURL(process.env.VITE_DEV_SERVER_URL)
+        : mainWindow.loadFile(path.join(__dirname, '../dist/index.html'))
+})
 
 function isIPv4Address(value: string): boolean {
     return /^(\d{1,3}\.){3}\d{1,3}$/.test(value)
@@ -1670,6 +1731,9 @@ ipcMain.handle('remove-development-plugin', async (_event, pluginId: string) => 
 })
 
 function startBackendServer() {
+    if (serverProcess) return
+    const generation = String(++backendGeneration)
+    setBackendStatus({ phase: 'starting', generation })
     const isDev = process.env.VITE_DEV_SERVER_URL !== undefined
     const appVersion = app.getVersion()
 
@@ -1689,7 +1753,7 @@ function startBackendServer() {
         serverPath = path.join(parentDir, 'dist', 'server.js')
         command = 'node'
         args = [serverPath]
-        serverCwd = parentDir
+        serverCwd = process.env.CONSTELLA_BACKEND_CWD ? ensureDir(path.resolve(process.env.CONSTELLA_BACKEND_CWD)) : parentDir
         serverEnv = {
             ...process.env,
             NODE_ENV: 'development',
@@ -1705,6 +1769,8 @@ function startBackendServer() {
         if (fs.existsSync(serverJsPath)) {
             serverPath = serverJsPath
             if (!bundledNodePath) {
+                setBackendStatus({ phase: 'failed', generation, code: 'RUNTIME_MISSING' })
+                logStream.end()
                 console.error('[Electron] Bundled Node runtime not found at:', expectedNodePath)
                 showBundledRuntimeMissingError(expectedNodePath, serverJsPath)
                 return
@@ -1721,6 +1787,8 @@ function startBackendServer() {
                 PATH: `${path.dirname(bundledNodePath)}${path.delimiter}${process.env.PATH || ''}`
             }
         } else {
+            setBackendStatus({ phase: 'failed', generation, code: 'SCRIPT_MISSING' })
+            logStream.end()
             console.error('[Electron] Backend script not found at:', serverJsPath)
             return
         }
@@ -1735,10 +1803,29 @@ function startBackendServer() {
 
     try {
         serverProcess = spawn(command, args, {
-            stdio: ['ignore', 'pipe', 'pipe'],
+            stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
             detached: false,
             cwd: serverCwd,
-            env: serverEnv
+            env: { ...serverEnv, CONSTELLA_BACKEND_GENERATION: generation },
+            windowsHide: true
+        })
+        const child = serverProcess
+        child.on('message', (message: unknown) => {
+            if (serverProcess !== child || !message || typeof message !== 'object') return
+            const value = message as Record<string, unknown>
+            if (value.generation !== generation) return
+            if (value.type === 'constella-backend-ready' && Number.isInteger(value.port) && Number(value.port) > 0 && Number(value.port) <= 65535 && typeof value.apiPrefix === 'string' && typeof value.websocketPath === 'string') {
+                setBackendStatus({
+                    phase: 'ready', generation, host: '127.0.0.1', port: Number(value.port), apiPrefix: value.apiPrefix, websocketPath: value.websocketPath,
+                    instanceId: typeof value.instanceId === 'string' ? value.instanceId : undefined,
+                    serverName: typeof value.serverName === 'string' ? value.serverName : undefined,
+                    version: typeof value.version === 'string' ? value.version : undefined
+                })
+                startupMetrics.backendReady = performance.now() - startupProcessAt
+                console.info('[Startup] backendReady', startupMetrics.backendReady)
+            } else if (value.type === 'constella-backend-failed') {
+                setBackendStatus({ phase: 'failed', generation, code: typeof value.code === 'string' ? value.code.slice(0, 100) : 'STARTUP_FAILED' })
+            }
         })
 
         if (!serverProcess || !serverProcess.pid) {
@@ -1759,15 +1846,28 @@ function startBackendServer() {
         })
 
         serverProcess.on('error', (error) => {
+            if (serverProcess === child) {
+                setBackendStatus({ phase: 'failed', generation, code: (error as NodeJS.ErrnoException).code || 'SPAWN_FAILED' })
+                if (!child.pid) serverProcess = null
+            }
+            logStream.end()
             console.error('[Electron] Failed to start backend server:', error)
         })
 
         serverProcess.on('exit', (code, signal) => {
+            if (serverProcess === child) {
+                serverProcess = null
+                setBackendStatus({ phase: code === 0 ? 'stopped' : 'failed', generation, code: code === 0 ? undefined : 'PROCESS_EXIT' })
+            }
+            logStream.end()
             console.warn(`[Electron] Backend server exited with code ${code} and signal ${signal}`)
         })
 
-        console.log('[Electron] Backend server started successfully')
+        console.log('[Electron] Backend spawned; waiting for initialization IPC')
     } catch (error) {
+        setBackendStatus({ phase: 'failed', generation, code: 'SPAWN_FAILED' })
+        serverProcess = null
+        logStream.end()
         console.error('[Electron] Error starting backend:', error)
     }
 }
@@ -1776,15 +1876,13 @@ app.whenReady().then(() => {
     if (process.env.SKIP_BACKEND !== 'true') {
         startBackendServer()
     } else {
+        setBackendStatus({ phase: 'disabled', generation: '' })
         console.log('[Electron] Backend startup skipped (SKIP_BACKEND=true)')
     }
 
     void syncDevelopmentPluginWatchers()
 
-    const delay = process.env.SKIP_BACKEND === 'true' ? 0 : 1000
-    setTimeout(() => {
-        createWindow()
-    }, delay)
+    createWindow()
 
     app.on('activate', () => {
         if (BrowserWindow.getAllWindows().length === 0) {

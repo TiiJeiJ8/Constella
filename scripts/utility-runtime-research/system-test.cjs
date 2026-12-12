@@ -1,0 +1,33 @@
+require('./guard.cjs')
+const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict'),{createRequire}=require('node:module')
+const {app,utilityProcess}=require('electron')
+const out=__dirname,runtime=path.join(out,'runtime'),data=path.join(out,'system-data')
+const load=createRequire(path.resolve(out,'../../../../server/package.json'))
+const Y=load('yjs'),{WebsocketProvider}=load('y-websocket'),WebSocket=load('ws')
+const wrapper=path.join(out,'backend-wrapper.cjs'),config=path.join(data,'config')
+fs.mkdirSync(config,{recursive:true})
+fs.writeFileSync(path.join(config,'production.yaml'),`database:\n  type: sqlite\n  sqlite:\n    filepath: ./sqlite.db\nyjs:\n  persistence:\n    type: leveldb\n    leveldbPath: ./yjs\n`)
+fs.writeFileSync(wrapper,`process.send=message=>process.parentPort.postMessage(message);process.connected=true;process.parentPort.on('message',event=>{if(event.data?.type==='shutdown')process.emit('SIGTERM')});require(${JSON.stringify(path.join(runtime,'dist/server.js'))});`)
+const report={at:new Date().toISOString(),mode:'isolated utilityProcess real backend',starts:[],checks:[]}
+const env={...process.env,NODE_ENV:'production',PORT:'0',CONSTELLA_BACKEND_GENERATION:'utility-research',CONSTELLA_CONFIG_DIR:config,CONSTELLA_USER_CONFIG_DIR:data,JWT_SECRET:require('node:crypto').randomBytes(48).toString('hex'),CORS_ORIGIN:'null',LOG_LEVEL:'error',DB_MAINTENANCE_ENABLED:'false',CONSTELLA_SERVER_NAME:'Constella utility research'}
+let child,provider,document
+const wait=async(check,label)=>{const end=Date.now()+20000;while(Date.now()<end){if(await check())return;await new Promise(r=>setTimeout(r,30))}throw Error('Timeout '+label)}
+async function start(){const at=performance.now();child=utilityProcess.fork(wrapper,[],{cwd:data,env,stdio:'pipe',serviceName:'Constella utility research'});child.stderr.on('data',b=>fs.appendFileSync(path.join(out,'backend.log'),b));child.stdout.on('data',b=>fs.appendFileSync(path.join(out,'backend.log'),b));return new Promise((resolve,reject)=>{const timer=setTimeout(()=>reject(Error('Backend did not report ready')),20000);child.on('message',message=>{if(message.type==='constella-backend-ready'){clearTimeout(timer);report.starts.push({readyMs:performance.now()-at,pid:child.pid});resolve('http://127.0.0.1:'+message.port)}else if(message.type==='constella-backend-failed'){clearTimeout(timer);reject(Error(JSON.stringify(message)))}});child.on('exit',code=>{clearTimeout(timer);reject(Error('Early exit '+code))})})}
+async function stop(){const current=child;child=null;await new Promise((resolve,reject)=>{const timer=setTimeout(()=>{current.kill();reject(Error('Graceful shutdown timed out'))},12000);current.once('exit',code=>{clearTimeout(timer);code===0?resolve():reject(Error('Shutdown exit '+code))});current.postMessage({type:'shutdown'})})}
+let origin,token,roomId
+async function request(route,method='GET',body){const response=await fetch(origin+'/api/v1'+route,{method,headers:{...(token?{Authorization:'Bearer '+token}:{}),...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{})});const result=await response.json();assert.ok(response.ok,route+' '+JSON.stringify(result));return result.data}
+async function connect(){const relay=await request('/rooms/'+roomId+'/relay-token','POST',{}),state=await request('/rooms/'+roomId+'/collaboration-state');document=new Y.Doc();provider=new WebsocketProvider(origin.replace(/^http/,'ws')+'/ws',roomId,document,{WebSocketPolyfill:WebSocket,disableBc:true,params:{token:relay.relay_token,protocol:'1',generation:String(state.generation)}});provider.messageHandlers[4]=()=>{};await wait(()=>provider.synced,'WebSocket sync')}
+function disconnect(){provider?.destroy();document?.destroy();provider=null;document=null}
+app.whenReady().then(async()=>{
+  try{
+    origin=await start();assert.equal((await fetch(origin+'/health')).ok,true);report.checks.push('real HTTP ready after SQLite + LevelDB initialization')
+    const account=await request('/auth/register','POST',{username:'utility-research-user',email:'utility-research@example.invalid',password:'Synthetic-Utility-Password-Only'});token=account.access_token
+    const room=await request('/rooms','POST',{name:'Utility isolated room'});roomId=room.room.id;report.checks.push('registration, authentication and SQLite room create')
+    await connect();const node=new Y.Map(),content=new Y.Map();content.set('kind','text');node.set('x',10);node.set('y',20);node.set('width',180);node.set('height',120);node.set('content',content);const text=new Y.Text();text.insert(0,'utility persisted document');node.set('contentText',text);document.getMap('nodes').set('utility-node',node);await new Promise(r=>setTimeout(r,250));report.checks.push('real authorized WebSocket and Yjs write')
+    const sharp=createRequire(path.join(runtime,'package.json'))('sharp'),png=await sharp({create:{width:12,height:8,channels:4,background:{r:1,g:2,b:3,alpha:1}}}).png().toBuffer(),form=new FormData();form.append('file',new Blob([png],{type:'image/png'}),'probe.png');const uploaded=await fetch(origin+'/api/v1/rooms/'+roomId+'/assets',{method:'POST',headers:{Authorization:'Bearer '+token},body:form});assert.equal(uploaded.ok,true,await uploaded.text());const assets=await request('/rooms/'+roomId+'/assets');assert.ok(assets.assets?.length||assets.length);report.checks.push('real PNG upload and native WebP preview')
+    const before=app.getAppMetrics().find(metric=>metric.pid===child.pid);report.utilityMetric=before?{type:before.type,memory:before.memory}:null
+    disconnect();await stop();report.checks.push('parentPort shutdown adapter drains backend and exits zero')
+    origin=await start();const login=await request('/auth/login','POST',{username:'utility-research-user',password:'Synthetic-Utility-Password-Only'});token=login.access_token;assert.ok((await request('/rooms/'+roomId)).room);await connect();assert.equal(document.getMap('nodes').get('utility-node').get('contentText').toString(),'utility persisted document');const again=await request('/rooms/'+roomId+'/assets');assert.ok(again.assets?.length||again.length);report.checks.push('SQLite, LevelDB Yjs and upload files persist across utility process restart')
+    disconnect();await stop();report.passed=true;fs.writeFileSync(path.join(out,'system-result.json'),JSON.stringify(report,null,2));console.log(JSON.stringify(report,null,2));app.exit(0)
+  }catch(error){disconnect();child?.kill();report.passed=false;report.failure=String(error.stack||error);fs.writeFileSync(path.join(out,'system-result.json'),JSON.stringify(report,null,2));console.error(report.failure);app.exit(1)}
+})

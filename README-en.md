@@ -46,7 +46,7 @@ Constella focuses on structured thinking with an infinite canvas and a Graph vie
 | Plugin-based nodes      | Text, Markdown, Image, Hyperlink, and more, with support for importing node plugins         |
 | Room permissions        | Defined member roles and collaboration boundaries                                           |
 | Languages and themes    | Chinese and English, with light and dark themes                                             |
-| Data persistence        | IndexedDB on the Web and electron-store on desktop                                          |
+| Data persistence        | localStorage / IndexedDB; desktop backend uses SQLite / LevelDB |
 
 ## Quick Start
 

@@ -34,7 +34,7 @@ async function main() {
     const log = fs.openSync(path.join(evidence, 'runtime.log'), 'w')
     const viteSource = `import {createServer} from 'vite'; import vue from '@vitejs/plugin-vue'; import path from 'node:path';
     const page={name:'isolated-entry-ui',configureServer(server){server.middlewares.use('/__entry',(_req,res)=>{res.setHeader('Content-Type','text/html');res.end('<!doctype html><html><head><meta charset="utf-8"></head><body><script type="module" src="/scripts/entry-ui-fixture.ts"></script></body></html>')})}};
-    const server=await createServer({configFile:false,cacheDir:'.cache/entry-ui/vite-deps',plugins:[page,vue()],resolve:{alias:{'@':path.resolve('src'),'@muyajs/core':path.resolve('vendor/muya/src/index.ts')}},optimizeDeps:{entries:['scripts/entry-ui-fixture.ts']},define:{__APP_VERSION__:JSON.stringify('v1.4.4')},server:{host:'127.0.0.1',port:${vitePort},strictPort:true}});await server.listen();`
+    const server=await createServer({configFile:false,cacheDir:'.cache/entry-ui/vite-deps',plugins:[page,vue()],resolve:{alias:{'@':path.resolve('src'),'@muyajs/core':path.resolve('vendor/muya/src/index.ts')}},optimizeDeps:{entries:['scripts/entry-ui-fixture.ts']},define:{__APP_VERSION__:JSON.stringify('v1.4.4')},server:{host:'127.0.0.1',port:${vitePort},strictPort:true,watch:{ignored:['**/.cache/**','**/release/**','**/dist-electron/**','**/.npm-cache/**','**/.electron-server-runtime*/**','**/.electron-node-runtime*/**']}}});await server.listen();`
     const vite = spawn(process.execPath, ['--input-type=module', '-e', viteSource], { cwd: root, windowsHide: true, stdio: ['ignore', log, log] })
     const mainFile = path.join(evidence, 'electron-entry.cjs')
     fs.writeFileSync(mainFile, `const {app,BrowserWindow}=require('electron');app.disableHardwareAcceleration();let win;app.whenReady().then(()=>{win=new BrowserWindow({show:false,width:1280,height:800,webPreferences:{offscreen:true,backgroundThrottling:false}});win.loadURL('http://127.0.0.1:${vitePort}/__entry')});app.on('window-all-closed',()=>app.quit());`)
@@ -97,6 +97,37 @@ async function main() {
         const popup = () => evaluate('Boolean(document.querySelector(".server-discovery-popover__surface.is-positioned"))')
         const a = '.discovery-pill[data-server-id="fixture-studio"]', b = '.discovery-pill[data-server-id="fixture-workshop"]'
         const hoverOpen = async (selector = a) => { await move(5, 100); await delay(170); await hover(selector); await until(popup, 'hover popup'); await delay(170) }
+
+        await test('embedded ready and LAN discovery identify one server across both arrival orders', async () => {
+            const local = { id: 'fixture-local-instance', instanceId: 'fixture-local-instance', name: 'Fixture Desktop', version: '1.4.4', host: '192.0.2.10', port: 3000, url: 'http://192.0.2.10:3000', apiPrefix: '/api/v1', websocketPath: '/ws', addresses: ['192.0.2.10'], discoveredAt: '2026-12-12T00:00:00Z' }
+            // Same port/name/version on a different device must stay distinct.
+            const remote = { ...local, id: 'fixture-remote-instance', instanceId: 'fixture-remote-instance', host: '192.0.2.11', url: 'http://192.0.2.11:3000', addresses: ['192.0.2.11'] }
+            const ready = { phase: 'ready', generation: 'fixture-1', changedAt: 1, host: '127.0.0.1', port: 3000, apiPrefix: '/api/v1', websocketPath: '/ws', instanceId: local.instanceId, serverName: local.name, version: local.version }
+            observations.discoveryIdentity = { local, remote, ready }
+            for (const readyFirst of [true, false]) {
+                await mount('home', { servers: [local, remote], backendStatus: readyFirst ? ready : undefined, serverUrl: 'http://192.0.2.99:3000' })
+                if (!readyFirst) await evaluate(`window.__entryTest.backendStatus(${JSON.stringify(ready)})`)
+                await check('document.querySelectorAll(".discovery-pill").length===2', 'same backend is duplicated between ready IPC and LAN discovery')
+                await check('document.querySelector(".server-input").value==="http://192.0.2.99:3000"', 'ready/discovery replaced the user address')
+                const names = await evaluate('[...document.querySelectorAll(".discovery-pill-name")].map(e=>e.textContent.trim())')
+                assert.deepEqual(names, [local.name, remote.name])
+                await evaluate('document.querySelector(".refresh-icon-btn").click();window.__entryTest.settle()')
+                await check('document.querySelectorAll(".discovery-pill").length===2&&!window.__entryTest.stats.health.length', 'refresh duplicated a server or caused a connection check')
+                const own = '.discovery-pill[data-server-id="fixture-local-instance"]'
+                await hoverOpen(own)
+                await check('document.querySelector(".server-discovery-popover").textContent.includes("fixture-local-instance")', 'popup did not show the real server identity')
+                await evaluate(`document.querySelector(${JSON.stringify(own)}).click()`)
+                await check('document.querySelector(".server-input").value==="http://127.0.0.1:3000"', 'local connection should use loopback')
+                await evaluate(`window.__entryTest.backendStatus(${JSON.stringify({ ...ready, phase: 'failed' })})`)
+                await check('document.querySelectorAll(".discovery-pill").length===2', 'backend status removed distinct LAN results')
+                await evaluate(`window.__entryTest.backendStatus(${JSON.stringify(ready)})`)
+                await check('document.querySelectorAll(".discovery-pill").length===2', 'ready retry created another duplicate')
+            }
+            await mount('home', { servers: [local], backendStatus: ready })
+            await check('document.querySelectorAll(".discovery-pill").length===1', 'one real server must produce exactly one pill')
+            await hoverOpen('.discovery-pill[data-server-id="fixture-local-instance"]')
+            await screenshot('home-embedded-and-lan-unified')
+        })
 
         for (const item of [
             [1280,800,false,'zh-CN','light'],[1280,800,true,'zh-CN','light'],[1100,700,true,'zh-CN','light'],[900,600,true,'zh-CN','light'],[390,744,true,'en-US','dark'],[320,568,true,'en-US','light']

@@ -10,6 +10,7 @@ module.exports = function pruneServerRuntime(root, platform = process.platform, 
     }
     let removedBytes = 0
     let removedFiles = 0
+    const removed = []
     const target = `${platform}-${arch}`
     function walk(directory, shouldRemove) {
         if (!fs.existsSync(directory)) return
@@ -23,13 +24,37 @@ module.exports = function pruneServerRuntime(root, platform = process.platform, 
             if (entry.isSymbolicLink()) throw new Error(`Unexpected link in native runtime: ${full}`)
             if (entry.isDirectory()) walk(full, shouldRemove)
             else if (!/license|copying|copyright|notice/i.test(entry.name) && shouldRemove(full)) {
-                removedBytes += fs.statSync(full).size
+                const bytes = fs.statSync(full).size
+                removedBytes += bytes
+                removed.push({ path: path.relative(expected, full).replace(/\\/g, '/'), bytes })
                 fs.unlinkSync(full)
                 removedFiles++
             }
         }
     }
     const modules = path.join(root, 'node_modules')
+    // Strip only non-executable metadata from this disposable production tree.
+    walk(modules, file => /(?:\.d\.ts|\.map)$/.test(file))
+    if (platform === 'win32' && arch === 'x64') {
+        const wasm = path.join(modules, '@img/sharp-wasm32')
+        walk(wasm, () => true)
+        // Keep emnapi if any remaining production package declares it.
+        let otherConsumer = false
+        const inspect = directory => {
+            if (!fs.existsSync(directory)) return
+            for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
+                const full = path.join(directory, entry.name)
+                if (entry.isSymbolicLink()) throw new Error(`Unexpected linked package: ${full}`)
+                if (entry.isDirectory()) inspect(full)
+                else if (entry.name === 'package.json' && !full.startsWith(wasm + path.sep)) {
+                    const pkg = JSON.parse(fs.readFileSync(full, 'utf8'))
+                    if (pkg.dependencies?.['@emnapi/runtime'] || pkg.optionalDependencies?.['@emnapi/runtime']) otherConsumer = true
+                }
+            }
+        }
+        inspect(modules)
+        if (!otherConsumer) walk(path.join(modules, '@emnapi/runtime'), () => true)
+    }
     // Backend declarations/maps are not executed by the bundled Node process.
     walk(path.join(root, 'dist'), file => /(?:\.d\.ts|\.map)$/.test(file))
     for (const name of ['better-sqlite3', 'classic-level']) {
@@ -58,5 +83,10 @@ module.exports = function pruneServerRuntime(root, platform = process.platform, 
         throw new Error(`Missing classic-level prebuild for ${target}`)
     }
     console.log(`[prune-server-runtime] Removed ${removedFiles} development/foreign-platform files (${(removedBytes / 1048576).toFixed(2)} MiB); target=${target}`)
-    return { removedBytes, removedFiles, target }
+    const report = { removedBytes, removedFiles, target, removed }
+    // Outside the runtime payload; each file is counted once as it is deleted.
+    const evidence = path.join(path.dirname(expected), '.cache/startup-optimization')
+    fs.mkdirSync(evidence, { recursive: true })
+    fs.writeFileSync(path.join(evidence, 'runtime-pruning.json'), JSON.stringify(report, null, 2))
+    return report
 }

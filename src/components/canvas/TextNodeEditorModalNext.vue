@@ -81,10 +81,10 @@
 <script setup lang="ts">
 import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, watch, type Ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { CloseIcon, DownloadIcon, RollbackIcon, UploadIcon } from 'tdesign-icons-vue-next'
+import { CloseIcon, DownloadIcon, RollbackIcon, UploadIcon } from '@/components/icons'
 import type { NodeContent } from '@/plugins'
 import { exportDocument, type DocumentExportFormat } from '@/utils/documentExport'
-import { deriveDocumentTitle, sanitizeFilename } from '@/utils/markdownRender'
+import { deriveDocumentTitle, sanitizeFilename } from '@/utils/documentText'
 import { useToast } from '@/utils/useToast'
 import type { ResolvedTextCursor, TextCursor, UserState } from '@/composables/useAwareness'
 import RemoteTextCursorLayer from '@/components/canvas/RemoteTextCursorLayer.vue'

@@ -1,9 +1,10 @@
+import { defineAsyncComponent } from 'vue'
 /**
  * 图片插件
  * 用于在节点中显示图片内容
  */
 import type { NodePlugin, PluginI18nMessages } from '../index'
-import ImageRenderer from './ImageRenderer.vue'
+const ImageRenderer = defineAsyncComponent(() => import('./ImageRenderer.vue'))
 import { manifest } from './manifest'
 
 export const pluginI18n: PluginI18nMessages = {

@@ -1,4 +1,4 @@
-import { buildPrintableDocumentHtml, deriveDocumentTitle, renderMarkdownToHtml, sanitizeFilename, stripMarkdownSyntax } from './markdownRender'
+import { deriveDocumentTitle, sanitizeFilename, stripMarkdownSyntax } from './documentText'
 
 export type ExportableDocumentKind = 'markdown' | 'text'
 export type DocumentExportFormat = 'md' | 'txt' | 'pdf'
@@ -96,6 +96,10 @@ async function exportAsPdf({
     mermaidScalePercent: number
     mermaidDensity: ExportPdfMermaidDensity
 }): Promise<ExportDocumentResult> {
+    const printWindow = window.electron?.exportDocumentPdf ? null : openPrintWindow()
+    if (!window.electron?.exportDocumentPdf && !printWindow) throw new Error('Unable to open print window')
+    try {
+    const { buildPrintableDocumentHtml, renderMarkdownToHtml } = await import('./markdownRender')
     const bodyHtml = kind === 'markdown'
         ? await renderMarkdownToHtml(content, { consumeLeadingTitle: includeTitle ? title : undefined, theme })
         : `<pre class="plain-text-document">${content
@@ -121,7 +125,6 @@ async function exportAsPdf({
         })
     }
 
-    const printWindow = openPrintWindow()
     if (!printWindow) {
         throw new Error('Unable to open print window')
     }
@@ -135,10 +138,8 @@ async function exportAsPdf({
         printWindow.print()
     }, 350)
 
-    return {
-        canceled: false,
-        fileName: buildFilename(fileName, 'pdf')
-    }
+    return { canceled: false, fileName: buildFilename(fileName, 'pdf') }
+    } catch (error) { printWindow?.close(); throw error }
 }
 
 export async function exportDocument(format: DocumentExportFormat, options: ExportDocumentOptions): Promise<ExportDocumentResult> {

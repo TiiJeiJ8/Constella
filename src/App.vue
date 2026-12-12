@@ -1,10 +1,10 @@
 <template>
     <Transition name="slide" mode="out-in">
-        <HomeView v-if="currentView === 'home'" :play-intro="!hasPlayedStartupIntro" @intro-finished="hasPlayedStartupIntro = true" @navigate="handleNavigate" />
-        <LoginView v-else-if="currentView === 'login'" @navigate="handleNavigate" />
-        <RoomWorkspaceView v-else-if="isRoomWorkspace" :subview="currentView" @navigate="handleNavigate" />
-        <CanvasView v-else-if="currentView === 'canvas'" :room-id="currentRoomId" @navigate="handleNavigate" />
-        <AboutView v-else-if="currentView === 'about'" @navigate="handleNavigate" />
+        <component v-if="activeView" :is="activeView" :key="currentView" :subview="currentView" :room-id="currentRoomId" @navigate="handleNavigate" @vue:mounted="handleViewMounted" />
+        <div v-else class="view-loading">
+            <WindowControls />
+            <AsyncContentState :error="viewError" :back="true" @retry="loadCurrentView" @back="handleNavigate('home')" />
+        </div>
     </Transition>
 
     <Toast
@@ -24,13 +24,9 @@
 </template>
 
 <script setup>
-import { computed, ref, onMounted, onUnmounted } from 'vue'
+import { computed, ref, shallowRef, markRaw, watch, nextTick, onMounted, onUnmounted } from 'vue'
 import { useI18n } from 'vue-i18n'
 import HomeView from './views/HomeView.vue'
-import LoginView from './views/LoginView.vue'
-import RoomWorkspaceView from './views/RoomWorkspaceView.vue'
-import CanvasView from './views/CanvasView.vue'
-import AboutView from './views/AboutView.vue'
 import Toast from './components/base/Toast.vue'
 import ToastManager from './components/base/ToastManager.vue'
 import UpdateNotice from './components/base/UpdateNotice.vue'
@@ -40,7 +36,8 @@ import { imageCacheService } from './services/imageCache'
 import { clearAuthStorage, getAccessToken, getRefreshToken, getUserId, setAuthTokens } from './utils/storage'
 import { clearCanvasSession, readCanvasSession, saveCanvasSession } from './utils/canvasSession'
 import { applyStoredTheme } from './utils/theme'
-import { scheduleMarkdownEditorWarmup } from './utils/markdownEditorWarmup'
+import WindowControls from './components/base/WindowControls.vue'
+import AsyncContentState from './components/base/AsyncContentState.vue'
 import {
     getLocalCalendarDate,
     readUpdateReminderPreferences,
@@ -48,18 +45,98 @@ import {
     shouldShowAutomaticUpdateNotice
 } from './utils/releaseUpdates'
 
-const hasPlayedStartupIntro = ref(false)
 const currentView = ref('home')
 const currentRoomId = ref('')
+// Resolve the remembered target before the first child view mounts.
+try {
+    const savedServerUrl = localStorage.getItem('serverUrl')
+    if (!apiService.getBaseUrl() && savedServerUrl) apiService.setBaseUrl(savedServerUrl)
+} catch { /* Storage may be unavailable; keep the normal home flow. */ }
+if (getAccessToken() && getUserId()) {
+    const lastRoomId = readCanvasSession({ serverUrl: apiService.getBaseUrl(), userId: getUserId() })
+    if (lastRoomId) {
+        currentRoomId.value = lastRoomId
+        currentView.value = 'canvas'
+    }
+}
+
 const showToast = ref(false)
 const toastMessage = ref('')
 const toastType = ref('info')
 const toastManagerRef = ref(null)
 const updateNotice = ref(null)
 const { locale } = useI18n()
-const isRoomWorkspace = computed(() => ['rooms', 'recent', 'favorites'].includes(currentView.value))
 const currentLocale = computed(() => locale.value === 'en-US' ? 'en-US' : 'zh-CN')
 const emptyUpdateNotice = { currentVersion: '', latestVersion: '', publishedAt: null, summary: [], releaseTag: '', releaseUrl: '' }
+
+const activeView = shallowRef(null)
+const viewError = shallowRef(null)
+let viewGeneration = 0
+let cancelPresentableCheck = () => {}
+const viewLoaders = {
+    login: () => import('./views/LoginView.vue'),
+    rooms: () => import('./views/RoomWorkspaceView.vue'),
+    recent: () => import('./views/RoomWorkspaceView.vue'),
+    favorites: () => import('./views/RoomWorkspaceView.vue'),
+    canvas: async () => {
+        await (await import('./plugins/register')).registerPlugins()
+        return import('./views/CanvasView.vue')
+    },
+    about: () => import('./views/AboutView.vue')
+}
+async function loadCurrentView() {
+    cancelPresentableCheck()
+    const generation = ++viewGeneration, target = currentView.value
+    viewError.value = null
+    activeView.value = null
+    try {
+        const component = target === 'home' ? HomeView : (await viewLoaders[target]()).default
+        if (generation === viewGeneration) activeView.value = markRaw(component)
+    } catch (error) {
+        if (generation !== viewGeneration) return
+        viewError.value = error
+        window.__CONSTELLA_STARTUP__?.fail(error, loadCurrentView, () => handleNavigate('home'))
+    }
+}
+function handleViewMounted() {
+    cancelPresentableCheck()
+    if (!window.__CONSTELLA_STARTUP__ || document.getElementById('constella-startup')?.hidden) return
+    const target = currentView.value, generation = viewGeneration
+    let observer, resizeObserver, frame = 0, stopped = false
+    const cleanup = () => {
+        stopped = true
+        observer?.disconnect()
+        resizeObserver?.disconnect()
+        cancelAnimationFrame(frame)
+    }
+    cancelPresentableCheck = cleanup
+    const check = () => {
+        if (stopped) return
+        if (generation !== viewGeneration || !activeView.value) return
+        const element = document.querySelector(target === 'canvas' ? '.canvas-view' : target === 'home' ? '.home-view' : '#app > *')
+        const presentable = target !== 'canvas' || element?.querySelector('.canvas-state-card, .canvas-area canvas, .cmindmap__svg')
+        if (presentable && element?.getBoundingClientRect().height) {
+            cleanup()
+            window.__CONSTELLA_STARTUP__?.targetReady(target)
+        }
+    }
+    const schedule = () => {
+        cancelAnimationFrame(frame)
+        frame = requestAnimationFrame(() => { frame = requestAnimationFrame(check) })
+    }
+    void nextTick(() => {
+        if (stopped) return
+        const root = document.getElementById('app')
+        if (root) {
+            observer = new MutationObserver(schedule)
+            observer.observe(root, { childList: true, subtree: true })
+            resizeObserver = new ResizeObserver(schedule)
+            resizeObserver.observe(root)
+        }
+        schedule()
+    })
+}
+watch(currentView, loadCurrentView, { immediate: true })
 
 let tokenRefreshInterval = null
 const TOKEN_REFRESH_INTERVAL = 15 * 60 * 1000
@@ -205,47 +282,18 @@ function handleNavigate(view, params) {
 
 onMounted(() => {
     applyStoredTheme()
-    // ApiService is recreated on renderer reload. Restore its scope before
-    // looking up the remembered room or making authenticated requests.
-    try {
-        const savedServerUrl = localStorage.getItem('serverUrl')
-        if (!apiService.getBaseUrl() && savedServerUrl) apiService.setBaseUrl(savedServerUrl)
-    } catch { /* Storage may be unavailable; keep the normal home flow. */ }
-    if (getAccessToken() && getUserId()) {
-        const lastRoomId = readCanvasSession({ serverUrl: apiService.getBaseUrl(), userId: getUserId() })
-        if (lastRoomId) {
-            currentRoomId.value = lastRoomId
-            currentView.value = 'canvas'
-        }
-    }
-
-    try {
-        const savedSettings = JSON.parse(localStorage.getItem('settings') || '{}')
-        if (window.electron?.setWindowZoomFactor) {
-            const scalePercent = Number(savedSettings.uiScale)
-            const normalizedPercent = Number.isFinite(scalePercent)
-                ? Math.max(85, Math.min(115, Math.round(scalePercent / 5) * 5))
-                : 100
-            void window.electron.setWindowZoomFactor(normalizedPercent / 100)
-        }
-        if (window.electron?.setWindowSize && savedSettings.windowSize?.width && savedSettings.windowSize?.height) {
-            void window.electron.setWindowSize(savedSettings.windowSize.width, savedSettings.windowSize.height)
-        }
-    } catch {
-        // Ignore malformed persisted settings and keep native defaults.
-    }
-
     if (toastManagerRef.value) {
         setToastInstance(toastManagerRef.value)
     }
     startTokenRefresh()
-    scheduleMarkdownEditorWarmup({ delayMs: 1800, timeoutMs: 2200 })
     window.addEventListener('constella-check-updates', handleManualUpdateCheck)
     window.addEventListener('constella-update-available', handleManualUpdateAvailable)
-    void checkForUpdates()
+    if (window.__CONSTELLA_STARTUP__) window.__CONSTELLA_STARTUP__.whenRevealed(() => void checkForUpdates())
+    else void checkForUpdates()
 })
 
 onUnmounted(() => {
+    cancelPresentableCheck()
     stopTokenRefresh()
     window.removeEventListener('constella-check-updates', handleManualUpdateCheck)
     window.removeEventListener('constella-update-available', handleManualUpdateAvailable)
@@ -253,6 +301,13 @@ onUnmounted(() => {
 </script>
 
 <style scoped>
+.view-loading {
+    width: 100%;
+    height: 100%;
+    display: grid;
+    place-content: center;
+    background: var(--bg-primary);
+}
 .slide-enter-active,
 .slide-leave-active {
     transition: all 0.4s ease;

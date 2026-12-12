@@ -1,6 +1,5 @@
 import { createApp, h, nextTick, reactive } from 'vue'
 import VueKonva from 'vue-konva'
-import ElementPlus from 'element-plus'
 import * as Y from 'yjs'
 import CanvasView from '../src/views/CanvasView.vue'
 import { i18n } from '../src/locales'
@@ -94,7 +93,7 @@ async function mount() {
     await registerPlugins()
     root = document.createElement('div'); root.id = 'app'; document.body.append(root)
     app = createApp({ render: () => h(CanvasView, { roomId: state.roomId, key: state.generation }) })
-    app.use(i18n); app.use(VueKonva); app.use(ElementPlus); app.mount(root)
+    app.use(i18n); app.use(VueKonva); app.mount(root)
     await sleep(600)
     component('CanvasStage').exposed.zoomBy(0.35)
     await sleep(150)

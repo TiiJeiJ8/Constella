@@ -47,7 +47,7 @@ Constella 关注结构化思维表达，提供自由画布与 Graph 图谱视图
 | 插件化节点        | 支持 Text、Markdown、Image、Hyperlink 等节点及节点插件导入 |
 | 房间权限          | 区分成员角色，明确协作边界                                 |
 | 国际化与主题      | 支持中英文切换、亮色与暗色主题                             |
-| 数据持久化        | Web 端使用 IndexedDB，桌面端使用 electron-store            |
+| 数据持久化        | localStorage / IndexedDB；桌面内嵌后端使用 SQLite / LevelDB |
 
 ## 快速开始
 

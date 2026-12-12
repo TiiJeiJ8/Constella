@@ -1,6 +1,7 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import type { DevelopmentPluginRecord, InstalledPluginRecord, PluginDiagnosticRecord } from '../src/plugins/package'
 import type { ReleaseLocale, UpdateCheckResult } from '../src/utils/releaseUpdates'
+import type { BackendStatus, StartupMilestone } from '../src/types/startup'
 
 interface LanServerDescriptor {
     id: string
@@ -41,6 +42,16 @@ interface DevelopmentPluginWatchEventPayload {
 }
 
 contextBridge.exposeInMainWorld('electron', {
+    retryMainDocument: () => ipcRenderer.invoke('startup-retry-document'),
+    startupShellReady: (): Promise<{ playIntro: boolean }> => ipcRenderer.invoke('startup-shell-ready'),
+    reportStartupMilestone: (name: StartupMilestone, rendererMs: number) => ipcRenderer.send('startup-milestone', { name, rendererMs }),
+    getBackendStatus: (): Promise<BackendStatus> => ipcRenderer.invoke('backend-status'),
+    retryBackend: (): Promise<BackendStatus> => ipcRenderer.invoke('backend-retry'),
+    onBackendStatus: (listener: (status: BackendStatus) => void) => {
+        const wrapped = (_event: Electron.IpcRendererEvent, status: BackendStatus) => listener(status)
+        ipcRenderer.on('backend-status-changed', wrapped)
+        return () => ipcRenderer.removeListener('backend-status-changed', wrapped)
+    },
     minimize: () => ipcRenderer.send('window-minimize'),
     toggleMaximize: () => ipcRenderer.send('window-maximize'),
     close: () => ipcRenderer.send('window-close'),

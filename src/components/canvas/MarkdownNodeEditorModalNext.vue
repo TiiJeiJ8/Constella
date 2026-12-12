@@ -213,7 +213,7 @@ import {
     SearchIcon,
     SettingIcon,
     UploadIcon
-} from 'tdesign-icons-vue-next'
+} from '@/components/icons'
 import MarkdownExportPanel from '@/components/canvas/MarkdownExportPanel.vue'
 import type { NodeContent } from '@/plugins'
 import {
@@ -221,7 +221,7 @@ import {
     exportMarkdownDocument,
     type MarkdownExportSettings
 } from '@/utils/markdownExport'
-import { deriveDocumentTitle, sanitizeFilename } from '@/utils/markdownRender'
+import { deriveDocumentTitle, sanitizeFilename } from '@/utils/documentText'
 import { readMarkdownFile } from '@/utils/markdownImport'
 import { useToast } from '@/utils/useToast'
 import type { ResolvedTextCursor, TextCursor, UserState } from '@/composables/useAwareness'

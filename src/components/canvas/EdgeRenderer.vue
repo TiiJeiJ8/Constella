@@ -41,6 +41,7 @@
 </template>
 
 <script setup lang="ts">
+import { Group as VGroup, Line as VLine, Path as VPath, Rect as VRect, Text as VText } from 'vue-konva'
 import { computed } from 'vue'
 // @ts-ignore
 import type { RenderEdge, ArrowType } from '@/composables/useYjsEdges'

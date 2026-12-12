@@ -62,7 +62,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { ChevronLeftIcon, InfoCircleIcon, MoonIcon, SunnyIcon } from 'tdesign-icons-vue-next'
+import { ChevronLeftIcon, InfoCircleIcon, MoonIcon, SunnyIcon } from '@/components/icons'
 import WindowControls from '@/components/base/WindowControls.vue'
 import { apiService, type ApiResponse } from '@/services/api'
 import { handleApiError } from '@/utils/errorHandler'
@@ -107,7 +107,9 @@ let successTimer: ReturnType<typeof setTimeout> | undefined
 
 onMounted(() => {
     isDark.value = getStoredTheme() === 'dark'
-    passwordInputRef.value?.focus({ preventScroll: true })
+    const focus = () => { if (!disposed) passwordInputRef.value?.focus({ preventScroll: true }) }
+    if (window.__CONSTELLA_STARTUP__) window.__CONSTELLA_STARTUP__.whenRevealed(focus)
+    else focus()
 })
 onBeforeUnmount(() => {
     disposed = true

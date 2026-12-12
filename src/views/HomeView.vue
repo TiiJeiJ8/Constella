@@ -2,7 +2,7 @@
     <div class="home-view">
         <WindowControls />
 
-        <div class="control-buttons" :class="{ 'no-electron': !isElectron, show: !showIntro }">
+        <div class="control-buttons" :class="{ 'no-electron': !isElectron }">
             <button class="ctrl-btn github-btn" @click="openGithub" :title="t('home.footer.github')">
                 <LogoGithubIcon />
             </button>
@@ -25,20 +25,7 @@
             </button>
         </div>
 
-        <div class="intro-animation" :class="{ 'fade-out': !showIntro }" style="user-select: none;">
-            <div class="logo-text">
-                <span
-                    v-for="(char, index) in logoChars"
-                    :key="index"
-                    class="char"
-                    :style="{ animationDelay: `${index * 0.1}s` }"
-                >
-                    {{ char }}
-                </span>
-            </div>
-        </div>
-
-        <main class="main-content" :class="{ show: !showIntro }">
+        <main class="main-content" >
             <Transition name="lang-fade" mode="out-in">
                 <div :key="currentLocale" class="content-wrapper">
                     <div class="header-section">
@@ -185,8 +172,8 @@ import {
     HelpCircleIcon,
     LogoGithubIcon,
     RefreshIcon
-} from 'tdesign-icons-vue-next'
-import SettingsPanel from '../components/base/SettingsPanel.vue'
+} from '@/components/icons'
+import SettingsPanel from '../components/base/LazySettingsPanel.vue'
 import WindowControls from '../components/base/WindowControls.vue'
 import ServerDiscoveryPopover from '../components/base/ServerDiscoveryPopover.vue'
 import { useServerDiscoveryPreview } from '../composables/useServerDiscoveryPreview'
@@ -194,6 +181,7 @@ import { apiService } from '../services/api'
 import { handleApiError } from '../utils/errorHandler'
 import { getStoredTheme, setTheme } from '../utils/theme'
 import type { DiscoveredServer } from '../utils/discoveredServer'
+import type { BackendStatus } from '../types/startup'
 
 interface DiscoveryText {
     refresh: string
@@ -247,23 +235,20 @@ const EN_DISCOVERY_TEXT: DiscoveryText = {
     instanceId: 'Instance ID'
 }
 
-const props = withDefaults(defineProps<{ playIntro?: boolean }>(), {
-    playIntro: true
-})
 const { t, locale } = useI18n()
 const emit = defineEmits<{
     (event: 'navigate', view: string): void
     (event: 'intro-finished'): void
 }>()
 
-const showIntro = ref(props.playIntro)
-let introTimer: number | null = null
 let navigationTimer: number | null = null
 let disposed = false
 let discoveryRequest = 0
 let connectionRequest = 0
+let unsubscribeBackend: (() => void) | undefined
+let localBackend: DiscoveredServer | null = null
+let lanServers: DiscoveredServer[] = []
 const serverUrl = ref('')
-const logoChars = 'Constella'.split('')
 const isDark = ref(false)
 const showSettings = ref(false)
 const isConnecting = ref(false)
@@ -297,7 +282,7 @@ const discoveryCountText = computed(() => {
         : `${discoveredServers.value.length} ${discoveryText.value.countSuffix} found`
 })
 const previewBlocked = computed(() =>
-    isConnecting.value || connectionSuccess.value || isDiscovering.value || showSettings.value || showIntro.value
+    isConnecting.value || connectionSuccess.value || isDiscovering.value || showSettings.value
 )
 const {
     popupId: previewPopupId,
@@ -316,13 +301,9 @@ const {
 watch(locale, closeDiscoveryPreview)
 
 onMounted(() => {
-    if (props.playIntro) {
-        introTimer = window.setTimeout(() => {
-            showIntro.value = false
-            emit('intro-finished')
-        }, 2000)
-    }
-
+    // Subscribe before taking the snapshot so a quick ready event cannot be missed.
+    unsubscribeBackend = window.electron?.onBackendStatus?.(mergeBackend)
+    void window.electron?.getBackendStatus?.().then(mergeBackend).catch(() => undefined)
     isDark.value = getStoredTheme() === 'dark'
 
     const savedServerUrl = localStorage.getItem('serverUrl')
@@ -336,13 +317,43 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
+    unsubscribeBackend?.()
     disposed = true
     discoveryRequest += 1
     connectionRequest += 1
-    if (introTimer !== null) window.clearTimeout(introTimer)
     if (navigationTimer !== null) window.clearTimeout(navigationTimer)
     if (isConnecting.value) apiService.cancelRequest()
 })
+
+function mergeBackend(status: BackendStatus) {
+    if (disposed) return
+    if (status.phase !== 'ready' || !status.port) {
+        localBackend = null
+        updateDiscoveredServers()
+        return
+    }
+    const instanceId = status.instanceId || `embedded-${status.generation}`
+    localBackend = {
+        id: instanceId, name: status.serverName || 'Constella', host: status.host || '127.0.0.1', port: status.port,
+        url: `http://127.0.0.1:${status.port}`, apiPrefix: status.apiPrefix || '/api/v1', websocketPath: status.websocketPath || '/ws',
+        instanceId, version: status.version || __APP_VERSION__.replace(/^v/, ''), addresses: ['127.0.0.1'], discoveredAt: new Date().toISOString()
+    }
+    updateDiscoveredServers()
+}
+
+function updateDiscoveredServers() {
+    if (!localBackend) {
+        discoveredServers.value = lanServers
+        return
+    }
+    const local = localBackend
+    const matchesLocal = (server: DiscoveredServer) => server.instanceId === local.instanceId || server.url === local.url
+    const aliases = lanServers.filter(matchesLocal)
+    discoveredServers.value = [{
+        ...local,
+        addresses: [...new Set([...local.addresses, ...aliases.flatMap(server => server.addresses)])]
+    }, ...lanServers.filter(server => !matchesLocal(server))]
+}
 
 function openSettings() {
     showSettings.value = true
@@ -385,12 +396,14 @@ async function refreshDiscoveredServers() {
     try {
         const servers = await electronApi.discoverLanServers(DISCOVERY_TIMEOUT_MS)
         if (disposed || request !== discoveryRequest) return
-        discoveredServers.value = servers
+        lanServers = servers
+        updateDiscoveredServers()
     } catch (error) {
         if (disposed || request !== discoveryRequest) return
         console.error('Failed to discover LAN servers:', error)
         discoveryError.value = discoveryText.value.failed
-        discoveredServers.value = []
+        lanServers = []
+        updateDiscoveredServers()
     } finally {
         if (!disposed && request === discoveryRequest) isDiscovering.value = false
     }

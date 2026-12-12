@@ -1,5 +1,6 @@
 /// <reference types="vite/web" />
 import type { DevelopmentPluginRecord, InstalledPluginRecord, PluginDiagnosticRecord } from './plugins/package'
+import type { BackendStatus, StartupMilestone, StartupController } from './types/startup'
 
 declare global {
     const __APP_VERSION__: string
@@ -20,6 +21,11 @@ interface ElectronLanServer {
 }
 
 interface ElectronBridgeApi {
+    startupShellReady: () => Promise<{ playIntro: boolean }>
+    reportStartupMilestone: (name: StartupMilestone, rendererMs: number) => void
+    getBackendStatus: () => Promise<BackendStatus>
+    onBackendStatus: (listener: (status: BackendStatus) => void) => () => void
+    retryBackend: () => Promise<BackendStatus>
     minimize: () => void
     toggleMaximize: () => void
     close: () => void
@@ -91,6 +97,7 @@ interface ElectronBridgeApi {
 declare global {
     interface Window {
         electron?: ElectronBridgeApi
+        __CONSTELLA_STARTUP__?: StartupController
     }
 }
 

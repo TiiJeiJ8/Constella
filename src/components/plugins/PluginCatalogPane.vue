@@ -254,7 +254,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { pluginCatalogVersion, pluginRegistry, type PluginMeta } from '@/plugins'
-import { reloadPlugins } from '@/plugins/register'
+import { registerPlugins, reloadPlugins } from '@/plugins/register'
 import {
     addDevelopmentPlugin,
     installPluginPackage,
@@ -607,6 +607,7 @@ watch(visiblePluginTabs, tabs => {
 }, { immediate: true })
 
 onMounted(() => {
+    void registerPlugins().catch(error => console.warn('[Plugins] Catalog initialization failed:', error))
     readDeveloperModeSetting()
     window.addEventListener('settings-updated', handleSettingsUpdated as EventListener)
 })

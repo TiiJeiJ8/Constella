@@ -214,7 +214,7 @@ async function main() {
     }
     records.set(key, JSON.stringify({ repulsion: '99', gravity: null, physics: 'false', showLinks: 0, fontScale: {}, linkWidth: true, unknown: 123 }))
     assert.deepEqual(preferences.readMindmapViewSettings(), defaults, 'incorrect field types cannot corrupt Graph state')
-    const limits = { repulsion: [20, 120], strength: [10, 100], length: [70, 150], gravity: [0, 60], damping: [0, 1], alphaDecay: [0, 1], nodeScale: [0.6, 1.8], linkWidth: [0.5, 3], fontScale: [0.8, 1.35] }
+    const limits = { repulsion: [20, 120], strength: [10, 100], length: [70, 150], gravity: [0, 100], damping: [0, 1], alphaDecay: [0, 1], nodeScale: [0.6, 1.8], linkWidth: [0.5, 3], fontScale: [0.8, 1.35] }
     for (const [setting, [min, max]] of Object.entries(limits)) {
         assert.equal(preferences.normalizeMindmapViewSettings({ [setting]: min - 1 })[setting], min, `${setting} clamps its lower bound`)
         assert.equal(preferences.normalizeMindmapViewSettings({ [setting]: max + 1 })[setting], max, `${setting} clamps its upper bound`)

@@ -53,7 +53,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { JumpIcon, LinkIcon } from 'tdesign-icons-vue-next'
+import { JumpIcon, LinkIcon } from '@/components/icons'
 import type { DisplayMode, NodeContent } from '../index'
 
 const props = withDefaults(defineProps<{

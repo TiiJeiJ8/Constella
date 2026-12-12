@@ -1,6 +1,7 @@
+import { defineAsyncComponent } from 'vue'
 import type { NodePlugin, PluginI18nMessages } from '../index'
-import QuoteCardRenderer from './QuoteCardRenderer.vue'
-import QuoteCardEditor from './QuoteCardEditor.vue'
+const QuoteCardRenderer = defineAsyncComponent(() => import('./QuoteCardRenderer.vue'))
+const QuoteCardEditor = defineAsyncComponent(() => import('./QuoteCardEditor.vue'))
 import { manifest } from './manifest'
 
 export const pluginI18n: PluginI18nMessages = {

@@ -10,6 +10,8 @@ import {
 import { registerDevelopmentPluginsRuntime, registerInstalledPluginsRuntime } from './runtime'
 
 let hasRegistered = false
+let registrationPromise: Promise<void> | null = null
+let reloadPromise: Promise<void> | null = null
 let developmentPluginReloadToken = `${Date.now()}`
 let hasBoundDevelopmentPluginWatcher = false
 let hasBoundDevelopmentPluginDiagnosticWatcher = false
@@ -78,19 +80,31 @@ async function performPluginRegistration() {
     updateDevelopmentDiagnosticFingerprints()
 }
 
-export async function registerPlugins() {
+export function registerPlugins(): Promise<void> {
     bindDevelopmentPluginWatcher()
     bindDevelopmentPluginDiagnosticWatcher()
-    if (hasRegistered) return
-    hasRegistered = true
-    await performPluginRegistration()
+    if (reloadPromise) return reloadPromise
+    if (registrationPromise) return registrationPromise
+    if (hasRegistered) return Promise.resolve()
+    registrationPromise = performPluginRegistration().then(() => {
+        hasRegistered = true
+    }).catch(error => {
+        hasRegistered = false
+        throw error
+    }).finally(() => { registrationPromise = null })
+    return registrationPromise
 }
 
-export async function reloadPlugins() {
-    developmentPluginReloadToken = `${Date.now()}`
-    pluginRegistry.clear()
-    hasRegistered = false
-    await registerPlugins()
+export function reloadPlugins(): Promise<void> {
+    if (reloadPromise) return reloadPromise
+    reloadPromise = (registrationPromise || Promise.resolve()).catch(() => undefined).then(async () => {
+        developmentPluginReloadToken = `${Date.now()}`
+        pluginRegistry.clear()
+        hasRegistered = false
+        await performPluginRegistration()
+        hasRegistered = true
+    }).finally(() => { reloadPromise = null })
+    return reloadPromise
 }
 
 function bindDevelopmentPluginWatcher() {

@@ -397,7 +397,7 @@
 
                         <!-- 插件设置 -->
                         <div id="settings-section-plugins" v-show="activeCategory === 'plugins'" class="settings-section">
-                            <PluginCatalogPane />
+                            <PluginCatalogPane v-if="activeCategory === 'plugins'" />
                         </div>
 
                         <div id="settings-section-shortcuts" v-show="activeCategory === 'shortcuts'" class="settings-section">
@@ -444,7 +444,7 @@
 </template>
 
 <script setup>
-import { ref, reactive, watch, computed, nextTick, onMounted, onUnmounted } from 'vue'
+import { ref, reactive, watch, computed, nextTick, onMounted, onUnmounted, defineAsyncComponent } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ABOUT_FEATURES } from '@/utils/aboutFeatures'
 import {
@@ -458,9 +458,9 @@ import {
     CodeIcon,
     AddIcon,
     KeyboardIcon
-} from 'tdesign-icons-vue-next'
+} from '@/components/icons'
 import ConfirmDialog from '@/components/base/ConfirmDialog.vue'
-import PluginCatalogPane from '@/components/plugins/PluginCatalogPane.vue'
+const PluginCatalogPane = defineAsyncComponent(() => import('@/components/plugins/PluginCatalogPane.vue'))
 import {
     generateUserId,
     generateChineseName,
@@ -474,7 +474,7 @@ import {
     removeInstalledPlugin,
     setInstalledPluginEnabled
 } from '@/plugins/installed'
-import { reloadPlugins } from '@/plugins/register'
+const reloadPlugins = () => import('@/plugins/register').then(module => module.reloadPlugins())
 import { getStoredTheme, setTheme } from '@/utils/theme'
 import { imageCacheService, IMAGE_CACHE_LIMIT_BYTES } from '@/services/imageCache'
 import { getUserId } from '@/utils/storage'
@@ -482,6 +482,7 @@ import { getUserId } from '@/utils/storage'
 const { t, locale } = useI18n()
 
 const props = defineProps({
+    opener: { default: null },
     modelValue: {
         type: Boolean,
         default: false
@@ -494,7 +495,7 @@ const isOpen = ref(props.modelValue)
 const settingsDialogRef = ref(null)
 const activeCategory = ref('general')
 const categoryButtonRefs = new Map()
-let openerElement = null
+let openerElement = props.opener
 const lastAppliedDeveloperMode = ref(false)
 const isSyncingSettings = ref(false)
 const appVersion = __APP_VERSION__
@@ -807,7 +808,7 @@ const pluginText = computed(() => {
 // 监听 modelValue 变化
 watch(() => props.modelValue, async (newVal) => {
     if (newVal && !isOpen.value) {
-        openerElement = document.activeElement instanceof HTMLElement ? document.activeElement : null
+        openerElement = props.opener || (document.activeElement instanceof HTMLElement ? document.activeElement : null)
     }
     isOpen.value = newVal
     // 面板打开时重新加载设置，确保同步外部更改
@@ -905,7 +906,11 @@ function restoreOpenerFocus() {
 }
 
 onMounted(() => {
+    loadSettings()
     if (isOpen.value) {
+        openerElement = props.opener || openerElement
+        void refreshPluginCatalog()
+        void refreshImageCacheStats()
         void nextTick(activateSettingsDialog)
     }
 })
@@ -1313,7 +1318,7 @@ const checkUserId = () => {
 isSyncingSettings.value = true
 void syncWindowState().finally(() => {
     loadSettings()
-    applySettings()
+    applySettings({ syncWindowSize: false })
     isSyncingSettings.value = false
 })
 </script>

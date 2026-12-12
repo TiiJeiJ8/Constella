@@ -5,7 +5,12 @@ import zhCNErrors from './errors/zh-CN.json'
 import enUSErrors from './errors/en-US.json'
 
 // 获取保存的语言，默认中文
-const savedLocale = localStorage.getItem('locale') || 'zh-CN'
+const savedLocale = (() => {
+    try {
+        const value = localStorage.getItem('locale') || JSON.parse(localStorage.getItem('settings') || '{}').language
+        return value === 'en-US' ? 'en-US' : 'zh-CN'
+    } catch { return 'zh-CN' }
+})()
 
 export const i18n = createI18n({
     legacy: false,

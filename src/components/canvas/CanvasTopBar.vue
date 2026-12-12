@@ -160,7 +160,7 @@
 <script setup>
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import SettingsPanel from '@/components/base/SettingsPanel.vue'
+import SettingsPanel from '@/components/base/LazySettingsPanel.vue'
 import TodoPanel from './TodoPanel.vue'
 import { getStoredTheme, setTheme } from '@/utils/theme'
 

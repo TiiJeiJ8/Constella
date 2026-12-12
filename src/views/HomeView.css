@@ -16,12 +16,7 @@
     gap: 10px;
     z-index: 1000;
     -webkit-app-region: no-drag;
-    opacity: 0;
-    pointer-events: none;
-    transform: translateY(-10px);
-    transition:
-        opacity 0.6s ease 0.5s,
-        transform 0.6s ease 0.5s;
+    opacity: 1;
 }
 
 .control-buttons.show {
@@ -69,49 +64,6 @@
     color: #fff;
 }
 
-/* ==================== 启动动画 ==================== */
-
-.intro-animation {
-    position: absolute;
-    inset: 0;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    background: var(--bg-primary);
-    z-index: 1100;
-    transition: opacity 0.8s ease;
-}
-
-.intro-animation.fade-out {
-    opacity: 0;
-    pointer-events: none;
-}
-
-.logo-text {
-    display: flex;
-    gap: 4px;
-}
-
-.char {
-    font-size: 5.5rem;
-    font-weight: 700;
-    color: var(--accent-primary);
-    opacity: 0;
-    animation: charFadeIn 0.6s ease forwards;
-}
-
-@keyframes charFadeIn {
-    0% {
-        opacity: 0;
-        transform: translateY(20px) scale(0.8);
-    }
-
-    100% {
-        opacity: 1;
-        transform: translateY(0) scale(1);
-    }
-}
-
 /* ==================== 主内容与服务器连接 ==================== */
 
 .main-content {
@@ -122,8 +74,7 @@
     align-items: center;
     justify-content: center;
     padding: clamp(24px, 4vw, 40px) 20px;
-    opacity: 0;
-    transition: opacity 0.8s ease 0.5s;
+    opacity: 1;
 }
 
 .main-content.show {

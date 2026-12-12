@@ -90,6 +90,12 @@ try {
 
 pruneServerRuntime(runtimeNextRoot)
 
+const bundledNode = path.join(webRoot, '.electron-node-runtime/win-x64/node.exe')
+if (process.platform === 'win32' && process.arch === 'x64') {
+    if (!fs.existsSync(bundledNode)) throw new Error('Prepare bundled Node before validating the server runtime')
+    run(bundledNode, [path.join(__dirname, 'verify-native-runtime.cjs'), runtimeNextRoot], webRoot)
+}
+
 if (fs.existsSync(runtimeRoot)) {
     renameDirWithRetry(runtimeRoot, runtimePrevRoot)
 }

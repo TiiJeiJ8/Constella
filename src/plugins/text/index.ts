@@ -1,8 +1,9 @@
+import { defineAsyncComponent } from 'vue'
 /**
  * 文本节点插件
  */
 import type { NodePlugin, PluginI18nMessages } from '../index'
-import TextRenderer from './TextRenderer.vue'
+const TextRenderer = defineAsyncComponent(() => import('./TextRenderer.vue'))
 import { manifest } from './manifest'
 
 export const pluginI18n: PluginI18nMessages = {

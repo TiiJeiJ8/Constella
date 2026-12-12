@@ -47,7 +47,8 @@ function main() {
     const report = { measuredAt: new Date().toISOString(), version, artifactsRoot, artifacts: {}, payloads: {}, checked: {}, sourceManifest: sourceManifest() }
     const payloadInventories = {}
     for (const kind of ['installer', 'zip']) {
-        const file = path.join(artifactsRoot, `Constella_${version}_x64${kind === 'installer' ? '-setup.exe' : '.zip'}`)
+        let file = path.join(artifactsRoot, `Constella_${version}_x64${kind === 'installer' ? '-setup.exe' : '.zip'}`)
+        if (kind === 'installer' && !fs.existsSync(file)) file = path.join(artifactsRoot, `Constella_${version}_x64.exe`)
         assert.ok(fs.existsSync(file), `Candidate missing: ${file}`)
         report.artifacts[kind] = { file, bytes: fs.statSync(file).size, sha256: hash(fs.readFileSync(file)) }
         let payload = path.join(extractedRoot, kind)
@@ -88,9 +89,9 @@ function main() {
         // Ensure the runtime was prepared from the current backend compilation.
         const currentBackend = []
         checkTree(path.join(server, 'dist'), path.join(payload, 'resources/server/dist'), 'current-server-dist', currentBackend, file => /\.(?:js|json)$/.test(file))
-        const nativeCheck = spawnSync(path.join(payload, 'resources/node-runtime/win-x64/node.exe'), ['-e', "const sharp=require('sharp');sharp({create:{width:2,height:1,channels:4,background:{r:1,g:2,b:3,alpha:0.5}}}).webp().toBuffer().then(b=>{if(!b.length)process.exit(1)})"], { cwd: path.join(payload, 'resources/server'), encoding: 'utf8', windowsHide: true })
-        assert.equal(nativeCheck.status, 0, `Packaged sharp runtime failed: ${nativeCheck.stderr}`)
-        report.checked[kind] = { frontendFiles, runtimeFiles: runtimeChecked.length, currentBackendFiles: currentBackend.length, sharpWebp: true }
+        const nativeCheck = spawnSync(path.join(payload, 'resources/node-runtime/win-x64/node.exe'), [path.join(__dirname, 'verify-native-runtime.cjs'), path.join(payload, 'resources/server')], { encoding: 'utf8', windowsHide: true })
+        assert.equal(nativeCheck.status, 0, `Packaged native runtime failed: ${nativeCheck.stderr}`)
+        report.checked[kind] = { frontendFiles, runtimeFiles: runtimeChecked.length, currentBackendFiles: currentBackend.length, native: JSON.parse(nativeCheck.stdout) }
         payloadInventories[kind] = inventory(payload)
     }
     const left = new Map(payloadInventories.installer.map(file => [file.path, file]))

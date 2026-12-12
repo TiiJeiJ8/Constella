@@ -64,7 +64,7 @@ async function main() {
         {find:'@/composables/useCanvasRoom',replacement:path.resolve('scripts/validate-hover-preview-view-room.ts')},
         {find:'@/services/api',replacement:path.resolve('scripts/validate-hover-preview-view-api.ts')},
         {find:'@',replacement:path.resolve('src')},{find:'@muyajs/core',replacement:path.resolve('vendor/muya/src/index.ts')}]},
-        optimizeDeps:{entries:['scripts/validate-hover-preview-view-fixture.ts'],include:['vue','vue-konva','element-plus','@element-plus/icons-vue','yjs','tdesign-icons-vue-next','fast-diff']},define:{__APP_VERSION__:JSON.stringify('hover-fixture')},server:{host:'127.0.0.1',port:${vitePort},strictPort:true,hmr:false}});await server.listen();`
+        optimizeDeps:{entries:['scripts/validate-hover-preview-view-fixture.ts'],include:['vue','vue-konva','yjs','tdesign-icons-vue-next','fast-diff']},define:{__APP_VERSION__:JSON.stringify('hover-fixture')},server:{host:'127.0.0.1',port:${vitePort},strictPort:true,hmr:false}});await server.listen();`
     const vite = spawn(process.execPath, ['--input-type=module', '-e', viteSource], { cwd: root, windowsHide: true, stdio: ['ignore', output, output] })
     const mainFile = path.join(evidence, 'electron-test.cjs')
     fs.writeFileSync(mainFile, `const {app,BrowserWindow}=require('electron');app.disableHardwareAcceleration();app.whenReady().then(()=>{const win=new BrowserWindow({show:false,width:1200,height:820,webPreferences:{offscreen:true,backgroundThrottling:false}});win.loadURL('http://127.0.0.1:${vitePort}/__test')});app.on('window-all-closed',()=>app.quit());`)

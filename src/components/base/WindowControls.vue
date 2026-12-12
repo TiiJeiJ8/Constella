@@ -27,7 +27,7 @@ import {
     MinusIcon,
     RectangleIcon,
     CloseIcon
-} from 'tdesign-icons-vue-next'
+} from '@/components/icons'
 
 const { t } = useI18n()
 
