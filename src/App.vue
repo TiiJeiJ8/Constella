@@ -1,9 +1,9 @@
 <template>
+    <WindowControls />
     <Transition name="slide" mode="out-in">
-        <component v-if="activeView" :is="activeView" :key="currentView" :subview="currentView" :room-id="currentRoomId" @navigate="handleNavigate" @vue:mounted="handleViewMounted" />
+        <component v-if="activeView" :is="activeView" :key="activeViewKey" :subview="currentView" :room-id="currentRoomId" @navigate="handleNavigate" @vue:mounted="handleViewMounted" />
         <div v-else class="view-loading">
-            <WindowControls />
-            <AsyncContentState :error="viewError" :back="true" @retry="loadCurrentView" @back="handleNavigate('home')" />
+            <AsyncContentState :error="viewError" :back="true" @retry="retryCurrentView" @back="handleNavigate('home')" />
         </div>
     </Transition>
 
@@ -18,6 +18,7 @@
         :model-value="Boolean(updateNotice)"
         :update="updateNotice || emptyUpdateNotice"
         :locale="currentLocale"
+        :opener="updateNoticeOpener"
         @dismiss="handleUpdateDismiss"
         @open-release="handleUpdateOpenRelease"
     />
@@ -44,9 +45,14 @@ import {
     saveUpdateReminderPreferences,
     shouldShowAutomaticUpdateNotice
 } from './utils/releaseUpdates'
+import { consumeLazyModuleRetryView, requestLazyModuleReload } from './utils/lazyModuleRetry'
 
 const currentView = ref('home')
 const currentRoomId = ref('')
+const supportedViews = ['home', 'login', 'rooms', 'recent', 'favorites', 'canvas', 'about']
+const workspaceViews = new Set(['rooms', 'recent', 'favorites'])
+const isWorkspaceView = view => workspaceViews.has(view)
+const activeViewKey = computed(() => isWorkspaceView(currentView.value) ? 'room-workspace' : currentView.value)
 // Resolve the remembered target before the first child view mounts.
 try {
     const savedServerUrl = localStorage.getItem('serverUrl')
@@ -59,12 +65,15 @@ if (getAccessToken() && getUserId()) {
         currentView.value = 'canvas'
     }
 }
+const retriedView = consumeLazyModuleRetryView()
+if (retriedView && supportedViews.includes(retriedView)) currentView.value = retriedView
 
 const showToast = ref(false)
 const toastMessage = ref('')
 const toastType = ref('info')
 const toastManagerRef = ref(null)
 const updateNotice = ref(null)
+const updateNoticeOpener = ref(null)
 const { locale } = useI18n()
 const currentLocale = computed(() => locale.value === 'en-US' ? 'en-US' : 'zh-CN')
 const emptyUpdateNotice = { currentVersion: '', latestVersion: '', publishedAt: null, summary: [], releaseTag: '', releaseUrl: '' }
@@ -95,8 +104,12 @@ async function loadCurrentView() {
     } catch (error) {
         if (generation !== viewGeneration) return
         viewError.value = error
-        window.__CONSTELLA_STARTUP__?.fail(error, loadCurrentView, () => handleNavigate('home'))
+        window.__CONSTELLA_STARTUP__?.fail(error, retryCurrentView, () => handleNavigate('home'))
     }
+}
+function retryCurrentView() {
+    if (requestLazyModuleReload(currentView.value)) return
+    void loadCurrentView()
 }
 function handleViewMounted() {
     cancelPresentableCheck()
@@ -136,7 +149,10 @@ function handleViewMounted() {
         schedule()
     })
 }
-watch(currentView, loadCurrentView, { immediate: true })
+watch(currentView, (nextView, previousView) => {
+    if (isWorkspaceView(nextView) && isWorkspaceView(previousView) && activeView.value) return
+    void loadCurrentView()
+}, { immediate: true })
 
 let tokenRefreshInterval = null
 const TOKEN_REFRESH_INTERVAL = 15 * 60 * 1000
@@ -224,12 +240,14 @@ function applyUpdateReminderChoices(payload) {
 function handleUpdateDismiss(payload) {
     applyUpdateReminderChoices(payload)
     updateNotice.value = null
+    updateNoticeOpener.value = null
 }
 
 async function handleUpdateOpenRelease(payload) {
     applyUpdateReminderChoices(payload)
     const releaseTag = updateNotice.value?.releaseTag
     updateNotice.value = null
+    updateNoticeOpener.value = null
     if (releaseTag && window.electron?.openRelease) {
         try {
             await window.electron.openRelease(releaseTag)
@@ -244,14 +262,17 @@ function handleManualUpdateCheck() {
 }
 
 function handleManualUpdateAvailable(event) {
-    const update = event?.detail
+    const detail = event?.detail
+    const update = detail?.update || detail
     if (update && typeof update.releaseTag === 'string') {
+        updateNoticeOpener.value = detail?.opener instanceof HTMLElement && detail.opener.isConnected
+            ? detail.opener
+            : null
         updateNotice.value = update
     }
 }
 
 function handleNavigate(view, params) {
-    const supportedViews = ['home', 'login', 'rooms', 'recent', 'favorites', 'canvas', 'about']
     if (!supportedViews.includes(view)) {
         const featureNames = {
             recent: '最近',

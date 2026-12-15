@@ -87,9 +87,23 @@ async function main() {
     const proxyPort = proxy.address().port, base = `http://127.0.0.1:${backendPort}`, frontendBase = `http://127.0.0.1:${proxyPort}`
     const env = { ...process.env, PORT: String(backendPort), JWT_SECRET: crypto.randomBytes(48).toString('hex'), CORS_ORIGIN: `null,${frontendBase}`, LOG_LEVEL: 'warn' }
     delete env.ELECTRON_RUN_AS_NODE; delete env.VITE_DEV_SERVER_URL; delete env.SKIP_BACKEND
-    const output = fs.openSync(path.join(root, 'application.log'), 'a')
+    const log = path.join(root, 'application.log')
+    const output = fs.openSync(log, 'a')
     const result = { measuredAt: new Date().toISOString(), mode, executable, evidence: root }
-    const launchArgs = [`--user-data-dir=${path.join(root, 'profile')}`, `--remote-debugging-port=${debugPort}`, '--remote-debugging-address=127.0.0.1', '--no-first-run', '--disable-gpu', '--in-process-gpu', '--disable-gpu-compositing', '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows']
+    const launchArgs = [`--user-data-dir=${require('./test-support/test-runtime.cjs').temporaryDirectory('profile')}`, `--remote-debugging-port=${debugPort}`, '--remote-debugging-address=127.0.0.1', '--no-first-run', '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows']
+    async function closeApplication() {
+        const offset = fs.statSync(log).size
+        await cdp.evaluate('setTimeout(() => window.electron.close(), 50); true')
+        await until(() => child.exitCode !== null, 'normal application exit', 16000)
+        assert.equal(child.exitCode, 0, 'Packaged application did not exit normally')
+        const closing = fs.readFileSync(log).subarray(offset).toString()
+        if (process.env.CONSTELLA_EXPECT_BACKEND_ACK === '1') {
+            const shutdown = closing.split('\n').find(line => line.includes('[BackendRuntime] exit'))
+            assert.ok(shutdown && shutdown.includes('"clean":true,"forced":false,"acknowledged":true'), 'Missing graceful backend exit')
+        }
+        cdp.close()
+        cdp = null
+    }
     try {
         child = spawn(executable, launchArgs, { env, stdio: ['ignore', output, output], windowsHide: false })
         child.on('error', () => {})
@@ -139,6 +153,7 @@ async function main() {
         // Node creation leaves the node tool active. Switch back to selection
         // before exercising the scene-specific right-click menu.
         await cdp.evaluate(`document.querySelectorAll('.toolbox .tool-btn')[0].click()`)
+        await cdp.evaluate('new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))')
         const firstNodePoint = await cdp.elementCenter('.node-content-overlay')
         await cdp.mouse(firstNodePoint.x, firstNodePoint.y, 'right')
         await until(() => cdp.exists('.ct-context-menu-item'), 'node context menu')
@@ -181,8 +196,11 @@ async function main() {
         await cdp.mouse(assetPoint.x, assetPoint.y); await cdp.mouse(assetPoint.x, assetPoint.y, 'left', 2)
         await until(() => [...observer.getMap('nodes').values()].some(node => node.get('content')?.get('kind') === 'image'), 'image inserted through asset UI')
         await cdp.evaluate(`document.querySelectorAll('.toolbox .tool-btn')[0].click()`)
-        const imagePoint = await cdp.elementCenter('.node-content-overlay:has(.image-renderer)')
         const openViewer = async () => {
+            await until(() => cdp.evaluate(`!!document.querySelector('.image-renderer img')?.naturalWidth`), 'image preview ready')
+            await cdp.evaluate('new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))')
+            const imagePoint = await cdp.elementCenter('.node-content-overlay:has(.image-renderer)')
+            await cdp.call('Input.dispatchMouseEvent', { type: 'mouseMoved', ...imagePoint })
             await cdp.mouse(imagePoint.x, imagePoint.y); await cdp.mouse(imagePoint.x, imagePoint.y, 'left', 2)
             await until(() => cdp.evaluate(`Boolean(document.querySelector('.image-viewer__viewport img')?.naturalWidth) && !document.querySelector('.image-viewer__image--loading')`), 'original image decoded')
         }
@@ -269,12 +287,7 @@ async function main() {
         // Restart the whole packaged application and its bundled backend, not
         // just the renderer. Reuse only this test's isolated profile/data.
         provider.disconnect()
-        // Closing Chromium can close its CDP transport before an RPC reply.
-        // The owned process exit is the actual shutdown completion signal.
-        void cdp.call('Browser.close').catch(() => undefined)
-        await until(() => child.exitCode !== null, 'first packaged process exits')
-        assert.equal(child.exitCode, 0, 'First packaged application did not exit normally')
-        cdp.close(); cdp = null
+        await closeApplication()
         child = spawn(executable, launchArgs, { env, stdio: ['ignore', output, output], windowsHide: false })
         await until(async () => (await fetch(`${base}/health`)).ok, 'bundled backend after application restart')
         const restartedAccount = await api('POST', '/auth/login', { username, password })
@@ -295,6 +308,9 @@ async function main() {
         await cdp.screenshot('05-application-restart-persistence')
         result.sqliteLeveldbAssetsAfterApplicationRestart = true
         result.rememberedRoomWithIntroAfterApplicationRestart = true
+        provider.disconnect()
+        await closeApplication()
+        result.normalExitBeforeAndAfterRestart = true
         result.passed = true
     } catch (error) {
         if (cdp) { await cdp.screenshot('failure').catch(() => {}); result.visibleTextOnFailure = await cdp.evaluate('document.body.innerText.slice(0,4000)').catch(() => '') }

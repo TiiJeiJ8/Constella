@@ -1,200 +1,174 @@
-/**
- * 光标插帧管理器
- * 用于平滑远程光标移动，采用线性插值 + RAF 优化性能
- */
-
 export interface CursorPosition {
     x: number
     y: number
 }
 
-export interface InterpolatedCursor {
-    clientId: number
-    current: CursorPosition
-    target: CursorPosition
-    lastUpdateTime: number
+interface CursorSample {
+    position: CursorPosition
+    receivedAt: number
 }
 
-/**
- * 光标插帧管理类
- */
+interface CursorTrack {
+    current: CursorPosition
+    samples: CursorSample[]
+}
+
+export interface CursorInterpolationOptions {
+    bufferMs?: number
+    maxJumpDistance?: number
+    now?: () => number
+    requestFrame?: (callback: () => void) => number
+    cancelFrame?: (id: number) => void
+}
+
+const DEFAULT_BUFFER_MS = 80
+const DEFAULT_MAX_JUMP_DISTANCE = 600
+const POSITION_EPSILON = 0.01
+
+function samePosition(left: CursorPosition, right: CursorPosition): boolean {
+    return Math.abs(left.x - right.x) < POSITION_EPSILON && Math.abs(left.y - right.y) < POSITION_EPSILON
+}
+
+function interpolate(left: CursorPosition, right: CursorPosition, ratio: number): CursorPosition {
+    return {
+        x: left.x + (right.x - left.x) * ratio,
+        y: left.y + (right.y - left.y) * ratio
+    }
+}
+
 export class CursorInterpolationManager {
-    private cursors: Map<number, InterpolatedCursor> = new Map()
+    private readonly cursors = new Map<number, CursorTrack>()
+    private readonly bufferMs: number
+    private readonly maxJumpDistance: number
+    private readonly now: () => number
+    private readonly requestFrame: (callback: () => void) => number
+    private readonly cancelFrame: (id: number) => void
     private rafId: number | null = null
-    private isAnimating: boolean = false
-    private readonly INTERPOLATION_SPEED = 0.2 // 插值速度 (0-1)，越大越快
-    private readonly DEAD_ZONE = 1 // 小于此距离则直接跳转
-    private readonly MAX_DISTANCE = 500 // 超过此距离直接跳转（防止延迟过大）
-    private readonly IDLE_THRESHOLD = 16 // 16ms 无变化则停止动画（约1帧）
     private onUpdateCallback: ((cursors: Map<number, CursorPosition>) => void) | null = null
 
-    /**
-     * 更新光标目标位置
-     */
-    updateCursor(clientId: number, target: CursorPosition) {
-        const now = Date.now()
-        const existing = this.cursors.get(clientId)
+    constructor(options: CursorInterpolationOptions = {}) {
+        this.bufferMs = Math.max(0, options.bufferMs ?? DEFAULT_BUFFER_MS)
+        this.maxJumpDistance = Math.max(0, options.maxJumpDistance ?? DEFAULT_MAX_JUMP_DISTANCE)
+        this.now = options.now || (() => performance.now())
+        this.requestFrame = options.requestFrame || (callback => requestAnimationFrame(callback))
+        this.cancelFrame = options.cancelFrame || (id => cancelAnimationFrame(id))
+    }
 
+    updateCursor(clientId: number, target: CursorPosition, maxJumpDistance = this.maxJumpDistance): void {
+        const receivedAt = this.now()
+        const existing = this.cursors.get(clientId)
         if (!existing) {
-            // 新光标，直接设置当前位置为目标位置
             this.cursors.set(clientId, {
-                clientId,
                 current: { ...target },
-                target: { ...target },
-                lastUpdateTime: now
+                samples: [{ position: { ...target }, receivedAt }]
             })
             this.triggerUpdate()
             return
         }
 
-        // 计算距离
-        const dx = target.x - existing.current.x
-        const dy = target.y - existing.current.y
-        const distance = Math.sqrt(dx * dx + dy * dy)
-
-        // 如果距离太小或太大，直接跳转
-        if (distance < this.DEAD_ZONE || distance > this.MAX_DISTANCE) {
+        const latest = existing.samples[existing.samples.length - 1]!
+        const jump = Math.hypot(target.x - latest.position.x, target.y - latest.position.y)
+        if (jump > Math.max(0, maxJumpDistance)) {
             existing.current = { ...target }
-            existing.target = { ...target }
-            existing.lastUpdateTime = now
+            existing.samples = [{ position: { ...target }, receivedAt }]
             this.triggerUpdate()
             return
         }
+        if (samePosition(latest.position, target)) return
 
-        // 更新目标位置和时间戳
-        existing.target = { ...target }
-        existing.lastUpdateTime = now
-
-        // 启动动画循环
+        const timestamp = Math.max(receivedAt, latest.receivedAt)
+        const sample = { position: { ...target }, receivedAt: timestamp }
+        if (timestamp === latest.receivedAt) existing.samples[existing.samples.length - 1] = sample
+        else existing.samples.push(sample)
+        this.pruneSamples(existing, timestamp)
         this.startAnimation()
     }
 
-    /**
-     * 移除光标
-     */
-    removeCursor(clientId: number) {
-        this.cursors.delete(clientId)
-        
-        // 如果没有光标了，停止动画
+    removeCursor(clientId: number): void {
+        if (!this.cursors.delete(clientId)) return
+        if (this.cursors.size === 0) this.stopAnimation()
+        this.triggerUpdate()
+    }
+
+    clear(): void {
         if (this.cursors.size === 0) {
             this.stopAnimation()
+            return
         }
-    }
-
-    /**
-     * 清空所有光标
-     */
-    clear() {
         this.cursors.clear()
         this.stopAnimation()
-    }
-
-    /**
-     * 设置更新回调
-     */
-    onUpdate(callback: (cursors: Map<number, CursorPosition>) => void) {
-        this.onUpdateCallback = callback
-    }
-
-    /**
-     * 启动动画循环
-     */
-    private startAnimation() {
-        if (this.isAnimating) return
-
-        this.isAnimating = true
-        this.animate()
-    }
-
-    /**
-     * 停止动画循环
-     */
-    private stopAnimation() {
-        this.isAnimating = false
-        if (this.rafId !== null) {
-            cancelAnimationFrame(this.rafId)
-            this.rafId = null
-        }
-    }
-
-    /**
-     * 动画循环
-     */
-    private animate = () => {
-        if (!this.isAnimating) return
-
-        const now = Date.now()
-        let hasMovement = false
-
-        // 更新每个光标的当前位置
-        this.cursors.forEach(cursor => {
-            const dx = cursor.target.x - cursor.current.x
-            const dy = cursor.target.y - cursor.current.y
-            const distance = Math.sqrt(dx * dx + dy * dy)
-
-            // 如果距离小于死区，直接设置为目标位置
-            if (distance < this.DEAD_ZONE) {
-                cursor.current.x = cursor.target.x
-                cursor.current.y = cursor.target.y
-            } else {
-                // 线性插值
-                cursor.current.x += dx * this.INTERPOLATION_SPEED
-                cursor.current.y += dy * this.INTERPOLATION_SPEED
-                hasMovement = true
-            }
-        })
-
-        // 触发更新回调
         this.triggerUpdate()
-
-        // 如果还有移动，继续动画；否则检查是否空闲过久
-        if (hasMovement) {
-            this.rafId = requestAnimationFrame(this.animate)
-        } else {
-            // 检查是否所有光标都已空闲
-            const allIdle = Array.from(this.cursors.values()).every(
-                cursor => now - cursor.lastUpdateTime > this.IDLE_THRESHOLD
-            )
-
-            if (allIdle) {
-                this.stopAnimation()
-            } else {
-                this.rafId = requestAnimationFrame(this.animate)
-            }
-        }
     }
 
-    /**
-     * 触发更新回调
-     */
-    private triggerUpdate() {
-        if (!this.onUpdateCallback) return
-
-        const positions = new Map<number, CursorPosition>()
-        this.cursors.forEach((cursor, clientId) => {
-            positions.set(clientId, { ...cursor.current })
-        })
-
-        this.onUpdateCallback(positions)
+    onUpdate(callback: (cursors: Map<number, CursorPosition>) => void): void {
+        this.onUpdateCallback = callback
+        this.triggerUpdate()
     }
 
-    /**
-     * 获取当前光标位置（用于调试）
-     */
     getCurrentPositions(): Map<number, CursorPosition> {
-        const positions = new Map<number, CursorPosition>()
-        this.cursors.forEach((cursor, clientId) => {
-            positions.set(clientId, { ...cursor.current })
-        })
-        return positions
+        return new Map(Array.from(this.cursors, ([clientId, cursor]) => [clientId, { ...cursor.current }]))
     }
 
-    /**
-     * 销毁管理器
-     */
-    destroy() {
+    destroy(): void {
         this.stopAnimation()
         this.cursors.clear()
         this.onUpdateCallback = null
+    }
+
+    private pruneSamples(cursor: CursorTrack, now: number): void {
+        const cutoff = now - this.bufferMs
+        while (cursor.samples.length > 2 && cursor.samples[1]!.receivedAt <= cutoff) cursor.samples.shift()
+    }
+
+    private sampleAt(cursor: CursorTrack, renderAt: number): CursorPosition {
+        const first = cursor.samples[0]!
+        if (renderAt <= first.receivedAt) return first.position
+
+        for (let index = 1; index < cursor.samples.length; index += 1) {
+            const right = cursor.samples[index]!
+            const left = cursor.samples[index - 1]!
+            if (renderAt > right.receivedAt) continue
+            const span = right.receivedAt - left.receivedAt
+            if (span <= 0) return right.position
+            return interpolate(left.position, right.position, (renderAt - left.receivedAt) / span)
+        }
+        return cursor.samples[cursor.samples.length - 1]!.position
+    }
+
+    private startAnimation(): void {
+        if (this.rafId !== null) return
+        this.rafId = this.requestFrame(this.animate)
+    }
+
+    private stopAnimation(): void {
+        if (this.rafId === null) return
+        this.cancelFrame(this.rafId)
+        this.rafId = null
+    }
+
+    private animate = (): void => {
+        this.rafId = null
+        const now = this.now()
+        const renderAt = now - this.bufferMs
+        let hasMovement = false
+        let timelinePending = false
+
+        this.cursors.forEach(cursor => {
+            const next = this.sampleAt(cursor, renderAt)
+            if (!samePosition(cursor.current, next)) {
+                cursor.current = next
+                hasMovement = true
+            }
+            if (renderAt < cursor.samples[cursor.samples.length - 1]!.receivedAt) timelinePending = true
+            this.pruneSamples(cursor, now)
+        })
+
+        if (hasMovement) this.triggerUpdate()
+        if (timelinePending) this.startAnimation()
+    }
+
+    private triggerUpdate(): void {
+        if (!this.onUpdateCallback) return
+        this.onUpdateCallback(this.getCurrentPositions())
     }
 }

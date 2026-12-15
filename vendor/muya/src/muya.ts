@@ -1750,6 +1750,12 @@ export class Muya {
     }
 
     destroy() {
+        // Tools live under body, outside domNode. Dispose every plugin so a
+        // reopened editor cannot retain old observers, controls or references.
+        this.ui?.hideAllFloatTools();
+        for (const plugin of Object.values(this._uiPlugins))
+            (plugin as { destroy?: () => void }).destroy?.();
+        this._uiPlugins = {};
         this.eventCenter.detachAllDomEvents();
         this.eventCenter.unsubscribeAll();
         // this.domNode[BLOCK_DOM_PROPERTY] = null;

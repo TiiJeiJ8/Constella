@@ -18,14 +18,27 @@
     "build:server": "node scripts/build-server.cjs",
     "prepare:server-runtime": "node scripts/prepare-server-runtime.cjs",
     "prepare:node-runtime": "node scripts/prepare-node-runtime.cjs",
+    "prepare:server-runtime:utility": "node scripts/utility/build.cjs prepare",
+    "build:electron:utility": "node scripts/utility/build.cjs candidate",
+    "test:backend-runtime": "node --experimental-strip-types --test scripts/utility/backend.test.mjs",
+    "test:utility-packages": "node scripts/utility/build.cjs compare",
+    "test:utility-upgrade": "node scripts/utility/build.cjs upgrade",
+    "build:electron:utility:45": "node scripts/utility/build.cjs candidate45",
+    "test:utility-packages:45": "node scripts/utility/build.cjs compare45",
+    "test:utility-signatures:45": "node scripts/utility/signatures.cjs",
+    "test:utility-install-upgrade:45": "node scripts/utility/install-upgrade.cjs",
     "build:electron-main": "vite build",
-    "build:electron": "npm run build:server && npm run prepare:node-runtime && npm run prepare:server-runtime && npm run build && electron-builder",
-    "build:electron:installer": "npm run build:server && npm run prepare:node-runtime && npm run prepare:server-runtime && npm run build && electron-builder --win nsis --x64 --config.artifactName=Constella_${version}_${arch}-setup.${ext}",
-    "build:electron:zip": "npm run build:server && npm run prepare:node-runtime && npm run prepare:server-runtime && npm run build && electron-builder --win zip --x64 --config.artifactName=Constella_${version}_${arch}.${ext}",
-    "build:electron:portable": "npm run build:server && npm run prepare:node-runtime && npm run prepare:server-runtime && npm run build && electron-builder --win portable --x64 --config.artifactName=Constella_${version}_${arch}-portable.${ext}",
-    "build:electron:release": "npm run build:electron:installer && npm run build:electron:zip",
-    "build:electron:dir": "npm run build:server && npm run prepare:node-runtime && npm run prepare:server-runtime && npm run build && electron-builder --dir",
+    "build:electron": "npm run build:electron:release",
+    "build:electron:installer": "npm run build:electron:release",
+    "build:electron:zip": "npm run build:electron:release",
+    "build:electron:portable": "node scripts/utility/build.cjs portable",
+    "build:electron:release": "node scripts/utility/build.cjs release",
+    "build:electron:dir": "node scripts/utility/build.cjs dir",
+    "build:electron:node": "node scripts/utility/build.cjs node",
+    "test:electron:release": "node scripts/utility/release-test.cjs",
+    "test:electron:history": "node scripts/utility/release-test.cjs history",
     "test:release-updates": "node scripts/validate-release-updates.cjs",
+    "test:cache-lifecycle": "node --test scripts/test-support/validate-cache-lifecycle.cjs",
     "test:product-ui": "node scripts/validate-product-ui.cjs",
     "test:entry-ui": "node scripts/validate-entry-ui.cjs",
     "test:editor-cursors": "node scripts/validate-editor-cursors.cjs",
@@ -36,8 +49,21 @@
     "test:yjs-persistence": "node scripts/validate-yjs-persistence.cjs",
     "test:editor-collaboration": "node scripts/validate-editor-collaboration.cjs",
     "test:markdown-io": "node scripts/validate-markdown-import-export.cjs",
+    "test:pdf-output": "node scripts/validate-pdf-output-lifecycle.cjs",
+    "test:pdf-output:integration": "node scripts/validate-pdf-output-integration.cjs",
+    "test:pdf-output:electron": "node scripts/validate-electron-pdf-output.cjs",
     "test:plugin-compatibility": "node scripts/validate-plugin-compatibility.cjs",
     "test:canvas-geometry": "node scripts/validate-canvas-geometry.cjs",
+    "test:edge-routing": "node scripts/validate-edge-routing.cjs",
+    "test:cursor-interpolation": "node scripts/validate-cursor-interpolation.cjs",
+    "test:collaboration-presence": "node scripts/validate-collaboration-presence.cjs",
+    "test:collaboration-visuals": "npm run test:edge-routing && npm run test:cursor-interpolation && npm run test:collaboration-presence",
+    "test:canvas-clipboard": "node scripts/validate-canvas-clipboard.cjs",
+    "test:assets-file-drop": "node scripts/validate-assets-file-drop.cjs",
+    "test:window-chrome": "node scripts/validate-window-chrome.cjs",
+    "test:markdown-feedback": "node scripts/validate-manual-markdown-feedback.cjs",
+    "test:dock-workspace": "node scripts/validate-dock-workspace.cjs",
+    "test:manual-feedback-app": "node scripts/validate-manual-feedback-app.cjs",
     "test:mindmap": "node --experimental-strip-types src/features/mindmap/validateLayout.mjs && node --experimental-strip-types scripts/validate-mindmap-canvas-placement.mjs && node scripts/validate-mindmap-creation-origin.cjs && node --experimental-strip-types scripts/validate-mindmap-relations.mjs && node --experimental-strip-types scripts/validate-mindmap-selection.mjs && node scripts/validate-mindmap-delete.cjs && node scripts/validate-mindmap-settings.cjs && node scripts/validate-yjs-edge-relations.cjs && node --experimental-strip-types scripts/validate-mindmap-force-layout.mjs && node --experimental-strip-types scripts/validate-canvas-edge-defaults.mjs",
     "test:feature-gap-ui": "node scripts/validate-feature-gap-ui.cjs",
     "preview": "vite preview",
@@ -45,10 +71,23 @@
     "styles:check": "node scripts/format-styles.cjs --check",
     "test:startup": "node scripts/validate-startup.cjs",
     "test:startup-restore": "node scripts/validate-startup-restore.cjs",
-    "report:package-size": "node scripts/package-size-baseline.cjs"
+    "report:package-size": "node scripts/package-size-baseline.cjs",
+    "test:editor-replace-all": "node scripts/validate-editor-replace-all.cjs",
+    "test:dual-client-canvas": "node scripts/validate-dual-client-canvas.cjs",
+    "review:prepare": "node scripts/interaction-review/runner.cjs prepare",
+    "review:build": "node scripts/interaction-review/runner.cjs build",
+    "review:record": "node scripts/interaction-review/runner.cjs record",
+    "review:phase-fixes": "node scripts/interaction-review/record-phase-fixes.cjs",
+    "review:assemble": "node scripts/interaction-review/runner.cjs assemble",
+    "review:verify": "node scripts/interaction-review/runner.cjs verify",
+    "review:package": "node scripts/interaction-review/runner.cjs package",
+    "test:hyperlink-save": "node scripts/record-hyperlink-regression.cjs"
   },
   "build": {
     "appId": "com.constella.app",
+    "extraMetadata": {
+      "constellaRuntime": "utility"
+    },
     "productName": "Constella",
     "directories": {
       "output": "release"
@@ -60,31 +99,24 @@
     ],
     "extraResources": [
       {
-        "from": ".electron-server-runtime/dist",
+        "from": ".electron-utility-runtime/dist",
         "to": "server/dist",
         "filter": [
           "**/*"
         ]
       },
       {
-        "from": ".electron-server-runtime/config",
+        "from": ".electron-utility-runtime/config",
         "to": "server/config",
         "filter": [
           "**/*"
         ]
       },
       {
-        "from": ".electron-server-runtime/node_modules",
+        "from": ".electron-utility-runtime/node_modules",
         "to": "server/node_modules",
         "filter": [
           "!.bin"
-        ]
-      },
-      {
-        "from": ".electron-node-runtime/win-x64",
-        "to": "node-runtime/win-x64",
-        "filter": [
-          "**/*"
         ]
       }
     ],
@@ -93,8 +125,15 @@
       "icon": "public/icon/favicon.png"
     },
     "nsis": {
+      "guid": "5b2a1965-ffd5-52c1-bb4d-3372ecc751c4",
       "oneClick": false,
-      "allowToChangeInstallationDirectory": true
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": false,
+      "createStartMenuShortcut": false,
+      "runAfterFinish": true,
+      "deleteAppDataOnUninstall": false,
+      "installerLanguages": ["en_US", "zh_CN"],
+      "include": "scripts/utility/installer.nsh"
     },
     "afterPack": "scripts/verify-package.cjs",
     "electronLanguages": [
@@ -115,7 +154,7 @@
     "bonjour-service": "^1.3.0",
     "cross-env": "^10.1.0",
     "dompurify": "^3.3.1",
-    "electron": "^39.8.10",
+    "electron": "45.7.0",
     "electron-builder": "^26.4.0",
     "execall": "^3.0.0",
     "fast-diff": "^1.3.0",
@@ -137,6 +176,7 @@
     "plantuml-encoder": "^1.4.0",
     "prettier": "3.6.2",
     "prismjs": "^1.30.0",
+    "resedit": "1.7.2",
     "rxjs": "^7.8.2",
     "snabbdom": "^3.6.4",
     "snabbdom-to-html": "^7.1.0",

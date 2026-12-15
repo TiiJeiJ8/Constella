@@ -451,11 +451,20 @@ async function exportText(format: Extract<DocumentExportFormat, 'txt' | 'pdf'>) 
             textMode: 'plain'
         })
 
-        if (result.canceled) return
-        if (format === 'pdf' && !window.electron?.exportDocumentPdf) {
-            toast.success(t('canvas.editor.exportPdfReady'))
+        if ('status' in result) {
+            if (result.status === 'canceled') return
+            const message = result.status === 'print-requested'
+                ? t('canvas.editor.exportPdfReady')
+                : t('canvas.editor.exportSavedTo', { path: result.filePath })
+            if (result.missingImages) {
+                toast.warning(t('canvas.editor.exportPdfMissingImages', { result: message }))
+            } else {
+                toast.success(message)
+            }
             return
         }
+
+        if (result.canceled) return
         if (result.filePath) {
             toast.success(t('canvas.editor.exportSavedTo', { path: result.filePath }))
             return

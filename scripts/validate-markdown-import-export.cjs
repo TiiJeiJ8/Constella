@@ -1,11 +1,14 @@
 // Real Vue editor/file input/download/PDF HTML regression in a hidden Chromium renderer.
 // PDF native save dialogs are replaced with a capture stub; no real user data is used.
 const assert = require('node:assert/strict')
-const fs = require('node:fs'), path = require('node:path'), net = require('node:net')
+const fs = require('node:fs'), path = require('node:path'), net = require('node:net'), http = require('node:http')
 const { spawn, spawnSync } = require('node:child_process')
+const { createHash } = require('node:crypto')
 const WebSocket = require('node:module').createRequire(path.resolve(__dirname, '../../server/package.json'))('ws')
-const root = path.resolve(__dirname, '..'), evidence = path.join(root, '.cache/markdown-import-export')
+const root = path.resolve(__dirname, '..'), evidence = path.join(root, '.cache/pdf-output-lifecycle', `markdown-import-export-${Date.now()}`)
 fs.mkdirSync(evidence, { recursive: true })
+const sourcePaths = ['src/utils/pdfOutputLifecycle.ts', 'src/utils/markdownExport.ts', 'src/utils/markdownExportImplementation.ts', 'src/utils/markdownRender.ts', 'src/types/pdfOutput.ts', 'src/components/canvas/MarkdownNodeEditorModalNext.vue', 'src/components/canvas/MarkdownNodeEditorModalNext.muya.css', 'scripts/markdown-import-export-cases.ts', ...fs.readdirSync(path.join(root, 'vendor/muya/src'), { recursive: true }).filter(file => /\.(ts|css)$/.test(file)).map(file => path.join('vendor/muya/src', file))]
+const hashSources = () => Object.fromEntries(sourcePaths.map(file => [file, createHash('sha256').update(fs.readFileSync(path.join(root, file))).digest('hex')]))
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms))
 async function until(check, label) {
     const end = Date.now() + 60000
@@ -22,18 +25,31 @@ function terminate(child) {
     else child.kill('SIGTERM')
 }
 async function main() {
-    const vitePort = await port(), debugPort = await port(), output = fs.openSync(path.join(evidence, 'runtime.log'), 'w')
-    const viteSource = `import {createServer} from 'vite'; import vue from '@vitejs/plugin-vue'; import path from 'node:path';
-        const testPage={name:'markdown-io-page',configureServer(server){server.middlewares.use('/__test',(_req,res)=>{res.setHeader('Content-Type','text/html');res.end('<!doctype html><html><body></body></html>')})}};
-        const server=await createServer({configFile:false,cacheDir:path.resolve('.cache/markdown-import-export/vite-cache'),plugins:[testPage,vue()],resolve:{alias:{'@':path.resolve('src'),'@muyajs/core':path.resolve('vendor/muya/src/index.ts')}},optimizeDeps:{entries:['scripts/markdown-import-export-cases.ts']},define:{__APP_VERSION__:JSON.stringify('v1.4.3')},server:{hmr:false,host:'127.0.0.1',port:${vitePort},strictPort:true}});await server.listen();`
-    const vite = spawn(process.execPath, ['--input-type=module', '-e', viteSource], { cwd: root, windowsHide: true, stdio: ['ignore', output, output] })
+    const sourceBefore = hashSources()
+    fs.writeFileSync(path.join(evidence, 'source-before.json'), JSON.stringify(sourceBefore, null, 2))
+    const debugPort = await port(), output = fs.openSync(path.join(evidence, 'runtime.log'), 'w')
+    const { build } = await import('vite'), vue = (await import('@vitejs/plugin-vue')).default
+    const scratch = require('./test-support/test-runtime.cjs').temporaryDirectory('markdown')
+    const entry = path.join(scratch, 'entry.ts'), html = path.join(scratch, 'index.html'), dist = path.join(scratch, 'dist')
+    fs.writeFileSync(entry, "import * as cases from '/scripts/markdown-import-export-cases.ts';window.__mdIO=cases")
+    fs.writeFileSync(html, '<!doctype html><html><head><meta charset="utf-8"></head><body><script type="module" src="./entry.ts"></script></body></html>')
+    await build({ configFile: false, root, base: '/', publicDir: false, plugins: [vue()], resolve: { alias: { '@': path.join(root, 'src'), '@muyajs/core': path.join(root, 'vendor/muya/src/index.ts') } }, define: { __APP_VERSION__: JSON.stringify('v1.4.4') }, build: { outDir: dist, rollupOptions: { input: html } } })
+    const builtHtml = fs.readdirSync(dist, { recursive: true }).find(file => String(file).endsWith('index.html'))
+    const vite = http.createServer((request, response) => {
+        const file = path.resolve(dist, '.' + (request.url === '/__test' ? '/' + String(builtHtml).replaceAll('\\', '/') : request.url.split('?')[0]))
+        if (!file.startsWith(dist + path.sep) || !fs.existsSync(file) || !fs.statSync(file).isFile()) { response.statusCode = 404; response.end(); return }
+        response.setHeader('Content-Type', ({ '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/html', '.svg': 'image/svg+xml', '.woff2': 'font/woff2' })[path.extname(file)] || 'application/octet-stream')
+        response.end(fs.readFileSync(file))
+    })
+    await new Promise(resolve => vite.listen(0, '127.0.0.1', resolve))
+    const vitePort = vite.address().port
     const mainFile = path.join(evidence, 'electron-test.cjs')
     fs.writeFileSync(mainFile, `const {app,BrowserWindow}=require('electron');const fs=require('node:fs');app.disableHardwareAcceleration();app.whenReady().then(()=>{const win=new BrowserWindow({show:false,width:1100,height:850,webPreferences:{backgroundThrottling:false,offscreen:true}});win.webContents.on('did-finish-load',async()=>{if(!win.webContents.getURL().startsWith('file:'))return;try{await win.webContents.executeJavaScript('document.fonts.ready.then(()=>true)');const pdf=await win.webContents.printToPDF({printBackground:true,preferCSSPageSize:true});fs.writeFileSync(${JSON.stringify(path.join(evidence, 'sample.pdf'))},pdf)}catch(error){fs.writeFileSync(${JSON.stringify(path.join(evidence, 'print-error.txt'))},String(error.stack||error))}});win.loadURL('http://127.0.0.1:${vitePort}/__test')});app.on('window-all-closed',()=>app.quit());`)
     let electron, socket
     try {
         await until(async () => (await fetch(`http://127.0.0.1:${vitePort}/__test`)).ok, 'Vite test page')
         const env = { ...process.env }; delete env.ELECTRON_RUN_AS_NODE
-        electron = spawn(require('electron'), [mainFile, `--user-data-dir=${path.join(evidence, 'profile')}`, `--remote-debugging-port=${debugPort}`, '--remote-debugging-address=127.0.0.1', '--no-first-run', '--no-sandbox', '--disable-gpu'], { cwd: root, env, windowsHide: true, stdio: ['ignore', output, output] })
+        electron = spawn(require('electron'), [mainFile, `--user-data-dir=${require('./test-support/test-runtime.cjs').temporaryDirectory('profile')}`, `--remote-debugging-port=${debugPort}`, '--remote-debugging-address=127.0.0.1', '--no-first-run', '--no-sandbox', '--disable-gpu'], { cwd: root, env, windowsHide: true, stdio: ['ignore', output, output] })
         const target = await until(async () => (await (await fetch(`http://127.0.0.1:${debugPort}/json/list`)).json()).find(item => item.type === 'page'), 'Chromium editor renderer')
         socket = new WebSocket(target.webSocketDebuggerUrl); await new Promise((resolve, reject) => { socket.once('open', resolve); socket.once('error', reject) })
         let id = 0; const pending = new Map()
@@ -42,7 +58,7 @@ async function main() {
         const evaluate = async expression => { const result = await call('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true }); if (result.exceptionDetails) throw Error(result.exceptionDetails.exception?.description || result.exceptionDetails.text); return result.result.value }
         await call('Page.enable'); await call('Runtime.enable')
         await until(() => evaluate('document.readyState === "complete" && location.protocol === "http:"'), 'test document')
-        await evaluate("import('/scripts/markdown-import-export-cases.ts').then(value => { window.__mdIO = value; return true })")
+        await until(() => evaluate('!!window.__mdIO'), 'production Markdown fixture')
         const results = []
         const check = (name, predicate, details) => {
             results.push({ name, passed: !!predicate })
@@ -138,10 +154,12 @@ async function main() {
         const printScreenshot = await call('Page.captureScreenshot', { format: 'png' })
         fs.writeFileSync(path.join(evidence, 'print-preview.png'), Buffer.from(printScreenshot.data, 'base64'))
         check('Electron native printToPDF generates sample artifact', printed.subarray(0, 4).toString() === '%PDF', printed.length)
-        const result = { passed: true, measuredAt: new Date().toISOString(), actualVueEditor: true, actualFileInput: true, actualDownloadBlob: true, nativePdfDialog: 'captured HTML request stub', pdfArtifact: 'Electron webContents.printToPDF', results }
+        const sourceAfter = hashSources(), sourceGuardPassed = JSON.stringify(sourceBefore) === JSON.stringify(sourceAfter)
+        const result = { passed: sourceGuardPassed, measuredAt: new Date().toISOString(), evidence, sourceBefore, sourceAfter, sourceGuardPassed, productionBuild: true, actualVueEditor: true, actualFileInput: true, actualDownloadBlob: true, nativePdfDialog: 'captured HTML request stub', pdfArtifact: 'Electron webContents.printToPDF', results }
         fs.writeFileSync(path.join(evidence, 'result.json'), JSON.stringify(result, null, 2))
+        assert.ok(sourceGuardPassed, 'Covered Markdown/PDF sources changed during validation')
         fs.rmSync(path.join(evidence, 'failure.txt'), { force: true })
         console.log(JSON.stringify(result, null, 2))
-    } finally { socket?.close(); terminate(electron); terminate(vite); fs.closeSync(output) }
+    } finally { socket?.close(); terminate(electron); vite.closeAllConnections(); await new Promise(resolve => vite.close(resolve)); fs.closeSync(output) }
 }
 main().then(() => process.exit(0)).catch(error => { fs.writeFileSync(path.join(evidence, 'failure.txt'), String(error.stack || error)); console.error(error); process.exit(1) })

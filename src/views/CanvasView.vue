@@ -1,6 +1,5 @@
 ﻿<template>
     <div class="canvas-view" :data-room-id="roomId">
-        <WindowControls />
         <LocalCollaborationConflictDialog
             :conflict="localConflict"
             @cancel="decideLocalConflict('cancel')"
@@ -90,7 +89,7 @@
                             :image-node-border-color="isDark ? '#3e4248' : '#e0e0e0'"
                             :yjs-nodes="canvasNodes"
                             :yjs-edges="canvasEdges"
-                            :remote-cursors="remoteCursors"
+                            :remote-cursors="canvasCollaborators"
                             :show-remote-cursors="appPreferences.showCursors"
                             :is-editor-open="!!editingNode || !!editingCustomNode || !!activeImage || isEdgeLabelDialogOpen"
                             :is-read-only="!canEditCanvas"
@@ -166,6 +165,7 @@
                         :active-tool="mindmapTool"
                         :relation-kind="mindmapRelationKind"
                         :view-settings="mindmapSettings"
+                        :remote-users="appPreferences.showCursors ? remoteCursors : []"
                         :read-only="!canEditCanvas"
                         :is-editor-open="!!editingNode || !!editingCustomNode || !!activeImage || isEdgeLabelDialogOpen"
                         :hover-preview-enabled="workspaceMode === 'mindmap' && hoverPreviewAllowed"
@@ -179,6 +179,7 @@
                         @delete-nodes="handleMindmapDeleteNodes"
                         @asset-drop="handleMindmapAssetDrop"
                         @viewport-change="handleMindmapViewportChange"
+                        @hovered-node-change="handleMindmapHoveredNodeChange"
                         @hover-preview-change="handleHoverPreviewChange($event, 'mindmap')"
                     />
                 </div>
@@ -360,7 +361,6 @@ import { useCanvasRoom } from '@/composables/useCanvasRoom'
 import { useCanvasSelection } from '@/composables/useCanvasSelection'
 import { useCanvasShortcuts } from '@/composables/useCanvasShortcuts'
 import { useToast } from '@/utils/useToast'
-import WindowControls from '@/components/base/WindowControls.vue'
 import CanvasTopBar from '@/components/canvas/CanvasTopBar.vue'
 import Toolbox from '@/components/canvas/Toolbox.vue'
 import RightPanel from '@/components/canvas/RightPanel.vue'
@@ -383,6 +383,7 @@ import { findMindmapCanvasPosition, getCanvasWorldCenter, type MindmapPoint } fr
 import { getUserId } from '@/utils/storage'
 import { DARK_CANVAS_EDGE_COLOR, DEFAULT_CANVAS_EDGE_COLOR } from '@/utils/canvasEdgeDefaults'
 import type { MindmapRelationKind as CanvasRelationKind } from '@/composables/useYjsEdges'
+import { filterMembersByViewMode } from '@/utils/collaborationPresence'
 import { createsMindmapParentChildCycle, hasDuplicateMindmapRelation, resolveMindmapRelation } from '@/features/mindmap/relationRules'
 import { useMindmapViewSettings } from '@/features/mindmap/useMindmapViewSettings'
 import type { MindmapGraphLink, MindmapGraphNode, MindmapTool } from '@/features/mindmap/types'
@@ -516,12 +517,15 @@ const {
     emitNavigate: (view) => emit('navigate', view)
 })
 
+awareness.updateViewMode(workspaceMode.value)
+
 const canEditCanvas = computed(() => roomCapabilities.value.can_edit && yjs.writeEnabled.value)
 const canUploadAssets = computed(() => roomCapabilities.value.can_upload_assets)
 const canManageSnapshots = computed(() => roomCapabilities.value.can_manage_snapshots)
 
 const canvasNodes = computed(() => yjsNodes.nodes.value)
 const canvasEdges = computed(() => yjsEdges.edges.value)
+const canvasCollaborators = computed(() => filterMembersByViewMode(remoteCursors.value, 'canvas'))
 const hoverPreviewNode = computed(() => {
     const node = canvasNodes.value.find(item => item.id === hoverPreviewNodeId.value)
     return node ? withCurrentImageAsset(node, roomAssets.value) : null
@@ -764,11 +768,16 @@ watch(hoverPreviewNode, node => {
 
 function handleWorkspaceModeChange(mode: WorkspaceMode) {
     clearWorkspaceHoverPreview({ forgetPointer: true })
-    if (mode === 'canvas' || mode === 'mindmap') workspaceMode.value = mode
+    if (mode === 'canvas' || mode === 'mindmap') {
+        awareness.updateViewMode(mode)
+        workspaceMode.value = mode
+    }
 }
 
 function handleCanvasAreaLeave() {
     clearWorkspaceHoverPreview()
+    awareness.clearCursor()
+    awareness.updateHoveredNode(null)
 }
 
 function handleHoverBlockingPanelChange(open: boolean) {
@@ -1251,6 +1260,10 @@ function handleCursorLeave() {
     awareness.clearCursor()
 }
 
+function handleMindmapHoveredNodeChange(nodeId: string | null) {
+    awareness.updateHoveredNode(nodeId)
+}
+
 function handleStageTransform(transform: { scale: number; x: number; y: number }) {
     stageScale.value = transform.scale
     stagePosition.value = { x: transform.x, y: transform.y }
@@ -1308,7 +1321,9 @@ async function handleObjectsCopy(selection: CanvasObjectSelection) {
     }
 }
 
-function createDuplicatedNodes(nodes: any[], edges: any[] = [], offset = 24) {
+function createDuplicatedNodes(nodes: any[], edges: any[] = [], offset: number | { x: number; y: number } = 24) {
+    const offsetX = typeof offset === 'number' ? offset : offset.x
+    const offsetY = typeof offset === 'number' ? offset : offset.y
     const idMap = new Map<string, string>()
     nodes.forEach(node => idMap.set(node.id, `node-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`))
     nodes.forEach(node => {
@@ -1316,8 +1331,8 @@ function createDuplicatedNodes(nodes: any[], edges: any[] = [], offset = 24) {
         if (!id) return
         yjsNodes.createNode({
             id,
-            x: (Number(node.x) || 0) + offset,
-            y: (Number(node.y) || 0) + offset,
+            x: (Number(node.x) || 0) + offsetX,
+            y: (Number(node.y) || 0) + offsetY,
             width: Number(node.width) || 180,
             height: Number(node.height) || 120,
             fill: node.fill || '#667eea',
@@ -1329,10 +1344,12 @@ function createDuplicatedNodes(nodes: any[], edges: any[] = [], offset = 24) {
         })
     })
     const availableNodeIds = new Set([...canvasNodes.value.map(node => node.id), ...idMap.values()])
-    remapSelectionEdges(edges, idMap, availableNodeIds).forEach(edge => {
+    const remappedEdges = remapSelectionEdges(edges, idMap, availableNodeIds)
+    remappedEdges.forEach(edge => {
         const { id: _id, points: _points, controlPoints: _controlPoints, ...edgeData } = edge
         yjsEdges.createEdge(edgeData)
     })
+    return nodes.length + remappedEdges.length
 }
 
 function handleNodesDuplicate(nodeIds: string[]) {
@@ -1353,15 +1370,29 @@ function handleObjectsDelete(selection: CanvasObjectSelection) {
     })
 }
 
-async function handleCanvasPaste() {
+async function handleCanvasPaste(point?: { x: number; y: number }) {
     if (!canEditCanvas.value) return
     try {
         const raw = await navigator.clipboard.readText()
         const parsed = JSON.parse(raw)
-        if (!Array.isArray(parsed?.nodes) || (!parsed.nodes.length && !Array.isArray(parsed.edges))) return
-        yjs.doc.transact(() => createDuplicatedNodes(parsed.nodes, Array.isArray(parsed.edges) ? parsed.edges : [], 0))
+        if (!Array.isArray(parsed?.nodes) || !parsed.nodes.every((node: any) => node && typeof node.id === 'string') ||
+            (parsed.edges !== undefined && !Array.isArray(parsed.edges))) throw new Error('Invalid canvas clipboard payload')
+        const edges = (parsed.edges || []).filter((edge: any) => edge && typeof edge.id === 'string' && typeof edge.sourceId === 'string' && typeof edge.targetId === 'string')
+        if (!parsed.nodes.length && !edges.length) return
+        // Move the selection as one group: the copied nodes' top-left is the
+        // right-click world coordinate; edge endpoint remapping stays intact.
+        const offset = point && Number.isFinite(point.x) && Number.isFinite(point.y) && parsed.nodes.length
+            ? {
+                x: point.x - Math.min(...parsed.nodes.map((node: any) => Number(node.x) || 0)),
+                y: point.y - Math.min(...parsed.nodes.map((node: any) => Number(node.y) || 0))
+            }
+            : 0
+        let pasted = 0
+        yjs.doc.transact(() => { pasted = createDuplicatedNodes(parsed.nodes, edges, offset) })
+        if (pasted) toast.success(t('canvas.toast.pasted', { count: pasted }))
     } catch (error) {
         console.warn('[Canvas] Clipboard paste ignored:', error)
+        toast.error(t('canvas.toast.pasteFailed'))
     }
 }
 

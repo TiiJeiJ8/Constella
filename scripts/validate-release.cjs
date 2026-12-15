@@ -4,7 +4,7 @@ const fs = require('node:fs'), path = require('node:path'), crypto = require('no
 const { spawnSync } = require('node:child_process'), assert = require('node:assert/strict')
 const asar = require('@electron/asar'), sevenZip = require('7zip-bin').path7za
 const web = path.resolve(__dirname, '..'), reportRoot = path.join(web, '.cache', 'release-1.4.2')
-const extractRoot = path.join(reportRoot, `archives-${Date.now()}`)
+const extractRoot = require('./test-support/test-runtime.cjs').temporaryDirectory('archives')
 const files = {
     baselineInstaller: path.join(web, 'release', 'Constella_1.4.1_x64-setup.exe'),
     baselineZip: path.join(web, 'release', 'Constella_1.4.1_x64.zip'),

@@ -37,9 +37,10 @@ let serverUrl = 'http://127.0.0.1:1'
 // The delayed/denied cases exercise the real product at its HTTP boundary;
 // they are deliberately not evidence of a real backend permission decision.
 let boundaryServer
-const profile = options.profile ? path.resolve(webRoot, options.profile) : path.join(output, 'profile')
+const scratch = require('./test-support/test-runtime.cjs').temporaryDirectory('restore')
+const profile = options.profile ? path.resolve(webRoot, options.profile) : path.join(scratch, 'profile')
 if (options.profile) assert.ok(fs.existsSync(profile), 'Reused isolated profile must already exist')
-const data = path.join(output, 'backend-data')
+const data = path.join(scratch, 'backend-data')
 let imageData, imageMetadata
 if (options['large-image']) {
     // Deterministic, locally generated 2400x1200 raster, encoded once and reused
@@ -153,8 +154,8 @@ const packagedAsar = path.join(path.dirname(executable), 'resources', 'app.asar'
 if (!fs.existsSync(packagedAsar)) throw new Error(`Packaged ASAR not found: ${packagedAsar}`)
 asar.extractFile(packagedAsar, 'dist/index.html')
 
-const seedFile = path.join(output, 'seed.json')
-const helperFile = path.join(output, 'seed-profile.cjs')
+const seedFile = path.join(scratch, 'seed.json')
+const helperFile = path.join(scratch, 'seed-profile.cjs')
 fs.writeFileSync(helperFile, `
 const fs=require('node:fs');const {app,BrowserWindow}=require('electron');
 const input=JSON.parse(fs.readFileSync(${JSON.stringify(seedFile)},'utf8'));
@@ -401,7 +402,7 @@ async function main() {
             rendered,
             contentKinds: ['markdown + formula', 'text', 'image', 'blank'],
             server: options.scenario === 'online' ? 'real bundled Node backend with SQLite, LevelDB and authorized WebSocket' : options.scenario === 'offline' ? 'intentionally unavailable; synthetic prior-view offline metadata' : options.scenario === 'fast' ? 'synthetic immediate room metadata; network unavailable for sync' : 'synthetic 5-second delay followed by network disconnect; real renderer offline fallback',
-            profile: 'isolated synthetic Electron profile under the evidence directory'
+            profile: options.profile ? 'externally supplied profile' : 'temporary isolated synthetic Electron profile'
         }
         fs.writeFileSync(path.join(output, 'result.json'), JSON.stringify(result, null, 2) + '\n')
         console.log(JSON.stringify(result, null, 2))

@@ -1123,6 +1123,7 @@ function openRepository() {
 
 async function checkForUpdatesManually() {
     if (!window.electron?.checkForUpdates || isCheckingUpdates.value) return
+    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null
     isCheckingUpdates.value = true
     updateCheckMessage.value = ''
     try {
@@ -1131,7 +1132,7 @@ async function checkForUpdatesManually() {
             updateCheckMessage.value = t('settings.updates.upToDate', { version: result.currentVersion })
         } else if (result.status === 'update-available' && result.update) {
             updateCheckMessage.value = t('settings.updates.available', { version: result.update.latestVersion })
-            window.dispatchEvent(new CustomEvent('constella-update-available', { detail: result.update }))
+            window.dispatchEvent(new CustomEvent('constella-update-available', { detail: { update: result.update, opener } }))
         } else {
             updateCheckMessage.value = t('settings.updates.failed')
         }

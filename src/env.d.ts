@@ -1,6 +1,7 @@
 /// <reference types="vite/web" />
 import type { DevelopmentPluginRecord, InstalledPluginRecord, PluginDiagnosticRecord } from './plugins/package'
 import type { BackendStatus, StartupMilestone, StartupController } from './types/startup'
+import type { ElectronPdfExportPayload, ElectronPdfExportResult } from './types/pdfOutput'
 
 declare global {
     const __APP_VERSION__: string
@@ -68,14 +69,7 @@ interface ElectronBridgeApi {
     }>
     openRelease: (releaseTag: string) => Promise<void>
     copyImage: (payload: { bytes: Uint8Array; mimeType: 'image/png' }) => Promise<boolean>
-    exportDocumentPdf: (payload: {
-        html: string
-        fileName: string
-        orientation?: 'portrait' | 'landscape'
-    }) => Promise<{
-        canceled?: boolean
-        filePath?: string
-    }>
+    exportDocumentPdf: (payload: ElectronPdfExportPayload) => Promise<ElectronPdfExportResult>
     installPluginPackage: (sourcePath?: string) => Promise<InstalledPluginRecord>
     addDevelopmentPlugin: (sourcePath?: string) => Promise<DevelopmentPluginRecord>
     listInstalledPlugins: () => Promise<InstalledPluginRecord[]>
@@ -97,6 +91,10 @@ interface ElectronBridgeApi {
 declare global {
     interface Window {
         electron?: ElectronBridgeApi
+        __CONSTELLA_WINDOW_CHROME__?: {
+            setLabels: (labels: { minimize: string; maximize: string; restore: string; close: string }) => void
+            refresh: () => void
+        }
         __CONSTELLA_STARTUP__?: StartupController
     }
 }

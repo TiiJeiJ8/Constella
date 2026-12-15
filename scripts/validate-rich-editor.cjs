@@ -6,7 +6,8 @@ const root = path.resolve(__dirname, '..'), out = path.join(root, '.cache/startu
 fs.mkdirSync(out, { recursive: true })
 async function main() {
     const { build } = await import('vite'), vue = (await import('@vitejs/plugin-vue')).default
-    const html = path.join(out, 'index.html'), dist = path.join(out, 'dist')
+    const scratch = require('./test-support/test-runtime.cjs').temporaryDirectory('rich-editor')
+    const html = path.join(scratch, 'index.html'), dist = path.join(scratch, 'dist')
     fs.writeFileSync(html, '<!doctype html><body><script type="module" src="/scripts/startup-rich-editor-fixture.ts"></script>')
     await build({ configFile: false, root, base: '/', publicDir: false, plugins: [vue()], resolve: { alias: { '@': path.join(root, 'src'), '@muyajs/core': path.join(root, 'vendor/muya/src/index.ts') } }, define: { __APP_VERSION__: JSON.stringify('v1.4.4') }, build: { outDir: dist, rollupOptions: { input: html } } })
     const builtHtml = fs.readdirSync(dist, { recursive: true }).find(file => String(file).endsWith('index.html'))
@@ -26,7 +27,7 @@ async function main() {
       const sample=await win.webContents.executeJavaScript('window.runRichEditorProbe()');fs.writeFileSync(${JSON.stringify(resultFile)},JSON.stringify({at:new Date().toISOString(),sample,plantumlRequests,externalBlocked,scope:'actual LazyNodeEditor/Markdown editor/Muya; local Mermaid,Vega-Lite,flowchart,sequence renderers; PlantUML encoding and URL with controlled image response; math/chemistry/JS highlight; software rendering; one synthetic production-build fixture'},null,2));app.exit(0)
     }catch(error){fs.writeFileSync(${JSON.stringify(path.join(out, 'failure.txt'))},error.stack);app.exit(1)}})`)
     const env = { ...process.env }; delete env.ELECTRON_RUN_AS_NODE
-    const log = fs.openSync(path.join(out, 'runtime.log'), 'w'), child = spawn(require('electron'), [helper, '--user-data-dir=' + path.join(out, 'profile')], { cwd: root, env, windowsHide: true, stdio: ['ignore', log, log] })
+    const log = fs.openSync(path.join(out, 'runtime.log'), 'w'), child = spawn(require('electron'), [helper, '--user-data-dir=' + require('./test-support/test-runtime.cjs').temporaryDirectory('profile')], { cwd: root, env, windowsHide: true, stdio: ['ignore', log, log] })
     try {
         let deadline
         const code = await Promise.race([new Promise(resolve => child.once('exit', resolve)), new Promise((_, reject) => { deadline = setTimeout(() => reject(Error('Rich editor exceeded 90 seconds')), 90000) })]).finally(() => clearTimeout(deadline))

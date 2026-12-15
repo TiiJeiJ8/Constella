@@ -1,7 +1,8 @@
-import type { OffsetOptions, Placement } from '@floating-ui/dom';
+import type { OffsetOptions, Placement, ShiftOptions } from '@floating-ui/dom';
 
 export interface IBaseOptions {
     placement: Placement;
     offsetOptions: OffsetOptions;
     showArrow: boolean;
+    shiftOptions?: ShiftOptions;
 }

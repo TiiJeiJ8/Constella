@@ -74,7 +74,7 @@ async function main() {
     const runtimeLog = fs.openSync(path.join(evidenceDir, 'runtime.log'), 'w')
     const viteSource = `import {createServer} from 'vite';import path from 'node:path';
         const fixture={name:'hover-cache-fixture',configureServer(server){server.middlewares.use('/__hover_cache',(_request,response)=>{response.setHeader('Content-Type','text/html');response.end('<!doctype html><html><body></body></html>')})}};
-        const server=await createServer({configFile:false,cacheDir:'.cache/hover-card-integration/cache-browser/vite-deps',plugins:[fixture],resolve:{alias:{'@':path.resolve('src')}},server:{host:'127.0.0.1',port:${vitePort},strictPort:true}});await server.listen();`
+        const server=await createServer({configFile:false,cacheDir:${JSON.stringify(require('./test-support/test-runtime.cjs').temporaryDirectory('vite'))},plugins:[fixture],resolve:{alias:{'@':path.resolve('src')}},server:{host:'127.0.0.1',port:${vitePort},strictPort:true}});await server.listen();`
     const vite = spawn(process.execPath, ['--input-type=module', '-e', viteSource], {
         cwd: webRoot, env: { ...process.env, BROWSER: 'none' }, stdio: ['ignore', runtimeLog, runtimeLog], windowsHide: true
     })
@@ -86,7 +86,7 @@ async function main() {
         fs.writeFileSync(electronMain, `const {app,BrowserWindow}=require('electron');app.disableHardwareAcceleration();app.whenReady().then(()=>{const win=new BrowserWindow({show:false,webPreferences:{backgroundThrottling:false}});win.loadURL('http://127.0.0.1:${vitePort}/__hover_cache')});app.on('window-all-closed',()=>app.quit());`)
         const electronEnv = { ...process.env }
         delete electronEnv.ELECTRON_RUN_AS_NODE
-        electron = spawn(electronExecutable, [electronMain, `--user-data-dir=${path.join(evidenceDir, 'profile')}`, `--remote-debugging-port=${debugPort}`, '--remote-debugging-address=127.0.0.1', '--no-first-run', '--no-sandbox', '--disable-gpu'], {
+        electron = spawn(electronExecutable, [electronMain, `--user-data-dir=${require('./test-support/test-runtime.cjs').temporaryDirectory('profile')}`, `--remote-debugging-port=${debugPort}`, '--remote-debugging-address=127.0.0.1', '--no-first-run', '--no-sandbox', '--disable-gpu'], {
             cwd: webRoot, env: electronEnv, stdio: ['ignore', runtimeLog, runtimeLog], windowsHide: true
         })
         const target = await until(async () => (await (await fetch(`http://127.0.0.1:${debugPort}/json/list`)).json()).find(item => item.type === 'page'), 'Electron renderer')

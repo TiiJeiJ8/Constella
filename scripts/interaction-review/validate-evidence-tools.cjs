@@ -1,0 +1,142 @@
+// Integration checks for evidence lineage, issue resolution and immutable assembly.
+const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict'),crypto=require('node:crypto'),{spawnSync}=require('node:child_process')
+const {createContext,createRunContext}=require('../test-support/run-context.cjs')
+const context=createContext({batchId:'evidence-check-'+Date.now()})
+const write=(f,v)=>{fs.mkdirSync(path.dirname(f),{recursive:true});fs.writeFileSync(f,typeof v==='string'?v:JSON.stringify(v))}
+const invoke=(script,args=[],ok=true)=>{const r=spawnSync(process.execPath,[path.join(__dirname,script),'--context='+context.contextFile,...args],{encoding:'utf8',windowsHide:true});if(ok)assert.equal(r.status,0,r.stderr||r.stdout);else assert.notEqual(r.status,0,'negative check must reject invalid evidence');return r}
+const historical=path.join(context.base,'fixture-history'),old={id:'TEST-001',captureId:'TEST-001',group:'test',at:'2026-12-12T00:00:00Z',status:'issue',verification:'asserted',title:'Historical failure',image:'media/test/TEST-001.png',source:[],secondaryImages:[],artifactPaths:[],triage:{kind:'confirmed-product-issue',issueKey:'fixture-problem',reason:'Recorded failing behavior'}}
+write(path.join(historical,'catalog-shell.md'),'| TEST-001 | Synthetic check | expected | owner | existing | `web/src/App.vue` |\n')
+write(path.join(historical,'records/test.json'),{group:'test',entries:[old]})
+write(path.join(historical,'media/test/TEST-001.png'),'historical-image-bytes')
+write(path.join(historical,'evidence-decisions.json'),{updatedAt:'2026-12-12T01:00:00Z',rules:[]})
+write(path.join(historical,'interactions.json'),{batch:'historical',entries:[{id:'TEST-001',runs:[{...old,recordFile:'records/test.json'}]}]})
+const readme=path.join(context.workspace,'web/README.md'),hash=crypto.createHash('sha256').update(fs.readFileSync(readme)).digest('hex')
+const baseline={sources:{'web/README.md':hash},repositories:{web:{head:'fixture-web'},server:{head:'fixture-server'}}}
+write(path.join(context.buildRoot,'source-before.json'),baseline)
+write(path.join(context.buildRoot,'build-result.json'),{passed:true})
+invoke('assemble-review.cjs',['--import='+historical,'--import-base='+context.base])
+// Real recorder run IDs start with capture; that substring is not a metadata suffix.
+const firstRun=createRunContext(context,{label:'capture'}),newEntry={...old,at:'2026-12-13T00:00:00Z',status:'observed',triage:undefined,title:'Post-fix result',fixesIssueKeys:['fixture-problem']}
+const scene=path.join(firstRun.runRoot,'scenes','fixture-scene')
+write(path.join(scene,'source-at-run.json'),baseline)
+write(path.join(scene,'tools-at-run.json'),{tools:{}})
+const secondScene=path.join(firstRun.runRoot,'scenes','fixture-peer')
+write(path.join(secondScene,'source-at-run.json'),baseline)
+write(path.join(secondScene,'tools-at-run.json'),{tools:{}})
+write(path.join(firstRun.deliver,'records/test.json'),{group:'test',entries:[newEntry]})
+write(path.join(firstRun.deliver,'records/test-capture.json'),{group:'test',rawFrames:'runs/fixture/captures/test/frames',sourceBase:context.base})
+write(path.join(firstRun.deliver,'media/test/TEST-001.png'),'new-image-bytes')
+write(path.join(firstRun.deliver,'diagnostics/actual-observation.json'),{actual:true})
+newEntry.observation=JSON.stringify({diagnostic:'diagnostics/actual-observation.json'})
+write(path.join(firstRun.deliver,'artifacts/explicit-proof.json'),{actual:true})
+newEntry.artifactPaths=['artifacts/explicit-proof.json']
+write(path.join(context.base,'runs/fixture/captures/test/records.json'),{entries:[newEntry]})
+write(path.join(firstRun.deliver,'records/test-video.json'),{capture:'runs/fixture/captures/test/frames',captureIdentity:'wrong-capture',passed:true,file:'media/test/session.webm',size:19,duration:10})
+newEntry.clip='media/test/session.webm';newEntry.start=0;newEntry.end=1
+write(path.join(firstRun.deliver,'records/test.json'),{group:'test',entries:[newEntry]})
+invoke('assemble-review.cjs',['--run-context='+firstRun.contextFile])
+const namespacedRecord=path.join(context.deliver,'records',`test--${firstRun.runId}.json`)
+assert.equal(JSON.parse(fs.readFileSync(namespacedRecord)).entries[0].clip,`media/test--${firstRun.runId}/session.webm`,'future clip gets capture namespace before encoding')
+write(path.join(context.deliver,'media',`test--${firstRun.runId}`,'session.webm'),'fixture-video-bytes')
+invoke('assemble-review.cjs',['--run-context='+firstRun.contextFile]) // explicit selection is idempotent
+invoke('prepare-review.cjs')
+// Exercise the inspector shim with a stub launcher; no application or GUI starts.
+const vm=require('node:vm'),boundaryCode=fs.readFileSync(path.join(__dirname,'external-boundary.cjs'),'utf8')
+async function inspectorInjectionCheck(runtimeArgument,expected){
+ const calls=[],fakeCp={spawn(file,args,options){calls.push({file,args,options});return {}}},runtime=path.join(context.base,'builds/current/runtime')
+ const fakeCommon={workspace:context.workspace,runtime,port:async()=>54321}
+ const fakeRequire=name=>{if(name==='node:child_process')return fakeCp;if(name==='node:path')return path;if(name==='node:module')return {createRequire:()=>()=>function WebSocket(){throw Error('No socket expected')}};if(name==='./common.cjs'){const capturedSpawn=fakeCp.spawn;fakeCommon.launch=async()=>{capturedSpawn('electron',[runtimeArgument(runtime)],{});throw Error('launcher-stub-complete')};return fakeCommon}throw Error('Unexpected fixture require '+name)}
+ const fixture={require:fakeRequire,module:{exports:{}},__dirname:path.resolve(__dirname)}
+ vm.runInNewContext(boundaryCode,fixture,{filename:'external-boundary.cjs'})
+ await assert.rejects(fixture.module.exports.launchBoundary('fixture'),/launcher-stub-complete/)
+ assert.equal(calls[0].args.some(a=>a==='--inspect=127.0.0.1:54321'),expected)
+}
+// Defer the async shim fixture to the end after the synchronous evidence checks.
+const inspectorChecks=[()=>inspectorInjectionCheck(runtime=>path.join(runtime,'web').toUpperCase(),true),()=>inspectorInjectionCheck(()=>path.join(context.web,'.cache/v150-interactions/runtime/web'),false)]
+let unguarded=JSON.parse(fs.readFileSync(path.join(context.deliver,'interactions.json')))
+assert.equal(unguarded.confirmedIssues,1,'success without a completed scene guard cannot close current-build issue')
+assert.equal(unguarded.confirmedFindings[0].unverifiedSuccessEvidence.length,1)
+write(path.join(scene,'source-guard.json'),{before:baseline,after:baseline,changed:[],buildId:firstRun.buildId,runId:firstRun.runId})
+invoke('assemble-review.cjs',['--run-context='+firstRun.contextFile])
+invoke('prepare-review.cjs')
+assert.equal(JSON.parse(fs.readFileSync(path.join(context.deliver,'interactions.json'))).confirmedIssues,1,'every scene needs a completed guard, including peers')
+write(path.join(secondScene,'source-guard.json'),{before:baseline,after:baseline,changed:[],buildId:firstRun.buildId,runId:firstRun.runId})
+invoke('assemble-review.cjs',['--run-context='+firstRun.contextFile]) // collect a later completed scene guard without rewriting media
+invoke('prepare-review.cjs')
+const assembled=JSON.parse(fs.readFileSync(path.join(context.deliver,'interactions.json')))
+assert.equal(assembled.historicalConfirmedIssues,1)
+assert.equal(assembled.confirmedIssues,0)
+assert.equal(assembled.resolvedIssues,1)
+assert.equal(assembled.entries[0].resolution,'verified-fixed')
+assert.equal(assembled.entries[0].status,'observed')
+assert.equal(assembled.entries[0].runs.length,2)
+assert.equal(assembled.entries[0].runs[0].status,'issue','historical failure remains')
+assert.equal(assembled.entries[0].runs[1].clipAvailable,false,'mismatched capture proof must not attach video')
+assert.equal(assembled.entries[0].runs[0].evidenceSource.kind,'historical-import')
+assert.equal(assembled.entries[0].runs[1].evidenceSource.kind,'current-build-run')
+assert.equal(assembled.entries[0].runs[1].evidenceSource.currentBuildEligible,true)
+assert(assembled.entries[0].runs[1].artifactPaths.includes(`runs/${firstRun.runId}/diagnostics/actual-observation.json`),'namespaced observation artifacts remain linked')
+assert(assembled.entries[0].runs[1].artifactPaths.includes(`runs/${firstRun.runId}/artifacts/explicit-proof.json`),'explicit raw artifact links remain linked')
+assert.equal(assembled.evidenceSources.currentBuild.catalogIds,1)
+assert(fs.existsSync(path.join(context.deliver,'provenance/runs',firstRun.runId,'scenes/fixture-scene/source-guard.json')))
+assert(fs.existsSync(path.join(context.deliver,'provenance/runs',firstRun.runId,'scenes/fixture-peer/source-guard.json')))
+const legacyRecord=JSON.parse(fs.readFileSync(namespacedRecord));legacyRecord.entries[0].clip='media/test/session.webm';write(namespacedRecord,legacyRecord)
+const proofPath=path.join(context.deliver,'records',`test--${firstRun.runId}-video.json`),matchingProof=JSON.parse(fs.readFileSync(proofPath));matchingProof.captureIdentity=context.base+':runs/fixture/captures/test/frames';write(proofPath,matchingProof)
+invoke('prepare-review.cjs')
+const legacyLinked=JSON.parse(fs.readFileSync(path.join(context.deliver,'interactions.json'))).entries[0].runs[1]
+assert.equal(legacyLinked.originalClip,'media/test/session.webm','legacy raw future clip stays auditable')
+assert.equal(legacyLinked.clipAvailable,true,'matching selected capture namespace repairs only the derived clip link')
+// A different assembly build must not reuse a previous build's green result as its own.
+const previousBuild=context.buildId,alternate={...context,buildId:previousBuild+'-new'}
+write(context.contextFile,alternate)
+invoke('prepare-review.cjs')
+const earlier=JSON.parse(fs.readFileSync(path.join(context.deliver,'interactions.json')))
+assert.equal(earlier.confirmedIssues,1)
+assert.equal(earlier.resolvedIssues,0)
+assert.equal(earlier.confirmedFindings[0].earlierBuildSuccessEvidence.length,1)
+assert.equal(earlier.evidenceSources.currentBuild.catalogIds,0)
+write(context.contextFile,context)
+// Guard bytes matching the registry are still ineligible if source stability failed.
+const registryFile=path.join(context.deliver,'provenance/selected-runs.json'),registry=JSON.parse(fs.readFileSync(registryFile)),guardProof=registry.runs[0].provenanceFiles.find(p=>p.kind==='source-guard'),guardFile=path.join(context.deliver,guardProof.file),goodGuard=fs.readFileSync(guardFile)
+write(guardFile,{before:baseline,after:{...baseline,sources:{'web/README.md':'changed'}},changed:['web/README.md'],buildId:firstRun.buildId,runId:firstRun.runId})
+guardProof.sha256=crypto.createHash('sha256').update(fs.readFileSync(guardFile)).digest('hex');write(registryFile,registry)
+invoke('prepare-review.cjs')
+assert.equal(JSON.parse(fs.readFileSync(path.join(context.deliver,'interactions.json'))).confirmedIssues,1,'unstable guard cannot close issue')
+fs.writeFileSync(guardFile,goodGuard);guardProof.sha256=crypto.createHash('sha256').update(goodGuard).digest('hex');write(registryFile,registry)
+invoke('prepare-review.cjs')
+const embeddedScene=path.join(firstRun.runRoot,'scenes','fixture-early-shell'),embeddedBaseline={...baseline,tools:{'web/scripts/fixture.cjs':'fixture-original-tool-hash'}}
+write(path.join(embeddedScene,'source-guard.json'),{before:embeddedBaseline,after:embeddedBaseline,changed:[],buildId:firstRun.buildId,runId:firstRun.runId})
+invoke('assemble-review.cjs',['--run-context='+firstRun.contextFile]);invoke('prepare-review.cjs')
+const embedded=JSON.parse(fs.readFileSync(path.join(context.deliver,'interactions.json')))
+assert.equal(embedded.resolvedIssues,1,'original guard.before is an eligible captured snapshot')
+assert(embedded.evidenceSources.runs[0].provenanceFiles.some(p=>p.kind==='product-source-at-run'&&p.selector==='before'))
+assert(embedded.evidenceSources.runs[0].provenanceFiles.some(p=>p.kind==='tools-at-run'&&p.selector==='before.tools'))
+const incompleteScene=path.join(firstRun.runRoot,'scenes','fixture-no-snapshot');fs.mkdirSync(incompleteScene,{recursive:true})
+invoke('assemble-review.cjs',['--run-context='+firstRun.contextFile]);invoke('prepare-review.cjs')
+assert.equal(JSON.parse(fs.readFileSync(path.join(context.deliver,'interactions.json'))).confirmedIssues,1,'a scene missing both standalone and embedded provenance is ineligible')
+write(path.join(incompleteScene,'source-guard.json'),{before:baseline,after:baseline,changed:[],buildId:firstRun.buildId,runId:firstRun.runId})
+invoke('assemble-review.cjs',['--run-context='+firstRun.contextFile]);invoke('prepare-review.cjs')
+assert.equal(fs.readFileSync(path.join(context.deliver,'media/test/TEST-001.png'),'utf8'),'historical-image-bytes')
+assert(fs.existsSync(path.join(context.deliver,'media',`test--${firstRun.runId}`,'TEST-001.png')))
+// A preferred catalog ID's old image must not hide a guarded current-build peer.
+const evidenceFile=path.join(context.deliver,'interactions.json'),completeEvidence=JSON.parse(fs.readFileSync(evidenceFile)),currentEvidence=completeEvidence.entries[0].runs.find(run=>run.evidenceSource.currentBuildEligible)
+const reportFixture={...completeEvidence,entries:[{id:'EDITOR-015',title:'Historical editor image',runs:[{...completeEvidence.entries[0].runs[0],id:'EDITOR-015',group:'editor-history',status:'observed'}]},{id:'EDITOR-007',title:'Current editor image',runs:[{...currentEvidence,id:'EDITOR-007',group:'phase-editor-current'}]},{id:'HOVER-001',title:'Actual Canvas hover',runs:[{...completeEvidence.entries[0].runs[0],id:'HOVER-001',group:'canvas-hover',status:'observed'}]},{id:'SHELL-095',title:'Canvas settings retry',runs:[{...currentEvidence,id:'SHELL-095',group:'phase-retry-canvas-settings'}]}]}
+write(evidenceFile,reportFixture);write(path.join(context.deliver,'verification/current-validation.json'),{checks:[]})
+invoke('build-phase-report.cjs')
+const reportGeneration=JSON.parse(fs.readFileSync(path.join(context.deliver,'verification/phase-report-generation.json'))),editorScene=reportGeneration.selectedMedia.find(scene=>scene.id==='EDITOR-007')
+assert(editorScene?.evidenceSource.currentBuildEligible,'report selects guarded current-build media across catalog candidates')
+assert.equal(reportGeneration.selectedMedia.some(scene=>scene.id==='EDITOR-015'),false,'historical image stays archived instead of posing as a current fix')
+assert(reportGeneration.selectedMedia.some(scene=>scene.id==='HOVER-001'),'Canvas media remains an actual Canvas interaction')
+assert.equal(reportGeneration.selectedMedia.some(scene=>scene.id==='SHELL-095'),false,'Canvas settings retry is not a Canvas reading scene')
+const reportMarkdown=fs.readFileSync(path.join(context.deliver,'report.md'),'utf8')
+assert(reportMarkdown.includes('合并档案指标')&&reportMarkdown.includes('本构建有效执行指标')&&reportMarkdown.includes('本构建复测（场景来源完整且稳定）'),'report labels archive/current counts and media source separately')
+write(evidenceFile,completeEvidence)
+invoke('hash-review.cjs',['--write'])
+invoke('hash-review.cjs')
+write(path.join(context.deliver,'unexpected-file.txt'),'unlisted')
+invoke('hash-review.cjs',[],false)
+fs.unlinkSync(path.join(context.deliver,'unexpected-file.txt'))
+fs.appendFileSync(path.join(context.deliver,'media/test/TEST-001.png'),'tamper')
+invoke('hash-review.cjs',[],false)
+const checks=['historical import','namespaced capture-named run assembly','idempotent selection','historical issue retained','explicit guarded current-build resolution','old media preserved','whole-set hash','byte tamper rejection','mismatched capture rejection','unlisted file rejection','scene-relative source and guard collection','missing guard does not close issue','every peer scene needs a guard','earlier-build success remains separate','unstable source guard does not close issue','historical/current source counts separate','current runtime inspector injection','old fixed runtime does not match','original source/tools embedded in guard preserved','scene missing all snapshots cannot close issue','report prefers current-build media across catalog candidates','report labels archive/current counts and media source separately']
+;(async()=>{for(const check of inspectorChecks)await check();write(path.join(context.verificationRoot,'evidence-tools.json'),{at:new Date().toISOString(),passed:true,checks,contextFile:context.contextFile});console.log(JSON.stringify({passed:true,checks:checks.length,contextFile:context.contextFile}))})().catch(error=>{console.error(error);process.exitCode=1})

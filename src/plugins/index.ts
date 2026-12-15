@@ -230,9 +230,13 @@ class PluginRegistry {
         return [...this.developmentPlugins]
     }
 
-    setPluginDiagnostics(source: PluginDiagnosticSource, diagnostics: PluginDiagnosticRecord[]): void {
+    setPluginDiagnostics(
+        source: PluginDiagnosticSource,
+        diagnostics: PluginDiagnosticRecord[],
+        scope?: PluginDiagnosticRecord['scope']
+    ): void {
         this.pluginDiagnostics = [
-            ...this.pluginDiagnostics.filter(item => item.source !== source),
+            ...this.pluginDiagnostics.filter(item => item.source !== source || (scope !== undefined && item.scope !== scope)),
             ...diagnostics
         ].sort((left, right) => right.timestamp.localeCompare(left.timestamp))
         pluginCatalogVersion.value += 1

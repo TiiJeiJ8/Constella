@@ -1,8 +1,7 @@
 <template>
-    <div class="room-workspace-view">
-        <WindowControls />
+    <div ref="workspaceRef" class="room-workspace-view">
 
-        <SettingsPanel v-model="showSettings" />
+        <SettingsPanel v-model="showSettings" :retry-view="subview" :opener="settingsOpener" />
         <PluginPanel v-model="showPlugins" />
 
         <ConfirmDialog
@@ -64,19 +63,19 @@
 </template>
 
 <script setup>
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, ref, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import Dock from '@/components/base/Dock.vue'
 import TopBar from '@/components/base/TopBar.vue'
 import SettingsPanel from '@/components/base/LazySettingsPanel.vue'
 import PluginPanel from '@/components/plugins/PluginPanel.vue'
-import WindowControls from '@/components/base/WindowControls.vue'
 import ConfirmDialog from '@/components/base/ConfirmDialog.vue'
 import RoomsView from '@/views/RoomsView.vue'
 import RecentView from '@/views/RecentView.vue'
 import FavoritesView from '@/views/FavoritesView.vue'
 import { clearAuthStorage } from '@/utils/storage'
 import { imageCacheService } from '@/services/imageCache'
+import { consumeLazySettingsRetry } from '@/utils/lazyModuleRetry'
 
 const { t } = useI18n()
 
@@ -89,7 +88,10 @@ const props = defineProps({
 
 const emit = defineEmits(['navigate'])
 
+const retrySettings = consumeLazySettingsRetry()
 const showSettings = ref(false)
+const workspaceRef = ref(null)
+const settingsOpener = shallowRef(null)
 const showPlugins = ref(false)
 const showLogoutDialog = ref(false)
 const showDisconnectDialog = ref(false)
@@ -97,6 +99,15 @@ const searchQuery = ref('')
 const roomsTab = ref('all')
 const createRoomSignal = ref(0)
 const directJoinSignal = ref(0)
+
+onMounted(async () => {
+    await nextTick()
+    settingsOpener.value = workspaceRef.value?.querySelector('.dock .settings-btn') || null
+    if (retrySettings) {
+        settingsOpener.value?.focus({ preventScroll: true })
+        showSettings.value = true
+    }
+})
 
 const currentSubviewComponent = computed(() => {
     if (props.subview === 'recent') return RecentView

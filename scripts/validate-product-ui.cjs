@@ -26,7 +26,7 @@ async function main() {
     const output = fs.openSync(path.join(evidence, 'runtime.log'), 'w')
     const viteSource = `import {createServer} from 'vite'; import vue from '@vitejs/plugin-vue'; import path from 'node:path';
         const testPage={name:'isolated-product-test-page',configureServer(server){server.middlewares.use('/__test',(_req,res)=>{res.setHeader('Content-Type','text/html');res.end('<!doctype html><html><body></body></html>')})}};
-        const server=await createServer({configFile:false,cacheDir:'.cache/product-ui/vite-deps',plugins:[testPage,vue()],resolve:{alias:{'@':path.resolve('src'),'@muyajs/core':path.resolve('vendor/muya/src/index.ts')}},optimizeDeps:{entries:['scripts/product-ui-cases.ts']},define:{__APP_VERSION__:JSON.stringify('v1.4.2')},server:{host:'127.0.0.1',port:${vitePort},strictPort:true}});
+        const server=await createServer({configFile:false,cacheDir:${JSON.stringify(require('./test-support/test-runtime.cjs').temporaryDirectory('vite'))},plugins:[testPage,vue()],resolve:{alias:{'@':path.resolve('src'),'@muyajs/core':path.resolve('vendor/muya/src/index.ts')}},optimizeDeps:{entries:['scripts/product-ui-cases.ts']},define:{__APP_VERSION__:JSON.stringify('v1.4.2')},server:{host:'127.0.0.1',port:${vitePort},strictPort:true}});
         await server.listen(); server.printUrls();`
     const vite = spawn(process.execPath, ['--input-type=module', '-e', viteSource], { cwd: root, windowsHide: true, stdio: ['ignore', output, output] })
     const mainFile = path.join(evidence, 'electron-test.cjs')
@@ -35,7 +35,7 @@ async function main() {
     try {
         await until(async () => (await fetch(`http://127.0.0.1:${vitePort}/__test`)).ok, 'test server')
         const env = { ...process.env }; delete env.ELECTRON_RUN_AS_NODE
-        electron = spawn(require('electron'), [mainFile, `--user-data-dir=${path.join(evidence, 'profile')}`, `--remote-debugging-port=${debugPort}`, '--remote-debugging-address=127.0.0.1', '--no-first-run', '--no-sandbox', '--disable-gpu', '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows'], { cwd: root, env, windowsHide: true, stdio: ['ignore', output, output] })
+        electron = spawn(require('electron'), [mainFile, `--user-data-dir=${require('./test-support/test-runtime.cjs').temporaryDirectory('profile')}`, `--remote-debugging-port=${debugPort}`, '--remote-debugging-address=127.0.0.1', '--no-first-run', '--no-sandbox', '--disable-gpu', '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows'], { cwd: root, env, windowsHide: true, stdio: ['ignore', output, output] })
         const target = await until(async () => (await (await fetch(`http://127.0.0.1:${debugPort}/json/list`)).json()).find(item => item.type === 'page'), 'test renderer')
         socket = new WebSocket(target.webSocketDebuggerUrl)
         await new Promise((resolve, reject) => { socket.once('open', resolve); socket.once('error', reject) })

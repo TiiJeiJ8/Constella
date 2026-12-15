@@ -1,0 +1,9 @@
+{
+  "name": "constella-native-build-tools",
+  "private": true,
+  "dependencies": {
+    "@electron/rebuild": "4.2.1",
+    "node-abi": "4.40.0",
+    "node-gyp": "12.4.0"
+  }
+}

@@ -65,9 +65,13 @@ class LinkTools extends BaseFloat {
         super.listen();
         eventCenter.subscribe('muya-link-tools', ({ reference, linkInfo, block }: ILinkToolsEventPayload) => {
             if (reference) {
+                if (this._hideTimer)
+                    clearTimeout(this._hideTimer);
                 this._linkInfo = linkInfo ?? null;
                 this._linkBlock = block ?? null;
                 setTimeout(() => {
+                    if (!this.muya.domNode.isConnected || !reference.isConnected)
+                        return;
                     this.show(reference);
                     this.render();
                 }, 0);
@@ -97,7 +101,8 @@ class LinkTools extends BaseFloat {
 
     render() {
         const { _icons: icons, _oldVNode: oldVNode, _linkContainer: linkContainer } = this;
-        const children = icons.map((i) => {
+        const readOnly = this.muya.domNode.getAttribute('aria-readonly') === 'true';
+        const children = icons.filter(i => !readOnly || i.type === 'jump').map((i) => {
             let icon: VNode | undefined;
             let iconWrapperSelector: string | undefined;
             if (i.icon) {
@@ -123,17 +128,26 @@ class LinkTools extends BaseFloat {
             return h(
                 itemSelector,
                 {
+                    attrs: { role: 'button', tabindex: '0', title: this.muya.i18n.t(i.label) },
                     on: {
                         click: (event: Event) => {
                             this.selectItem(event, i);
                         },
+                        keydown: (event: KeyboardEvent) => {
+                            if (event.key === 'Enter' || event.key === ' ')
+                                this.selectItem(event, i);
+                        },
                     },
                 },
-                iconWrapper,
+                [iconWrapper, h('span', this.muya.i18n.t(i.label))],
             );
         });
 
-        const vnode = h('ul', children);
+        const vnode = h('div.link-details', [
+            h('div.link-url', this._linkInfo?.href ?? ''),
+            h('ul', children),
+            h('div.link-hint', this.muya.i18n.t('Ctrl/Cmd + click to open')),
+        ]);
 
         if (oldVNode)
             patch(oldVNode, vnode);
@@ -146,7 +160,16 @@ class LinkTools extends BaseFloat {
     selectItem(event: Event, item: LinkToolIcon) {
         event.preventDefault();
         event.stopPropagation();
+        if (item.type !== 'jump' && this.muya.domNode.getAttribute('aria-readonly') === 'true')
+            return;
         switch (item.type) {
+            case 'edit': {
+                const range = this._linkInfo?.range;
+                if (range && this._linkBlock)
+                    this._linkBlock.setCursor(range.start, range.end, true);
+                this.hide();
+                break;
+            }
             case 'unlink': {
                 const block = this._linkBlock;
                 const linkInfo = this._linkInfo;

@@ -1,5 +1,12 @@
 <template>
-    <div class="assets-panel">
+    <div
+        class="assets-panel"
+        :class="{ 'is-file-dragging': isFileDragging }"
+        @dragenter="handleFileDragEnter"
+        @dragover="handleFileDragOver"
+        @dragleave="handleFileDragLeave"
+        @drop="handleFileDrop"
+    >
         <div class="upload-area" :class="{ disabled: !canUpload }">
             <input
                 ref="fileInputRef"
@@ -15,6 +22,7 @@
                 <span class="text">{{ t('canvas.assets.upload') }}</span>
             </button>
             <span class="hint">{{ t('canvas.assets.supportedFormats') }}</span>
+            <span v-if="canUpload" class="hint">{{ t('canvas.assets.dropHint') }}</span>
             <span v-if="!canUpload" class="readonly-hint">{{ readOnlyHint }}</span>
         </div>
 
@@ -128,6 +136,8 @@ const emit = defineEmits(['upload', 'delete', 'insert', 'select'])
 const fileInputRef = ref(null)
 const uploading = ref(false)
 const uploadProgress = ref(0)
+const isFileDragging = ref(false)
+let fileDragDepth = 0
 const selectedAssetId = ref(null)
 const isDeleteDialogOpen = ref(false)
 const pendingDeleteId = ref(null)
@@ -145,7 +155,7 @@ function triggerFileSelect() {
 }
 
 function handleFileSelect(event) {
-    if (!props.canUpload) {
+    if (!props.canUpload || uploading.value) {
         event.target.value = ''
         return
     }
@@ -158,8 +168,54 @@ function handleFileSelect(event) {
     event.target.value = ''
 }
 
+function isExternalFileDrag(event) {
+    return Array.from(event.dataTransfer?.types || []).includes('Files')
+        && !Array.from(event.dataTransfer?.types || []).includes(ASSET_DRAG_MIME)
+}
+
+function acceptFileDrag(event) {
+    if (!isExternalFileDrag(event)) return false
+    event.preventDefault()
+    event.stopPropagation()
+    event.dataTransfer.dropEffect = props.canUpload && !uploading.value ? 'copy' : 'none'
+    return true
+}
+
+function handleFileDragEnter(event) {
+    if (!acceptFileDrag(event)) return
+    fileDragDepth += 1
+    isFileDragging.value = props.canUpload && !uploading.value
+}
+
+function handleFileDragOver(event) {
+    if (!acceptFileDrag(event)) return
+    isFileDragging.value = props.canUpload && !uploading.value
+}
+
+function handleFileDragLeave(event) {
+    if (!isExternalFileDrag(event)) return
+    fileDragDepth = Math.max(0, fileDragDepth - 1)
+    if (!fileDragDepth) isFileDragging.value = false
+}
+
+function handleFileDrop(event) {
+    if (!acceptFileDrag(event)) return
+    fileDragDepth = 0
+    isFileDragging.value = false
+    if (!props.canUpload || uploading.value) return
+    const imageMimeTypes = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', gif: 'image/gif', webp: 'image/webp', svg: 'image/svg+xml' }
+    const files = Array.from(event.dataTransfer?.files || []).flatMap(file => {
+        if (file.type?.startsWith('image/')) return [file]
+        const inferredType = !file.type && imageMimeTypes[file.name.split('.').pop()?.toLowerCase()]
+        // Multipart uploads need a MIME type as well as an accepted extension.
+        return inferredType ? [new File([file], file.name, { type: inferredType, lastModified: file.lastModified })] : []
+    })
+    // Keep drag/drop and the system file picker on the same upload path.
+    void uploadFiles(files)
+}
+
 async function uploadFiles(files) {
-    if (!props.canUpload || !files?.length) return
+    if (!props.canUpload || uploading.value || !files?.length) return
 
     uploading.value = true
     uploadProgress.value = 0
@@ -333,6 +389,11 @@ function formatSize(bytes) {
 }
 
 .upload-area:hover {
+    border-color: var(--color-primary);
+    background: var(--assets-upload-hover-bg, var(--color-primary-hover-bg));
+}
+
+.is-file-dragging .upload-area {
     border-color: var(--color-primary);
     background: var(--assets-upload-hover-bg, var(--color-primary-hover-bg));
 }

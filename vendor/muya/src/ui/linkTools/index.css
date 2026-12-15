@@ -13,8 +13,21 @@
 .mu-link-tools {
     position: relative;
 
-    width: 100px;
-    height: 34px;
+    width: max-content;
+    max-width: min(440px, 90vw);
+    padding: 8px;
+}
+
+.mu-link-tools .link-url {
+    max-width: 400px;
+    overflow-wrap: anywhere;
+    font-size: 12px;
+}
+
+.mu-link-tools .link-hint {
+    margin-top: 4px;
+    font-size: 11px;
+    opacity: 0.7;
 }
 
 .mu-link-tools ul,
@@ -37,16 +50,20 @@
     display: flex;
     align-items: center;
     justify-content: space-around;
-    width: 28px;
-    height: 28px;
-    margin: 0 11px;
+    gap: 5px;
+    min-width: 65px;
+    height: 32px;
+    margin: 2px;
+    padding: 0 5px;
+    font-size: 12px;
 
     list-style: none;
     border-radius: 8px;
     cursor: pointer;
 }
 
-.mu-link-tools li.item:hover {
+.mu-link-tools li.item:hover,
+.mu-link-tools li.item:focus-visible {
     background: var(--float-hover-color);
 }
 
@@ -60,7 +77,7 @@
 
     background: var(--editor-color-10);
 
-    content: '';
+    content: none;
 }
 
 .mu-link-tools li.item .icon-wrapper {

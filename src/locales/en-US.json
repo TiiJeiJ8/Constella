@@ -49,6 +49,7 @@
   "window": {
     "minimize": "Minimize",
     "maximize": "Maximize",
+    "restore": "Restore down",
     "close": "Close"
   },
   "dock": {
@@ -382,6 +383,10 @@
       "multiSelect": "{count} edges selected"
     },
     "toast": {
+      "copied": "Selection copied",
+      "copyFailed": "Copy failed. Check clipboard permission.",
+      "pasted": "Pasted {count} objects",
+      "pasteFailed": "Cannot paste the selection. Check clipboard content or permission.",
       "snapshotCreated": "Snapshot created",
       "snapshotRestored": "Snapshot restored",
       "uploadSuccess": "Upload successful",
@@ -453,6 +458,7 @@
       "exportActionMarkdown": "Export Markdown",
       "exportActionText": "Export Text",
       "exportPdfReady": "PDF print view is ready",
+      "exportPdfMissingImages": "{result}. Some images could not be loaded. The PDF output may be incomplete.",
       "exportSavedAs": "Saved as {name}",
       "exportSavedTo": "Saved to {path}",
       "exportFilenamePlaceholder": "Enter file name"
@@ -570,6 +576,7 @@
     "assets": {
       "upload": "Upload Assets",
       "supportedFormats": "Supports JPG, PNG, GIF, SVG and more formats",
+      "dropHint": "Or drop images into this panel to upload",
       "uploading": "Uploading...",
       "empty": "No assets yet",
       "emptyHint": "Drag files here or click upload button",
@@ -823,6 +830,7 @@
       "runtimeReloaded": "Development plugin reloaded: {target}",
       "runtimeReloadFailed": "Development plugin reload failed: {message}",
       "runtimeDiagnosticError": "Plugin error detected in {plugin}. Open Settings > Plugins > Plugin Diagnostics.{suffix}",
+      "rendererFailed": "This node plugin could not be rendered. Check Plugin Diagnostics for details.",
       "developmentPlugin": "development plugin"
     },
     "shortcuts": {

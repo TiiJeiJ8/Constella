@@ -46,11 +46,15 @@ export class ImageToolBar extends BaseFloat {
         const { eventCenter } = this.muya;
         super.listen();
         eventCenter.on('muya-image-toolbar', ({ block, reference, imageInfo }) => {
+            if (this.muya.domNode.getAttribute('aria-readonly') === 'true')
+                return;
             this._reference = reference;
             if (reference) {
                 this._block = block;
                 this._imageInfo = imageInfo;
                 setTimeout(() => {
+                    if (!this.muya.domNode.isConnected)
+                        return;
                     this.show(reference);
                     this._render();
                 }, 0);
@@ -119,6 +123,8 @@ export class ImageToolBar extends BaseFloat {
     private _selectItem(event: Event, item: Icon) {
         event.preventDefault();
         event.stopPropagation();
+        if (this.muya.domNode.getAttribute('aria-readonly') === 'true')
+            return this.hide();
 
         const { _imageInfo: imageInfo } = this;
 

@@ -158,6 +158,24 @@
 .cmindmap__labels text.is-dim {
     opacity: 0.2;
 }
+.cmindmap__remote-focus {
+    pointer-events: none;
+}
+.cmindmap__remote-focus-ring {
+    fill: none;
+    stroke-width: 2px;
+    vector-effect: non-scaling-stroke;
+}
+.cmindmap__remote-focus-tag {
+    opacity: 0.96;
+}
+.cmindmap__remote-focus-text {
+    fill: #ffffff;
+    font-family: inherit;
+    font-size: 10px;
+    font-weight: 600;
+    dominant-baseline: middle;
+}
 .cmindmap__node.is-selected .cmindmap__node-core,
 .cmindmap__node.is-hovered .cmindmap__node-core {
     stroke: var(--cm-accent);

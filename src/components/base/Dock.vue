@@ -52,7 +52,7 @@
                     <path d="m12.15 11.85-2.3 2.3" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.7" />
                 </svg>
             </button>
-            <button class="dock-item" :title="t('dock.settings')" @click="openSettings">
+            <button class="dock-item settings-btn" :title="t('dock.settings')" @click="openSettings">
                 <svg class="dock-icon" viewBox="0 0 24 24" aria-hidden="true">
                     <path d="M10.1 3.7h3.8l.55 2.08c.3.09.59.21.87.36l1.97-.92 2.68 2.68-.92 1.97c.15.28.27.57.36.87l2.08.55v3.8l-2.08.55c-.09.3-.21.59-.36.87l.92 1.97-2.68 2.68-1.97-.92c-.28.15-.57.27-.87.36l-.55 2.08h-3.8l-.55-2.08a6.3 6.3 0 0 1-.87-.36l-1.97.92-2.68-2.68.92-1.97a6.3 6.3 0 0 1-.36-.87l-2.08-.55v-3.8l2.08-.55c.09-.3.21-.59.36-.87l-.92-1.97 2.68-2.68 1.97.92c.28-.15.57-.27.87-.36L10.1 3.7Z" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-width="1.45" />
                     <circle cx="12" cy="12" r="2.7" fill="none" stroke="currentColor" stroke-width="1.8" />
@@ -61,25 +61,18 @@
 
             <div class="exit-menu-wrapper">
                 <button class="dock-item exit-btn" :title="t('dock.exit')" @click="toggleExitMenu">
-                    <svg class="dock-icon" viewBox="0 0 24 24" aria-hidden="true">
-                        <path d="M10.25 6.75L5 12l5.25 5.25" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.9" />
-                        <path d="M19 12H5.5" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.9" />
-                    </svg>
+                    <LogoutIcon class="dock-icon" aria-hidden="true" />
                 </button>
 
                 <Transition name="menu-slide">
                     <div v-if="showExitMenu" class="exit-menu" @click.stop>
                         <button class="menu-item" @click="handleLogout">
-                            <svg class="menu-icon" viewBox="0 0 24 24" aria-hidden="true">
-                                <path d="M10.25 6.75L5 12l5.25 5.25" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.9" />
-                                <path d="M19 12H5.5" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.9" />
-                            </svg>
+                            <LogoutIcon class="menu-icon" aria-hidden="true" />
                             <span class="menu-text">{{ t('dock.logout') }}</span>
                         </button>
                         <button class="menu-item" @click="handleDisconnect">
                             <svg class="menu-icon" viewBox="0 0 24 24" aria-hidden="true">
-                                <path d="M7.5 7.5 16.5 16.5M16.5 7.5l-9 9" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.9" />
-                                <rect x="4.75" y="4.75" width="14.5" height="14.5" rx="3" fill="none" stroke="currentColor" stroke-width="1.7" />
+                                <path d="m7.27 11.78-2.34 2.34a3.5 3.5 0 0 0 4.95 4.95l2.34-2.34M11.78 7.27l2.34-2.34a3.5 3.5 0 0 1 4.95 4.95l-2.34 2.34" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" />
                             </svg>
                             <span class="menu-text">{{ t('dock.disconnect') }}</span>
                         </button>
@@ -93,6 +86,7 @@
 <script setup>
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { LogoutIcon } from '@/components/icons'
 import { getStoredTheme, setTheme } from '@/utils/theme'
 
 const { t, locale } = useI18n()

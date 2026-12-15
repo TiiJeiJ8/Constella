@@ -23,7 +23,7 @@ async function main() {
     const vitePort = await port(), debugPort = await port(), log = fs.openSync(path.join(evidence, 'runtime.log'), 'w')
     const viteSource = `import {createServer} from 'vite';import vue from '@vitejs/plugin-vue';import path from 'node:path';
         const page={name:'room-acceptance-page',configureServer(server){server.middlewares.use('/__test',(_req,res)=>{res.setHeader('Content-Type','text/html');res.end('<!doctype html><html><body></body></html>')})}};
-        const server=await createServer({configFile:false,cacheDir:path.resolve('.cache/canvas-room-acceptance/vite-cache'),plugins:[page,vue()],resolve:{alias:{'@':path.resolve('src'),'@muyajs/core':path.resolve('vendor/muya/src/index.ts')}},optimizeDeps:{entries:['scripts/canvas-room-acceptance-cases.ts']},define:{__APP_VERSION__:JSON.stringify('v1.4.2')},server:{host:'127.0.0.1',port:${vitePort},strictPort:true,watch:{ignored:['**/release/**','**/.cache/**','**/dist/**','**/dist-electron/**']}}});await server.listen();`
+        const server=await createServer({configFile:false,cacheDir:${JSON.stringify(require('./test-support/test-runtime.cjs').temporaryDirectory('vite'))},plugins:[page,vue()],resolve:{alias:{'@':path.resolve('src'),'@muyajs/core':path.resolve('vendor/muya/src/index.ts')}},optimizeDeps:{entries:['scripts/canvas-room-acceptance-cases.ts']},define:{__APP_VERSION__:JSON.stringify('v1.4.2')},server:{host:'127.0.0.1',port:${vitePort},strictPort:true,watch:{ignored:['**/release/**','**/.cache/**','**/dist/**','**/dist-electron/**']}}});await server.listen();`
     const vite = spawn(process.execPath, ['--input-type=module', '-e', viteSource], { cwd: root, windowsHide: true, stdio: ['ignore', log, log] })
     const mainFile = path.join(evidence, 'electron-test.cjs')
     fs.writeFileSync(mainFile, `const {app,BrowserWindow}=require('electron');app.disableHardwareAcceleration();app.whenReady().then(()=>{const win=new BrowserWindow({show:false,width:1000,height:760,webPreferences:{backgroundThrottling:false}});win.loadURL('http://127.0.0.1:${vitePort}/__test')});app.on('window-all-closed',()=>app.quit());`)
@@ -31,7 +31,7 @@ async function main() {
     try {
         await until(async () => (await fetch(`http://127.0.0.1:${vitePort}/__test`)).ok, 'Vite isolated page')
         const env = { ...process.env }; delete env.ELECTRON_RUN_AS_NODE
-        electron = spawn(require('electron'), [mainFile, `--user-data-dir=${path.join(evidence, 'profile')}`, `--remote-debugging-port=${debugPort}`, '--remote-debugging-address=127.0.0.1', '--no-first-run', '--no-sandbox', '--disable-gpu'], { cwd: root, env, windowsHide: true, stdio: ['ignore', log, log] })
+        electron = spawn(require('electron'), [mainFile, `--user-data-dir=${require('./test-support/test-runtime.cjs').temporaryDirectory('profile')}`, `--remote-debugging-port=${debugPort}`, '--remote-debugging-address=127.0.0.1', '--no-first-run', '--no-sandbox', '--disable-gpu'], { cwd: root, env, windowsHide: true, stdio: ['ignore', log, log] })
         const target = await until(async () => (await (await fetch(`http://127.0.0.1:${debugPort}/json/list`)).json()).find(item => item.type === 'page'), 'Chromium room renderer')
         socket = new WebSocket(target.webSocketDebuggerUrl); await new Promise((resolve, reject) => { socket.once('open', resolve); socket.once('error', reject) })
         let id = 0; const pending = new Map()

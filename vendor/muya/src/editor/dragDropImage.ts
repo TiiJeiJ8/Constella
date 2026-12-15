@@ -246,8 +246,29 @@ function handleFileImage(
         return false;
 
     const path = muya.options.getPathForFile?.(image);
-    if (!path)
-        return false;
+    if (!path) {
+        // Browser File objects do not expose a local path. Read their bytes
+        // and use the same imageAction persistence contract as pasted images.
+        const reader = new FileReader();
+        reader.onload = () => {
+            if (!muya.domNode.isConnected || !target.anchor.parent
+                || !muya.domNode.contains(target.anchor.domNode)
+                || muya.domNode.getAttribute('aria-readonly') === 'true')
+                return;
+            const src = String(reader.result ?? '');
+            const alt = image.name.replace(/[\[\]\\\r\n]/g, '_');
+            if (!muya.options.imageAction) {
+                insertImageParagraph(muya, target, `![${alt}](${src})`);
+                return;
+            }
+            const loadingId = `loading-${getUniqueId()}`;
+            insertImageParagraph(muya, target, `![${loadingId}](${src})`);
+            void persistDroppedImage(muya, src, alt, loadingId);
+        };
+        reader.onerror = () => debug.warn(`Unable to read dropped image: ${image.name}`);
+        reader.readAsDataURL(image);
+        return true;
+    }
 
     const { name } = image;
 
@@ -275,6 +296,8 @@ export function attachDragDropImageHandlers(muya: Muya): void {
     };
 
     const dragOverHandler = (event: Event) => {
+        if (muya.domNode.getAttribute('aria-readonly') === 'true')
+            return;
         const dragEvent = event as DragEvent;
         const { dataTransfer } = dragEvent;
         if (!dataTransfer)
@@ -298,6 +321,8 @@ export function attachDragDropImageHandlers(muya: Muya): void {
     };
 
     const dropHandler = (event: Event) => {
+        if (muya.domNode.getAttribute('aria-readonly') === 'true')
+            return;
         const dragEvent = event as DragEvent;
         const { dataTransfer } = dragEvent;
         if (!dataTransfer)

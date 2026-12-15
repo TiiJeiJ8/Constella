@@ -18,6 +18,7 @@ type PdfMermaidDensity = 'standard' | 'compact'
 const markdownUtils = new MarkdownIt().utils
 
 let mermaidCounter = 0
+let mermaidRenderQueue: Promise<void> = Promise.resolve()
 let markdownParser: MarkdownIt | null = null
 
 function getMermaidThemeVariables(mode: MermaidThemeMode) {
@@ -312,21 +313,29 @@ async function renderMermaidInElement(container: HTMLElement, mode: MermaidTheme
     const mermaidElements = Array.from(container.querySelectorAll<HTMLElement>('.mermaid'))
     if (mermaidElements.length === 0) return
 
-    mermaid.initialize(getMermaidConfig(mode))
+    // Mermaid shares mutable configuration. Only its configure/render sequence
+    // is queued; independent PDF windows, HTML preparation and resources remain
+    // concurrent. Keep one document's diagrams under its captured theme.
+    const rendering = mermaidRenderQueue.then(async () => {
+        mermaid.initialize(getMermaidConfig(mode))
 
-    for (const element of mermaidElements) {
-        const source = element.textContent?.trim()
-        if (!source) continue
+        for (const element of mermaidElements) {
+            const source = element.textContent?.trim()
+            if (!source) continue
 
-        try {
-            const renderId = `mermaid-export-${mermaidCounter++}`
-            const result = await mermaid.render(renderId, source)
-            element.outerHTML = result.svg
-        } catch (error) {
-            console.error('[MarkdownRender] Mermaid render failed:', error)
-            element.outerHTML = `<pre class="mermaid-fallback">${markdownUtils.escapeHtml(source)}</pre>`
+            try {
+                const renderId = `mermaid-export-${mermaidCounter++}`
+                const result = await mermaid.render(renderId, source)
+                element.outerHTML = result.svg
+            } catch (error) {
+                console.error('[MarkdownRender] Mermaid render failed:', error)
+                element.outerHTML = `<pre class="mermaid-fallback">${markdownUtils.escapeHtml(source)}</pre>`
+            }
         }
-    }
+    })
+    // A failed document must not poison subsequent rendering requests.
+    mermaidRenderQueue = rendering.catch(() => undefined)
+    await rendering
 }
 
 export interface RenderMarkdownOptions {
@@ -349,7 +358,6 @@ function consumeLeadingTitleHeading(container: HTMLElement, title?: string) {
 }
 
 export async function renderMarkdownToHtml(text: string, options: RenderMarkdownOptions = {}): Promise<string> {
-    mermaidCounter = 0
     const sanitized = sanitizeHtml(getMarkdownParser().render(text))
     const container = document.createElement('div')
     container.innerHTML = sanitized

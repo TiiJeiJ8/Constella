@@ -46,6 +46,8 @@ module.exports = async context => {
     verifyArchive(path.join(resources, 'app.asar'))
 }
 
+module.exports.verifyArchive = verifyArchive
+
 if (require.main === module) {
     try {
         if (!process.argv[2]) throw new Error('Usage: node scripts/verify-package.cjs <app.asar>')

@@ -59,7 +59,7 @@
                         ref="importInputRef"
                         class="md-next-file-input"
                         type="file"
-                        accept=".md,.markdown,.mdown,.mkd,text/markdown,text/plain"
+                        accept=".md,.markdown,.mdown,.mkd,.txt,text/markdown,text/plain"
                         @change="handleImportFileChange"
                     />
                 </header>
@@ -193,6 +193,8 @@ import { useI18n } from 'vue-i18n'
 import {
     CodeBlockLanguageSelector,
     InlineFormatToolbar,
+    ImageEditTool,
+    ImageToolBar,
     LinkTools,
     Muya,
     ParagraphFrontButton,
@@ -507,6 +509,7 @@ function createEditor() {
         muya.locale(zhCN)
         muya.on('json-change', handleEditorChange)
         muya.on('selection-change', handleSelectionChange)
+        muya.on('format-click', handleFormatClick)
         if (collaboration?.getNodeText?.(props.nodeId)) {
             muya.editor.jsonState.setChangeFlushMode('microtask')
         }
@@ -535,6 +538,7 @@ function createEditor() {
 function destroyEditor() {
     caretEditorHost.value = null
     muya?.off?.('selection-change', handleSelectionChange)
+    muya?.off?.('format-click', handleFormatClick)
     detachReadonlyGuards()
     cancelScheduledOutlineRefresh()
     cancelScheduledOutlineScroll()
@@ -688,6 +692,8 @@ function applyReadonly() {
     if (!host) return
     attachReadonlyGuards(host)
     host.classList.toggle('md-next-readonly-host', readOnlyMode.value)
+    host.setAttribute('aria-readonly', String(readOnlyMode.value))
+    if (readOnlyMode.value) muya?.ui?.hideAllFloatTools()
     host.querySelectorAll('[contenteditable]').forEach(element => {
         element.setAttribute('contenteditable', readOnlyMode.value ? 'false' : 'true')
     })
@@ -769,8 +775,18 @@ function closeEditor() {
 
 function handleWindowKeydown(event: KeyboardEvent) {
     if (!isOpen.value) return
+    if (event.key === 'Escape' && muya?.ui?.shownFloat.size) {
+        event.preventDefault()
+        event.stopPropagation()
+        muya.ui.hideAllFloatTools()
+        muya.focus()
+        return
+    }
     const key = event.key.toLowerCase()
     const mod = event.ctrlKey || event.metaKey
+    // Body-mounted Muya fields own native editing shortcuts. Document undo
+    // would invalidate the block referenced by a pending image operation.
+    if (event.target instanceof Element && event.target.closest('.ct-muya-theme input, .ct-muya-theme textarea, .ct-muya-theme select') && !(mod && key === 's')) return
 
     if (mod && key === 'f') {
         event.preventDefault()
@@ -838,7 +854,7 @@ async function handleImportFileChange(event: Event) {
     }
 
     const lowerName = file.name.toLowerCase()
-    const supportedExtensions = ['.md', '.markdown', '.mdown', '.mkd']
+    const supportedExtensions = ['.md', '.markdown', '.mdown', '.mkd', '.txt']
     const hasSupportedExtension = supportedExtensions.some(extension => lowerName.endsWith(extension))
     if (!hasSupportedExtension) {
         toast.error(t('canvas.editor.importInvalidType'))
@@ -865,6 +881,7 @@ function getDefaultExportFileName() {
 
 function openExportPanel() {
     flushChanges()
+    muya?.ui?.hideAllFloatTools()
     exportPanelOpen.value = true
 }
 
@@ -879,11 +896,20 @@ async function handleExportConfirm(settings: MarkdownExportSettings) {
             title: settings.title || deriveDocumentTitle(content, 'markdown')
         })
 
-        if (result.canceled) return
-        if (settings.format === 'pdf' && !window.electron?.exportDocumentPdf) {
-            toast.success(t('canvas.editor.exportPdfReady'))
+        if ('status' in result) {
+            if (result.status === 'canceled') return
+            const message = result.status === 'print-requested'
+                ? t('canvas.editor.exportPdfReady')
+                : t('canvas.editor.exportSavedTo', { path: result.filePath })
+            if (result.missingImages) {
+                toast.warning(t('canvas.editor.exportPdfMissingImages', { result: message }))
+            } else {
+                toast.success(message)
+            }
             return
         }
+
+        if (result.canceled) return
         if (result.filePath) {
             toast.success(t('canvas.editor.exportSavedTo', { path: result.filePath }))
             return
@@ -1110,7 +1136,11 @@ function replaceOne() {
 
 function replaceAll() {
     if (!canReplace.value || !muya) return
-    if (searchTimer !== null) runSearch()
+    // Rebuild the match list immediately before a bulk replacement. Muya
+    // block references can become detached after a previous single replace
+    // flushes its JSON change; replace-all must operate on the live tree.
+    runSearch()
+    if (!canReplace.value) return
     const replacedCount = matchCount.value
     muya.replace(replaceText.value, {
         ...searchOptions.value,
@@ -1416,11 +1446,11 @@ function installMuyaPlugins() {
     Muya.use(CodeBlockLanguageSelector)
     Muya.use(LinkTools, {
         jumpClick: (linkInfo: { href?: string } | null) => {
-            const href = linkInfo?.href
-            if (!href || !/^https?:\/\//.test(href)) return
-            window.electron?.openExternal?.(href) ?? window.open(href, '_blank', 'noopener,noreferrer')
+            openExternalLink(linkInfo?.href)
         }
     })
+    Muya.use(ImageToolBar)
+    Muya.use(ImageEditTool)
     Muya.use(ParagraphFrontButton)
     Muya.use(ParagraphFrontMenu)
     Muya.use(ParagraphQuickInsertMenu)
@@ -1428,6 +1458,16 @@ function installMuyaPlugins() {
     Muya.use(TableDragBar)
     Muya.use(TableRowColumMenu)
     Muya.use(PreviewToolBar)
+}
+
+function openExternalLink(href?: string) {
+    if (!href || !/^https?:\/\//i.test(href)) return
+    if (window.electron?.openExternal) window.electron.openExternal(href)
+    else window.open(href, '_blank', 'noopener,noreferrer')
+}
+
+function handleFormatClick(payload: { formatType?: string; data?: { href?: string } }) {
+    if (payload.formatType === 'link') openExternalLink(payload.data?.href)
 }
 </script>
 

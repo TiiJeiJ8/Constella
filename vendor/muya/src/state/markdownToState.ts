@@ -1,4 +1,4 @@
-import type { TBlockToken } from '../utils/marked/types';
+import type { TBlockToken, TLexedToken } from '../utils/marked/types';
 import type {
     IAtxHeadingState,
     IBulletListState,
@@ -66,12 +66,37 @@ export class MarkdownToState {
         // markdownToState injects synthetic `block-end` markers (see the
         // blockquote/list/list_item/footnote cases below) to pop the parent
         // stack, so the working stream is wider than what `lexBlock` returns.
-        const tokens: TBlockToken[] = lexBlock(markdown, {
+        const lexedTokens: TLexedToken[] = lexBlock(markdown, {
             footnote,
             math,
             frontMatter,
             isGitlabCompatibilityEnabled,
         });
+
+        // Marked includes separator newlines in different places (heading.raw,
+        // space.raw, etc.). Preserve only additional top-level blank lines as
+        // editable empty paragraphs; container-internal spacing still belongs
+        // to the list/quote grammar. One empty paragraph is one extra newline.
+        const spacedTokens: TBlockToken[] = [];
+        for (let i = 0; i < lexedTokens.length; i++) {
+            const current = lexedTokens[i];
+            if (current.type === 'space') {
+                const count = current.raw.match(/\n/g)?.length ?? 0;
+                for (let j = 0; j < count; j++)
+                    spacedTokens.push({ type: 'paragraph', raw: '', text: '' } as TBlockToken);
+                continue;
+            }
+            spacedTokens.push(current);
+            let lineBreaks = current.raw.match(/\n+$/)?.[0].length ?? 0;
+            while (lexedTokens[i + 1]?.type === 'space') {
+                const space = lexedTokens[++i] as Extract<TLexedToken, { type: 'space' }>;
+                lineBreaks += space.raw.match(/\n/g)?.length ?? 0;
+            }
+            const separator = i + 1 < lexedTokens.length ? 2 : 1;
+            for (let j = separator; j < lineBreaks; j++)
+                spacedTokens.push({ type: 'paragraph', raw: '', text: '' } as TBlockToken);
+        }
+        const tokens: TBlockToken[] = spacedTokens;
 
         const states: TState[] = [];
         let token: TBlockToken | undefined;

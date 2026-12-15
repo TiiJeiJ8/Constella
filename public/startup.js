@@ -118,13 +118,6 @@
     layer.classList.remove('startup-intro'); if (backAction) backAction();
   };
   var bridge = window.electron;
-  var controls = document.getElementById('startup-controls');
-  controls.hidden = !bridge;
-  if (bridge) {
-    controls.children[0].onclick = function () { bridge.minimize(); };
-    controls.children[1].onclick = function () { bridge.toggleMaximize(); };
-    controls.children[2].onclick = function () { bridge.close(); };
-  }
   document.addEventListener('visibilitychange', visible);
   function begin(eligible) {
     intro = eligible; eligibleKnown = true;

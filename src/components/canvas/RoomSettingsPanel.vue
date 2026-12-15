@@ -698,6 +698,10 @@ async function saveSecurity() {
 
     try {
         if (privacyChanged.value || passwordChanged.value) {
+            const requestedPermissions = {
+                defaultRole: securityDraft.defaultRole,
+                showPrivateInList: securityDraft.showPrivateInList
+            }
             const passwordResponse = await apiService.updateRoomPassword(props.roomId, {
                 current_password: passwordDraft.current_password.trim() || undefined,
                 new_password: passwordDraft.new_password.trim() || undefined,
@@ -710,6 +714,11 @@ async function saveSecurity() {
             }
 
             applyRoomPayload(passwordResponse.data)
+            // The password endpoint returns a room payload that does not
+            // include unsaved permission settings. Keep those user edits
+            // alive while refreshing the saved privacy state.
+            securityDraft.defaultRole = requestedPermissions.defaultRole
+            securityDraft.showPrivateInList = requestedPermissions.showPrivateInList
         }
 
         const roleChanged = securityDraft.defaultRole !== initialSecurity.defaultRole

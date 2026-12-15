@@ -43,8 +43,7 @@
                     v-for="edge in staticDisplayEdges"
                     :key="edge.id"
                     :edge="edge"
-                    :source-node="getNodeRect(edge.sourceId)"
-                    :target-node="getNodeRect(edge.targetId)"
+                    :route-geometry="edgeRoutes.get(edge.id).geometry"
                     :default-edge-color="props.defaultEdgeColor"
                     :stage-scale="stageConfig.scaleX"
                     :is-selected="selectedEdgeIds.has(edge.id)"
@@ -58,8 +57,7 @@
                     v-for="edge in dynamicDisplayEdges"
                     :key="`dynamic-${edge.id}`"
                     :edge="edge"
-                    :source-node="getNodeRect(edge.sourceId)"
-                    :target-node="getNodeRect(edge.targetId)"
+                    :route-geometry="edgeRoutes.get(edge.id).geometry"
                     :default-edge-color="props.defaultEdgeColor"
                     :stage-scale="stageConfig.scaleX"
                     :is-selected="selectedEdgeIds.has(edge.id)"
@@ -172,7 +170,7 @@
             </v-layer>
             
             <!-- 远程光标层 -->
-            <v-layer ref="cursorLayerRef">
+            <v-layer ref="cursorLayerRef" :config="{ listening: false }">
                 <v-group
                     v-for="cursor in remoteCursorsInView"
                     :key="cursor.clientId"
@@ -224,7 +222,7 @@ import Konva from 'konva'
 import EdgeRenderer from './EdgeRenderer.vue'
 import ContextMenu from '@/components/base/ContextMenu.vue'
 import { CursorInterpolationManager } from '@/utils/cursorInterpolation'
-import { getAnchorPoint } from '@/utils/edgeAnchors'
+import { createCanvasEdgeRouter, edgePathBounds } from '@/utils/edgeRouting'
 import { getNodeShapeGeometry } from '@/utils/nodeShapes'
 import { createAdaptiveGridLines } from '@/utils/adaptiveCanvasGrid'
 import { resolveCanvasNodePaint } from '@/utils/canvasNodePaint'
@@ -232,11 +230,7 @@ import { DEFAULT_CANVAS_EDGE_COLOR } from '@/utils/canvasEdgeDefaults'
 import { createCanvasSecondaryGesture, createCanvasPrimaryClickTracker, createCanvasContextMenuGuard } from '@/utils/canvasSecondaryGesture'
 import { filterContextMenuActions, isContextMenuActionAllowed } from '@/utils/contextMenuPolicy'
 import { createCanvasHoverPreview, CANVAS_HOVER_PREVIEW_SCALE_THRESHOLD } from '@/composables/useCanvasHoverPreview'
-import {
-    useUnifiedRafScheduler,
-    createEdgeBoundsCache,
-    createNodePositionHash
-} from '@/composables/useCanvasStagePerformance'
+import { useUnifiedRafScheduler } from '@/composables/useCanvasStagePerformance'
 
 const { locale } = useI18n()
 
@@ -319,7 +313,6 @@ const transformerRef = ref(null)
 const draggingNodeIds = ref(new Set())
 const isTransformingNode = ref(false)
 const frameScheduler = useUnifiedRafScheduler()
-const edgeBoundsCache = createEdgeBoundsCache()
 const contextMenu = ref({
     open: false,
     x: 0,
@@ -398,33 +391,16 @@ function isNodeInViewport(node, viewport) {
     return isRectInViewport(node.x, node.y, node.width, node.height, viewport)
 }
 
-const nodeRectMap = computed(() => {
-    const map = new Map()
-    ;(props.yjsNodes || []).forEach(node => {
-        map.set(node.id, {
-            x: node.x,
-            y: node.y,
-            width: node.width,
-            height: node.height,
-            rotation: node.rotation || 0,
-            shape: node.shape || 'rect'
-        })
-    })
-    return map
+const edgeRoutes = computed(() => {
+    const edges = props.yjsEdges || []
+    const route = createCanvasEdgeRouter(props.yjsNodes || [], edges, stageConfig.value.scaleX)
+    const routes = new Map()
+    for (const edge of edges) {
+        const geometry = route(edge)
+        if (geometry) routes.set(edge.id, { geometry, bounds: edgePathBounds(geometry.sampledPoints) })
+    }
+    return routes
 })
-
-const nodePositionHashMap = computed(() => {
-    const map = new Map()
-    ;(props.yjsNodes || []).forEach(node => {
-        map.set(node.id, `${createNodePositionHash(node)}|${node.shape || 'rect'}`)
-    })
-    return map
-})
-
-// 获取节点矩形信息（用于连线计算）
-function getNodeRect(nodeId) {
-    return nodeRectMap.value.get(nodeId) || null
-}
 
 function getNodeShapeConfig(node) {
     const rect = node.rectConfig || {}
@@ -481,140 +457,18 @@ const displayNodes = computed(() => {
         .sort((a, b) => (a.zIndex || 0) - (b.zIndex || 0))
 })
 
-function getBezierControlPoints(edge, sourcePoint, targetPoint) {
-    const sx = sourcePoint.x
-    const sy = sourcePoint.y
-    const tx = targetPoint.x
-    const ty = targetPoint.y
-    const dx = tx - sx
-    const dy = ty - sy
-    const dist = Math.sqrt(dx * dx + dy * dy)
-    const offset = Math.min(dist * 0.3, 100)
-
-    let c1x = sx
-    let c1y = sy
-    let c2x = tx
-    let c2y = ty
-
-    const sourceAnchor = edge.sourceAnchor || 'center'
-    const targetAnchor = edge.targetAnchor || 'center'
-
-    switch (sourceAnchor) {
-        case 'top':
-            c1y = sy - offset
-            break
-        case 'bottom':
-            c1y = sy + offset
-            break
-        case 'left':
-            c1x = sx - offset
-            break
-        case 'right':
-            c1x = sx + offset
-            break
-        default:
-            c1x = sx + offset
-            break
-    }
-
-    switch (targetAnchor) {
-        case 'top':
-            c2y = ty - offset
-            break
-        case 'bottom':
-            c2y = ty + offset
-            break
-        case 'left':
-            c2x = tx - offset
-            break
-        case 'right':
-            c2x = tx + offset
-            break
-        default:
-            c2x = tx - offset
-            break
-    }
-
-    return {
-        c1: { x: c1x, y: c1y },
-        c2: { x: c2x, y: c2y }
-    }
-}
-
-function getEdgePointsForCulling(edge) {
-    const sourceNode = getNodeRect(edge.sourceId)
-    const targetNode = getNodeRect(edge.targetId)
-    if (!sourceNode || !targetNode) return null
-
-    const inset = 2 / Math.max(stageConfig.value.scaleX || 1, 0.01)
-    const sourcePoint = getAnchorPoint(sourceNode, edge.sourceAnchor || 'auto', targetNode, { inset })
-    const targetPoint = getAnchorPoint(targetNode, edge.targetAnchor || 'auto', sourceNode, { inset })
-
-    if (edge.type === 'step') {
-        const midX = (sourcePoint.x + targetPoint.x) / 2
-        return [
-            sourcePoint,
-            { x: midX, y: sourcePoint.y },
-            { x: midX, y: targetPoint.y },
-            targetPoint
-        ]
-    }
-
-    if (edge.type === 'bezier') {
-        const controls = getBezierControlPoints(edge, sourcePoint, targetPoint)
-        return [sourcePoint, controls.c1, controls.c2, targetPoint]
-    }
-
-    return [sourcePoint, targetPoint]
-}
-
 function isEdgeInViewport(edge, viewport) {
-    const sourceHash = nodePositionHashMap.value.get(edge.sourceId) || 'missing-source'
-    const targetHash = nodePositionHashMap.value.get(edge.targetId) || 'missing-target'
-    const hash = [
-        sourceHash,
-        targetHash,
-        edge.sourceAnchor || 'auto',
-        edge.targetAnchor || 'auto',
-        edge.type || 'bezier',
-        Number(edge.strokeWidth || 2).toFixed(2),
-        Number(stageConfig.value.scaleX || 1).toFixed(3)
-    ].join('|')
-
-    const bounds = edgeBoundsCache.getOrCompute(edge.id, hash, () => {
-        const points = getEdgePointsForCulling(edge)
-        if (!points || points.length === 0) return null
-
-        let minX = Infinity
-        let minY = Infinity
-        let maxX = -Infinity
-        let maxY = -Infinity
-
-        points.forEach(point => {
-            minX = Math.min(minX, point.x)
-            minY = Math.min(minY, point.y)
-            maxX = Math.max(maxX, point.x)
-            maxY = Math.max(maxY, point.y)
-        })
-
-        const padding = Math.max(20, (edge.strokeWidth || 2) * 6)
-        return {
-            x: minX - padding,
-            y: minY - padding,
-            width: maxX - minX + padding * 2,
-            height: maxY - minY + padding * 2
-        }
-    })
-
+    const bounds = edgeRoutes.value.get(edge.id)?.bounds
     if (!bounds) return false
-    return isRectInViewport(bounds.x, bounds.y, bounds.width, bounds.height, viewport)
+    const padding = Math.max(20, (edge.strokeWidth || 2) * 6)
+    return bounds.right + padding >= viewport.left && bounds.left - padding <= viewport.right
+        && bounds.bottom + padding >= viewport.top && bounds.top - padding <= viewport.bottom
 }
 
 // 连线数据（按线段包围盒进行视口裁剪）
 const displayEdges = computed(() => {
     const edges = props.yjsEdges || []
     const viewport = viewportRect.value
-    edgeBoundsCache.prune(new Set(edges.map(edge => edge.id)))
 
     return edges
         .filter(edge => isEdgeInViewport(edge, viewport))
@@ -745,12 +599,9 @@ cursorManager.onUpdate((positions) => {
 })
 
 // 过滤有光标位置的远程用户，并应用插帧
+const activeCursors = computed(() => props.showRemoteCursors ? (props.remoteCursors || []).filter(user => user.cursor) : [])
 const remoteCursorsInView = computed(() => {
-    if (!props.showRemoteCursors) return []
-    const cursors = (props.remoteCursors || []).filter(user => user.cursor)
-    
-    // 返回插帧后的光标位置
-    return cursors.map(user => {
+    return activeCursors.value.map(user => {
         const interpolated = interpolatedCursors.value.get(user.clientId)
         if (interpolated) {
             return {
@@ -763,26 +614,21 @@ const remoteCursorsInView = computed(() => {
 })
 
 // 监听远程光标变化，更新插帧管理器
-watch(() => props.remoteCursors, (newCursors) => {
-    if (!newCursors) return
-    
-    const currentClientIds = new Set(newCursors.map(u => u.clientId))
-    
-    // 更新或添加光标
-    newCursors.forEach(user => {
-        if (user.cursor) {
-            cursorManager.updateCursor(user.clientId, user.cursor)
-        }
+watch(activeCursors, users => {
+    const currentClientIds = new Set(users.map(user => user.clientId))
+    const maxJumpDistance = 800 / Math.max(stageConfig.value.scaleX || 1, 0.01)
+
+    users.forEach(user => {
+        cursorManager.updateCursor(user.clientId, user.cursor, maxJumpDistance)
     })
-    
-    // 移除已离开的光标
+
     const existingIds = Array.from(interpolatedCursors.value.keys())
     existingIds.forEach(clientId => {
         if (!currentClientIds.has(clientId)) {
             cursorManager.removeCursor(clientId)
         }
     })
-}, { deep: true })
+}, { deep: true, immediate: true })
 
 // 计算其他用户正在编辑的节点（nodeId -> 用户信息数组，支持多用户）
 const remoteSelections = computed(() => {
@@ -1190,6 +1036,7 @@ function handleMouseUp(e) {
 
 // 鼠标离开画布
 function handleMouseLeave() {
+    frameScheduler.cancel('cursor-move')
     hoverPreview.leaveStage()
     emit('cursor-leave')
 }
@@ -1493,7 +1340,7 @@ function handleContextMenuSelect(action) {
             selectedEdgeIds.value.clear()
             emit('edge-select', [])
         } else if (action === 'canvas-paste') {
-            emit('canvas-paste')
+            emit('canvas-paste', { x: target.x, y: target.y })
         } else if (action === 'canvas-select-all') {
             selectedNodeIds.value = new Set((props.yjsNodes || []).map(node => node.id))
             selectedEdgeIds.value = new Set((props.yjsEdges || []).map(edge => edge.id))
@@ -2049,7 +1896,6 @@ onUnmounted(() => {
     hoverPointerMedia?.removeEventListener('change', handleHoverPointerMediaChange)
     cancelSecondaryGesture()
     frameScheduler.cancelAll()
-    edgeBoundsCache.clear()
     
     // 销毁光标插帧管理器
     cursorManager.destroy()

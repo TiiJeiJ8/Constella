@@ -1,6 +1,5 @@
 <template>
     <div class="home-view">
-        <WindowControls />
 
         <div class="control-buttons" :class="{ 'no-electron': !isElectron }">
             <button class="ctrl-btn github-btn" @click="openGithub" :title="t('home.footer.github')">
@@ -20,7 +19,7 @@
             <button class="ctrl-btn info-btn" @click="showInfo" :title="t('home.footer.info')">
                 <HelpCircleIcon />
             </button>
-            <button class="ctrl-btn settings-btn" @click="openSettings" :title="t('settings.title')">
+            <button ref="settingsButtonRef" class="ctrl-btn settings-btn" @click="openSettings" :title="t('settings.title')">
                 <SettingIcon />
             </button>
         </div>
@@ -158,12 +157,12 @@
             @enter="onPreviewPopupEnter"
             @leave="onPreviewPopupLeave"
         />
-        <SettingsPanel v-model="showSettings" />
+        <SettingsPanel v-model="showSettings" retry-view="home" :opener="settingsButtonRef" />
     </div>
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
     SettingIcon,
@@ -174,12 +173,12 @@ import {
     RefreshIcon
 } from '@/components/icons'
 import SettingsPanel from '../components/base/LazySettingsPanel.vue'
-import WindowControls from '../components/base/WindowControls.vue'
 import ServerDiscoveryPopover from '../components/base/ServerDiscoveryPopover.vue'
 import { useServerDiscoveryPreview } from '../composables/useServerDiscoveryPreview'
 import { apiService } from '../services/api'
 import { handleApiError } from '../utils/errorHandler'
 import { getStoredTheme, setTheme } from '../utils/theme'
+import { consumeLazySettingsRetry } from '../utils/lazyModuleRetry'
 import type { DiscoveredServer } from '../utils/discoveredServer'
 import type { BackendStatus } from '../types/startup'
 
@@ -250,7 +249,9 @@ let localBackend: DiscoveredServer | null = null
 let lanServers: DiscoveredServer[] = []
 const serverUrl = ref('')
 const isDark = ref(false)
+const retrySettings = consumeLazySettingsRetry()
 const showSettings = ref(false)
+const settingsButtonRef = ref<HTMLButtonElement | null>(null)
 const isConnecting = ref(false)
 const connectionError = ref('')
 const connectionSuccess = ref(false)
@@ -300,7 +301,7 @@ const {
 
 watch(locale, closeDiscoveryPreview)
 
-onMounted(() => {
+onMounted(async () => {
     // Subscribe before taking the snapshot so a quick ready event cannot be missed.
     unsubscribeBackend = window.electron?.onBackendStatus?.(mergeBackend)
     void window.electron?.getBackendStatus?.().then(mergeBackend).catch(() => undefined)
@@ -313,6 +314,11 @@ onMounted(() => {
 
     if (supportsLanDiscovery.value) {
         void refreshDiscoveredServers()
+    }
+    if (retrySettings) {
+        await nextTick()
+        settingsButtonRef.value?.focus({ preventScroll: true })
+        showSettings.value = true
     }
 })
 

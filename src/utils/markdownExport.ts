@@ -1,4 +1,7 @@
 import { deriveDocumentTitle, sanitizeFilename } from './documentText'
+import { apiService } from '@/services/api'
+import { exportPdfOutput } from './pdfOutputLifecycle'
+import type { PdfOutputResult } from '../types/pdfOutput'
 export type MarkdownExportFormat = 'pdf' | 'md'
 export type MarkdownExportThemeMode = 'current' | 'light' | 'dark'
 export type MarkdownExportPageSize = 'A3' | 'A4' | 'A5' | 'Letter' | 'Legal' | 'Tabloid'
@@ -36,11 +39,13 @@ export interface MarkdownExportSettings {
     mermaidDensity: MarkdownExportMermaidDensity
 }
 
-export interface MarkdownExportResult {
+export interface MarkdownFileExportResult {
     canceled?: boolean
     fileName?: string
     filePath?: string
 }
+
+export type MarkdownExportResult = PdfOutputResult | MarkdownFileExportResult
 
 export function createDefaultMarkdownExportSettings(markdown: string): MarkdownExportSettings {
     const title = deriveDocumentTitle(markdown, 'markdown')
@@ -71,9 +76,28 @@ export function createDefaultMarkdownExportSettings(markdown: string): MarkdownE
     }
 }
 
+function buildFilename(fileName: string, format: MarkdownExportFormat) {
+    const base = sanitizeFilename(fileName || 'markdown').replace(/\.(?:md|pdf)$/i, '')
+    return `${base || 'markdown'}.${format}`
+}
+
 export async function exportMarkdownDocument(markdown: string, settings: MarkdownExportSettings): Promise<MarkdownExportResult> {
-    const printWindow = settings.format === 'pdf' && !window.electron?.exportDocumentPdf ? window.open('', '_blank', 'width=1100,height=900') : null
-    if (settings.format === 'pdf' && !window.electron?.exportDocumentPdf && !printWindow) throw new Error('Unable to open print window')
-    try { return await (await import('./markdownExportImplementation')).exportMarkdownDocument(markdown, settings, printWindow) }
-    catch (error) { printWindow?.close(); throw error }
+    const snapshot: MarkdownExportSettings = {
+        ...settings,
+        margins: { ...settings.margins },
+        themeMode: settings.themeMode === 'current'
+            ? (document.documentElement.dataset.theme === 'light' ? 'light' : 'dark')
+            : settings.themeMode
+    }
+
+    if (snapshot.format === 'pdf') {
+        const imageBaseUrl = apiService.getBaseUrl()
+        return exportPdfOutput({
+            fileName: buildFilename(snapshot.fileName, 'pdf'),
+            orientation: snapshot.orientation,
+            buildHtml: async () => (await import('./markdownExportImplementation')).buildMarkdownPdfHtml(markdown, snapshot, imageBaseUrl)
+        })
+    }
+
+    return (await import('./markdownExportImplementation')).exportMarkdownDocument(markdown, snapshot)
 }

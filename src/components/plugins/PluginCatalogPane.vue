@@ -164,8 +164,9 @@
                 </div>
             </div>
 
-            <div v-if="developerMode && developmentDiagnostics.length > 0 && activePluginTab === 'diagnostics'" class="plugin-section">
+            <div v-if="developerMode && activePluginTab === 'diagnostics'" class="plugin-section">
                 <div class="plugin-diagnostics">
+                    <div v-if="developmentDiagnostics.length === 0" class="plugin-empty-state">{{ text.noDiagnostics }}</div>
                     <article
                         v-for="diagnostic in developmentDiagnostics"
                         :key="diagnostic.id"
@@ -303,7 +304,7 @@ const visiblePluginTabs = computed(() => {
         tabs.push({ id: 'development', label: text.value.developmentListTitle, count: developmentPlugins.value.length })
     }
 
-    if (developerMode.value && developmentDiagnostics.value.length > 0) {
+    if (developerMode.value) {
         tabs.push({ id: 'diagnostics', label: text.value.diagnosticsTitle, count: developmentDiagnostics.value.length })
     }
 
@@ -361,6 +362,7 @@ const text = computed(() => locale.value === 'zh-CN'
         file: '文件',
         updatedAt: '更新',
         details: '详情',
+        noDiagnostics: '当前没有插件诊断。',
         unknownPlugin: '未知插件'
     }
     : {
@@ -413,6 +415,7 @@ const text = computed(() => locale.value === 'zh-CN'
         file: 'File',
         updatedAt: 'Updated',
         details: 'Details',
+        noDiagnostics: 'There are no plugin diagnostics.',
         unknownPlugin: 'Unknown plugin'
     }
 )

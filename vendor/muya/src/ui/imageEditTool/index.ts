@@ -52,6 +52,7 @@ const defaultOptions = {
         alignmentAxis: 0,
     },
     showArrow: false,
+    shiftOptions: { padding: 8 },
 };
 
 /** File protocol prefix length for Windows */
@@ -119,6 +120,8 @@ export class ImageEditTool extends BaseFloat {
         super.listen();
         const { eventCenter } = this.muya;
         eventCenter.on('muya-image-selector', ({ block, reference, imageInfo }) => {
+            if (this.muya.domNode.getAttribute('aria-readonly') === 'true')
+                return;
             if (!reference) {
                 this.hide();
                 return;
@@ -341,6 +344,8 @@ export class ImageEditTool extends BaseFloat {
      * Confirm and apply image changes
      */
     private _handleConfirm() {
+        if (this.muya.domNode.getAttribute('aria-readonly') === 'true')
+            return;
         return this._replaceImageAsync(this._state);
     }
 
@@ -459,7 +464,7 @@ export class ImageEditTool extends BaseFloat {
     private _renderHeader(): VNode {
         const { i18n } = this.muya;
         const tabs: { label: string; value: 'select' | 'link' }[] = [
-            { label: i18n.t('Select'), value: 'select' },
+            ...(this.options.imagePathPicker ? [{ label: i18n.t('Select'), value: 'select' as const }] : []),
             { label: i18n.t('Embed link'), value: 'link' },
         ];
 
@@ -527,7 +532,7 @@ export class ImageEditTool extends BaseFloat {
         });
 
         const inputWrapper = this._isFullMode
-            ? h('div.input-container', [altInput, srcInput, titleInput])
+            ? h('div.input-container.full-mode', [altInput, srcInput, titleInput])
             : h('div.input-container', [srcInput]);
 
         const embedButton = h(

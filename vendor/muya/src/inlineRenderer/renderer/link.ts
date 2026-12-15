@@ -77,6 +77,7 @@ export default function link(
                 h(
                     `a.${CLASS_NAMES.MU_NO_TEXT_LINK}.${CLASS_NAMES.MU_INLINE_RULE}`,
                     {
+                        dataset: { start: String(start), end: String(end), raw: token.raw },
                         props: {
                             href: sanitizeHyperlink(
                                 token.href + encodeURI(token.backlash.second),
@@ -106,6 +107,7 @@ export default function link(
                 h(
                     `span.${CLASS_NAMES.MU_INLINE_RULE}.${CLASS_NAMES.MU_LINK}`,
                     {
+                        attrs: { href: sanitizeHyperlink(token.href + encodeURI(token.backlash.second)) },
                         props: {
                             href: sanitizeHyperlink(
                                 token.href + encodeURI(token.backlash.second),

@@ -94,19 +94,28 @@ export default class ExportMarkdown {
     }
 
     generate(states: TState[]) {
-        return this._convertStatesToMarkdown(states);
+        return this._convertStatesToMarkdown(states, '', '', true);
     }
 
     private _convertStatesToMarkdown(
         states: TState[],
         indent = '',
         listIndent = '',
+        topLevel = false,
     ): string {
         const result: string[] = [];
         // helper for CommonMark 264
         let lastListBullet = '';
+        let hasContent = false;
 
         for (const state of states) {
+            if (topLevel && state.name === 'paragraph' && state.text === '') {
+                result.push('\n');
+                continue;
+            }
+            // Leading empty paragraphs do not introduce an additional block
+            // separator before the first content block.
+            const target = topLevel && !hasContent ? [] : result;
             if (
                 state.name !== 'order-list'
                 && state.name !== 'bullet-list'
@@ -118,18 +127,21 @@ export default class ExportMarkdown {
             if (isAnyListState(state)) {
                 lastListBullet = this._serializeListBlock(
                     state,
-                    result,
+                    target,
                     indent,
                     listIndent,
                     lastListBullet,
                 );
             }
             else if (state.name === 'list-item' || state.name === 'task-list-item') {
-                this._serializeListItemBlock(state, result, indent, listIndent);
+                this._serializeListItemBlock(state, target, indent, listIndent);
             }
             else {
-                this._serializeSimpleBlock(state, result, indent);
+                this._serializeSimpleBlock(state, target, indent);
             }
+            if (target !== result)
+                result.push(...target);
+            hasContent = true;
         }
 
         return result.join('');

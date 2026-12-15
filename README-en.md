@@ -14,78 +14,87 @@ Vue 3 · TypeScript · Vite · Electron · Yjs
 [![GitHub Issues](https://img.shields.io/github/issues/TiiJeiJ8/constella?style=flat-square&logo=github)](https://github.com/TiiJeiJ8/constella/issues)
 [![License](https://img.shields.io/github/license/TiiJeiJ8/constella?style=flat-square)](./LICENSE)
 
-[Quick Start](#quick-start) · [Core Features](#core-features) · [Screenshots](#screenshots) · [Plugin Ecosystem](#plugin-ecosystem) · [Contributing](#contributing)
+[Download Desktop](https://github.com/TiiJeiJ8/Constella/releases) · [Core Features](#core-features) · [Quick Start](#quick-start) · [Screenshots](#screenshots) · [Plugin Ecosystem](#plugin-ecosystem) · [Contributing](#contributing)
 
 [Backend Repository](https://github.com/TiiJeiJ8/Constella_CORE) · [Report an Issue](https://github.com/TiiJeiJ8/constella/issues) · [CN README](README.md)
 
-</div>
-
 ![Constella canvas demo](IMG/canvas_demo.jpg)
-![Constella graph demo](IMG/graph_demo.jpg)
+![Explore relationships in the same room in Graph](IMG/graph_demo.jpg)
+
+</div>
 
 ## Overview
 
-Constella focuses on structured thinking with an infinite canvas and a Graph view for connecting nodes, content, and relationships. It runs in modern browsers and as an Electron desktop app, and can be hosted on your own server.
+Constella is an open-source workspace for real-time collaboration. Arrange notes, documents and images on the Canvas, connect related ideas, then switch to Graph to explore those connections. Both views share the same room content, so everyone can explore it in their own way.
 
 > [!IMPORTANT]
 > This repository contains the Constella frontend (Web + Electron). For the backend, use [Constella_CORE](https://github.com/TiiJeiJ8/Constella_CORE).
 >
 > The project is actively evolving. Contributions through Issues and PRs are welcome.
 
-> [!NOTE]
-> **Developing or building from source** requires Node.js.
->
-> **Desktop releases (installer / zip)** include Node.js, so end users do not need to install it separately.
+## Download and Installation
+
+Choose the Windows x64 installer (`-setup.exe`) or extract the ZIP and run `Constella.exe` from [GitHub Releases](https://github.com/TiiJeiJ8/Constella/releases). Both include a local backend. No separate Node.js installation is needed. You can also access a self-hosted web deployment from your browser.
+
+If the release includes `SHA256SUMS`, open PowerShell in the download directory and run `Get-FileHash .\filename -Algorithm SHA256` with the actual filename. Compare the hash with the matching entry from the same release. Checksums verify file integrity; they are not code signatures.
+
+The features and build instructions below describe this branch. See the release notes for features available in a particular download.
 
 ## Core Features
 
-| Feature                 | Description                                                                                 |
-| ----------------------- | ------------------------------------------------------------------------------------------- |
-| Canvas and Graph views  | Organize nodes and edges on an infinite canvas or explore relationships in the Graph view   |
-| Real-time collaboration | CRDT-based synchronization with Yjs + y-websocket for simultaneous editing and shared state |
-| Plugin-based nodes      | Text, Markdown, Image, Hyperlink, and more, with support for importing node plugins         |
-| Room permissions        | Defined member roles and collaboration boundaries                                           |
-| Languages and themes    | Chinese and English, with light and dark themes                                             |
-| Data persistence        | localStorage / IndexedDB; desktop backend uses SQLite / LevelDB |
+| Feature                 | Description                                                                                           |
+| ----------------------- | ----------------------------------------------------------------------------------------------------- |
+| Infinite Canvas         | Connect nodes with straight lines, curves or rounded orthogonal paths that try to avoid other nodes   |
+| Graph                   | Search nodes, highlight relationships and adjust the local layout without changing anyone else's view |
+| Hover previews          | Read node summaries at low zoom in Canvas or at any zoom in Graph                                     |
+| Real-time collaboration | Edit together with Yjs. See other Canvas users' cursors or the nodes other Graph users hover over     |
+| Documents and assets    | Import and edit text and Markdown, drop in images and export PDFs                                     |
+| History and recovery    | Create and restore room snapshots and sync edits after reconnecting                                   |
+| Plugin-based nodes      | Text, Markdown, Image, Hyperlink, and more, with support for importing node plugins                   |
+| Room permissions        | Defined member roles and collaboration boundaries                                                     |
+| Languages and themes    | Chinese and English, with light and dark themes                                                       |
+| Data persistence        | localStorage / IndexedDB; desktop backend uses SQLite / LevelDB                                       |
 
 ## Quick Start
 
 ### Prerequisites
 
-- Node.js **22.12.0**
+- Node.js **22.20.0** and npm recommended for development
 - Backend service: [Constella_CORE](https://github.com/TiiJeiJ8/Constella_CORE)
 
 ### Get the Source
 
 ```bash
-git clone https://github.com/TiiJeiJ8/constella.git
+git clone https://github.com/TiiJeiJ8/Constella.git web
+git clone https://github.com/TiiJeiJ8/Constella_CORE.git server
 ```
 
-Navigate to the frontend's `web` directory, then install dependencies and start the app:
+Keep the repositories side by side. Follow the backend README to set up the server, then start the frontend:
 
 ```bash
-npm install
+cd web
+npm ci
 npm run dev
 ```
 
 The development server uses port 5173 by default. If it is occupied or reserved by Windows, an available port is selected automatically. Use the URL printed in the terminal.
 
-On first launch, enter your backend URL on the home page. The address is saved locally for future sessions.
+On first launch, enter your backend URL on the home page or choose a discovered LAN server in the desktop app.
 
 ### Common Commands
 
-| Purpose                                               | Command                  | Output Directory |
-| ----------------------------------------------------- | ------------------------ | ---------------- |
-| Start the Web development server                      | `npm run dev`            | —                |
-| Start Electron in development mode                    | `npm run dev:electron`   | —                |
-| Build Web assets                                      | `npm run build`          | `dist/`          |
-| Build the Electron client (includes the Node runtime) | `npm run build:electron` | `release/`       |
+| Purpose                                    | Command                  | Output Directory             |
+| ------------------------------------------ | ------------------------ | ---------------------------- |
+| Start the Web development server           | `npm run dev`            | —                            |
+| Start Electron in development mode         | `npm run dev:electron`   | —                            |
+| Build Web assets                           | `npm run build`          | `dist/`                      |
+| Build the Electron client (utilityProcess) | `npm run build:electron` | `release/release-<version>/` |
 
 ## Build and Deployment
 
 ### Build Desktop Releases
 
-**1. Update the version number (required before building)**
+**1. Update the version for a new release (skip for local rebuilds)**
 
 Replace `1.x.x` with your target version:
 
@@ -95,19 +104,23 @@ npm run version:bump -- 1.x.x
 
 This command updates `web/package.json` and `web/package-lock.json`, then attempts to synchronize `../server/package.json` and `../server/package-lock.json`. If the `server` directory or backend version files are missing, backend synchronization is skipped automatically and the frontend version update still succeeds.
 
+It also updates compatibility ranges in the example plugin and plugin documentation, but not the READMEs, Compose image tag or release notes.
+
 **2. Choose a build option**
 
-| Build Option                    | Command                            |
-| ------------------------------- | ---------------------------------- |
-| Generate both installer and zip | `npm run build:electron:release`   |
-| Generate the installer only     | `npm run build:electron:installer` |
-| Generate the zip only           | `npm run build:electron:zip`       |
+| Build Option                                 | Command                                                            |
+| -------------------------------------------- | ------------------------------------------------------------------ |
+| Generate both installer and zip              | `npm run build:electron:release`                                   |
+| Compatibility aliases (verify both archives) | `npm run build:electron:installer` or `npm run build:electron:zip` |
+| Standalone Node fallback build               | `npm run build:electron:node`                                      |
 
-Build artifacts are generated in `release/`.
+Windows x64 builds require an adjacent `../server` checkout, locked dependencies in both projects, Node 22.20 or a compatible newer version, Python, MSVC x64 and the Windows SDK. SQLite is rebuilt for Electron 45.7.0's ABI. The first build downloads Electron and headers. Desktop development and standalone servers still use system Node.
 
-`dist/` holds the renderer build and `dist-electron/` holds the main/preload builds; distributables and `win-unpacked/` go to `release/`. Only the renderer output and the two Electron entry files are included in the application. Vite bundles renderer and main-process npm packages, so these are `devDependencies`; backend production dependencies are installed separately by the runtime preparation script. An automatic packaging check rejects unexpected directories and unbundled main-process dependencies.
+The installer offers a custom directory and optional desktop and Start menu shortcuts. The backend runs in a separate `utilityProcess` by default. Its data stays in `backend/` under the application's user data directory, independently of the installation path.
 
-A failed backend production dependency installation stops the build and preserves the previous runtime. After installation, only the staging directory is pruned: backend declarations/source maps, known SQLite/LevelDB build files, and prebuilds for other platforms are removed; runtime code, target native modules, and licenses remain. Electron language resources retain the product's supported `zh-CN` and `en-US` locales.
+After native, ASAR and shared payload checks, `release/release-<version>/` contains the installer, ZIP, `SHA256SUMS` and `manifest.json`. The fallback build under `release/node-<version>/` uses the same installation identity. There is no automatic fallback. Upload both default artifacts and their matching checksums to official Releases; do not mix directories.
+
+Run `npm run test:product-packages` to recheck the default artifacts. After both builds, run `npm run test:electron:release` in an isolated Windows account without existing Constella installs, shortcuts or processes. `npm run test:electron:history -- 1.4.3 [installer-path]` tests a real upgrade using a pinned previous installer (downloaded from Releases if omitted). Version `1.4.4` is also supported. These tests install, launch and uninstall the application with temporary profiles.
 
 ### Web Deployment
 

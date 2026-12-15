@@ -26,6 +26,7 @@ export default function autoLinkExtension(
                 attrs: {
                     spellcheck: 'false',
                 },
+                dataset: { start: String(start), end: String(end), raw: token.raw },
                 props: {
                     href: sanitizeHyperlink(hyperlink),
                     target: '_blank',

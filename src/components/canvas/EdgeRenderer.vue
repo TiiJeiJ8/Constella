@@ -3,21 +3,12 @@
         :config="{ name: 'canvas-edge', edgeId: edge.id }"
         @contextmenu="handleContextMenu"
     >
-        <v-line
-            v-if="edge.type === 'straight'"
-            :config="straightLineConfig"
-            @click="handleClick"
-            @dblclick="handleDblClick"
+        <v-path
+            v-if="isSelected"
+            :config="selectionOutlineConfig"
         />
         <v-path
-            v-else-if="edge.type === 'bezier'"
-            :config="bezierPathConfig"
-            @click="handleClick"
-            @dblclick="handleDblClick"
-        />
-        <v-line
-            v-else-if="edge.type === 'step'"
-            :config="stepLineConfig"
+            :config="edgePathConfig"
             @click="handleClick"
             @dblclick="handleDblClick"
         />
@@ -41,17 +32,16 @@
 </template>
 
 <script setup lang="ts">
-import { Group as VGroup, Line as VLine, Path as VPath, Rect as VRect, Text as VText } from 'vue-konva'
+import { Group as VGroup, Path as VPath, Rect as VRect, Text as VText } from 'vue-konva'
 import { computed } from 'vue'
 // @ts-ignore
 import type { RenderEdge, ArrowType } from '@/composables/useYjsEdges'
-import { getAnchorPoint, type EdgeAnchorNodeRect as NodeRect } from '@/utils/edgeAnchors'
+import type { EdgeRouteGeometry } from '@/utils/edgeRouting'
 import { DEFAULT_CANVAS_EDGE_COLOR, resolveCanvasEdgeColor } from '@/utils/canvasEdgeDefaults'
 
 const props = defineProps<{
     edge: RenderEdge
-    sourceNode: NodeRect | null
-    targetNode: NodeRect | null
+    routeGeometry: EdgeRouteGeometry
     stageScale?: number
     isSelected?: boolean
     defaultEdgeColor?: string
@@ -69,114 +59,27 @@ const edgeColor = computed(() => resolveCanvasEdgeColor(
     props.defaultEdgeColor || DEFAULT_CANVAS_EDGE_COLOR
 ))
 
-const sourcePoint = computed(() => {
-    if (!props.sourceNode) return { x: 0, y: 0 }
-    return getAnchorPoint(props.sourceNode, props.edge.sourceAnchor || 'auto', props.targetNode, {
-        inset: 2 / Math.max(props.stageScale || 1, 0.01)
-    })
-})
-
-const targetPoint = computed(() => {
-    if (!props.targetNode) return { x: 0, y: 0 }
-    return getAnchorPoint(props.targetNode, props.edge.targetAnchor || 'auto', props.sourceNode, {
-        inset: 2 / Math.max(props.stageScale || 1, 0.01)
-    })
-})
-
-const straightLineConfig = computed(() => ({
-    points: [sourcePoint.value.x, sourcePoint.value.y, targetPoint.value.x, targetPoint.value.y],
+const edgePathConfig = computed(() => ({
+    data: props.routeGeometry.path,
     stroke: edgeColor.value,
     strokeWidth: props.edge.strokeWidth,
     dash: props.edge.dashArray,
+    fillEnabled: false,
     lineCap: 'round' as const,
     lineJoin: 'round' as const,
     hitStrokeWidth: 20
 }))
 
-const bezierPath = computed(() => {
-    const sx = sourcePoint.value.x
-    const sy = sourcePoint.value.y
-    const tx = targetPoint.value.x
-    const ty = targetPoint.value.y
-
-    const dx = tx - sx
-    const dy = ty - sy
-    const dist = Math.sqrt(dx * dx + dy * dy)
-    const offset = Math.min(dist * 0.3, 100)
-
-    let c1x = sx
-    let c1y = sy
-    let c2x = tx
-    let c2y = ty
-
-    const sourceAnchor = props.edge.sourceAnchor || 'center'
-    const targetAnchor = props.edge.targetAnchor || 'center'
-
-    switch (sourceAnchor) {
-        case 'top':
-            c1y = sy - offset
-            break
-        case 'bottom':
-            c1y = sy + offset
-            break
-        case 'left':
-            c1x = sx - offset
-            break
-        case 'right':
-            c1x = sx + offset
-            break
-        default:
-            c1x = sx + offset
-            break
-    }
-
-    switch (targetAnchor) {
-        case 'top':
-            c2y = ty - offset
-            break
-        case 'bottom':
-            c2y = ty + offset
-            break
-        case 'left':
-            c2x = tx - offset
-            break
-        case 'right':
-            c2x = tx + offset
-            break
-        default:
-            c2x = tx - offset
-            break
-    }
-
-    return `M ${sx} ${sy} C ${c1x} ${c1y}, ${c2x} ${c2y}, ${tx} ${ty}`
-})
-
-const bezierPathConfig = computed(() => ({
-    data: bezierPath.value,
-    stroke: edgeColor.value,
-    strokeWidth: props.edge.strokeWidth,
-    dash: props.edge.dashArray,
-    fill: 'transparent',
-    lineCap: 'round' as const,
-    lineJoin: 'round' as const,
-    hitStrokeWidth: 20
-}))
-
-const stepLineConfig = computed(() => {
-    const sx = sourcePoint.value.x
-    const sy = sourcePoint.value.y
-    const tx = targetPoint.value.x
-    const ty = targetPoint.value.y
-    const midX = (sx + tx) / 2
-
+// Selection is a local, non-interactive halo behind the original edge. Keep
+// the persisted color, dash, arrows and the original hit path unchanged.
+const selectionOutlineConfig = computed(() => {
     return {
-        points: [sx, sy, midX, sy, midX, ty, tx, ty],
-        stroke: edgeColor.value,
-        strokeWidth: props.edge.strokeWidth,
-        dash: props.edge.dashArray,
-        lineCap: 'round' as const,
-        lineJoin: 'round' as const,
-        hitStrokeWidth: 20
+        ...edgePathConfig.value,
+        stroke: '#7c8cf8',
+        strokeWidth: props.edge.strokeWidth + 3 / Math.max(props.stageScale || 1, 0.01),
+        opacity: 0.55,
+        listening: false,
+        hitStrokeWidth: 0
     }
 })
 
@@ -214,22 +117,22 @@ function createArrowPath(type: ArrowType, x: number, y: number, angle: number, s
     }
 }
 
-function getAngle(x1: number, y1: number, x2: number, y2: number): number {
-    return Math.atan2(y2 - y1, x2 - x1) * 180 / Math.PI
-}
-
 const arrowSize = computed(() => props.edge.strokeWidth * 5)
 
 const startArrowPath = computed(() => {
     if (props.edge.startArrow === 'none') return ''
-    const angle = getAngle(targetPoint.value.x, targetPoint.value.y, sourcePoint.value.x, sourcePoint.value.y)
-    return createArrowPath(props.edge.startArrow, sourcePoint.value.x, sourcePoint.value.y, angle, arrowSize.value)
+    const tangent = props.routeGeometry.startTangent
+    const angle = Math.atan2(-tangent.y, -tangent.x) * 180 / Math.PI
+    const point = props.routeGeometry.startPoint
+    return createArrowPath(props.edge.startArrow, point.x, point.y, angle, arrowSize.value)
 })
 
 const endArrowPath = computed(() => {
     if (props.edge.endArrow === 'none') return ''
-    const angle = getAngle(sourcePoint.value.x, sourcePoint.value.y, targetPoint.value.x, targetPoint.value.y)
-    return createArrowPath(props.edge.endArrow, targetPoint.value.x, targetPoint.value.y, angle, arrowSize.value)
+    const tangent = props.routeGeometry.endTangent
+    const angle = Math.atan2(tangent.y, tangent.x) * 180 / Math.PI
+    const point = props.routeGeometry.endPoint
+    return createArrowPath(props.edge.endArrow, point.x, point.y, angle, arrowSize.value)
 })
 
 const startArrowConfig = computed(() => ({
@@ -246,22 +149,9 @@ const endArrowConfig = computed(() => ({
     strokeWidth: 1
 }))
 
-const labelPoint = computed(() => {
-    const t = props.edge.labelPosition ?? 0.5
-    const sx = sourcePoint.value.x
-    const sy = sourcePoint.value.y
-    const tx = targetPoint.value.x
-    const ty = targetPoint.value.y
-
-    return {
-        x: sx + (tx - sx) * t,
-        y: sy + (ty - sy) * t
-    }
-})
-
 const labelGroupConfig = computed(() => ({
-    x: labelPoint.value.x,
-    y: labelPoint.value.y
+    x: props.routeGeometry.labelPoint.x,
+    y: props.routeGeometry.labelPoint.y
 }))
 
 const labelTextConfig = computed(() => ({

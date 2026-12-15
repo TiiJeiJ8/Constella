@@ -135,7 +135,9 @@ function handleRoomClick(room) {
 }
 
 function handleRoomJoined(room) {
-    emit('navigate', 'canvas', { roomId: room.id })
+    const joinedRoom = room?.room || room
+    if (!joinedRoom?.id) return
+    emit('navigate', 'canvas', { roomId: joinedRoom.id })
 }
 
 onMounted(() => {

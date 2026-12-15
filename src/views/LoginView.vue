@@ -1,6 +1,5 @@
 <template>
     <div class="login-view">
-        <WindowControls />
         <div class="control-buttons" :class="{ 'no-electron': !isElectron }">
             <button type="button" class="ctrl-btn" @click="toggleLanguage" :title="t('home.controls.language')" :aria-label="t('home.controls.language')">
                 <span class="lang-text">{{ currentLocale === 'zh-CN' ? '中' : 'EN' }}</span>
@@ -63,7 +62,6 @@
 import { computed, nextTick, onMounted, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ChevronLeftIcon, InfoCircleIcon, MoonIcon, SunnyIcon } from '@/components/icons'
-import WindowControls from '@/components/base/WindowControls.vue'
 import { apiService, type ApiResponse } from '@/services/api'
 import { handleApiError } from '@/utils/errorHandler'
 import { setAuthTokens, setStoredUser } from '@/utils/storage'

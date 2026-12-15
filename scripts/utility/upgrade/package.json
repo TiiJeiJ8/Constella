@@ -1,0 +1,8 @@
+{
+  "name": "constella-upgrade-rehearsal",
+  "private": true,
+  "dependencies": {
+    "better-sqlite3": "13.2.0",
+    "electron": "45.7.0"
+  }
+}

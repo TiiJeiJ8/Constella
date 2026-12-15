@@ -4,8 +4,11 @@ const path = require('node:path')
 // Only remove known development files from the disposable production staging area.
 // Preserve package metadata, JS entrypoints, licenses and the target native binaries.
 module.exports = function pruneServerRuntime(root, platform = process.platform, arch = process.arch) {
-    const expected = path.resolve(__dirname, '..', '.electron-server-runtime-next')
-    if (path.resolve(root) !== expected || fs.lstatSync(root).isSymbolicLink()) {
+    const expected = path.resolve(root)
+    const relativeRoot = path.relative(path.resolve(__dirname, '..'), expected).replace(/\\/g, '/')
+    const temporary = /^\.cache\/test-runtime\/utility-[\w-]{6}\/runtime-\d+$/.test(relativeRoot)
+    if ((!temporary && relativeRoot !== '.electron-server-runtime-next') || fs.lstatSync(root).isSymbolicLink() ||
+        path.relative(expected, fs.realpathSync.native(root))) {
         throw new Error(`Unexpected runtime staging directory: ${root}`)
     }
     let removedBytes = 0
@@ -61,6 +64,7 @@ module.exports = function pruneServerRuntime(root, platform = process.platform, 
         const pkg = path.join(modules, name)
         walk(pkg, file => {
             const relative = path.relative(pkg, file).replace(/\\/g, '/')
+            if (temporary && name === 'better-sqlite3' && /^bin\/[^/]+\/better-sqlite3\.node$/.test(relative)) return true
             if (relative.startsWith('prebuilds/')) {
                 const candidate = relative.split('/')[1]
                 const separator = candidate.indexOf('-')
@@ -84,6 +88,7 @@ module.exports = function pruneServerRuntime(root, platform = process.platform, 
     }
     console.log(`[prune-server-runtime] Removed ${removedFiles} development/foreign-platform files (${(removedBytes / 1048576).toFixed(2)} MiB); target=${target}`)
     const report = { removedBytes, removedFiles, target, removed }
+    if (temporary) return report
     // Outside the runtime payload; each file is counted once as it is deleted.
     const evidence = path.join(path.dirname(expected), '.cache/startup-optimization')
     fs.mkdirSync(evidence, { recursive: true })

@@ -2,6 +2,7 @@ import { contextBridge, ipcRenderer } from 'electron'
 import type { DevelopmentPluginRecord, InstalledPluginRecord, PluginDiagnosticRecord } from '../src/plugins/package'
 import type { ReleaseLocale, UpdateCheckResult } from '../src/utils/releaseUpdates'
 import type { BackendStatus, StartupMilestone } from '../src/types/startup'
+import type { ElectronPdfExportPayload, ElectronPdfExportResult } from '../src/types/pdfOutput'
 
 interface LanServerDescriptor {
     id: string
@@ -15,17 +16,6 @@ interface LanServerDescriptor {
     version: string
     addresses: string[]
     discoveredAt: string
-}
-
-interface ExportPdfPayload {
-    html: string
-    fileName: string
-    orientation?: 'portrait' | 'landscape'
-}
-
-interface ExportPdfResult {
-    canceled?: boolean
-    filePath?: string
 }
 
 interface CopyImagePayload {
@@ -86,7 +76,7 @@ contextBridge.exposeInMainWorld('electron', {
         ipcRenderer.invoke('updates-open-release', releaseTag),
     copyImage: (payload: CopyImagePayload): Promise<boolean> =>
         ipcRenderer.invoke('clipboard-copy-image', payload),
-    exportDocumentPdf: (payload: ExportPdfPayload): Promise<ExportPdfResult> =>
+    exportDocumentPdf: (payload: ElectronPdfExportPayload): Promise<ElectronPdfExportResult> =>
         ipcRenderer.invoke('export-document-pdf', payload),
     installPluginPackage: (sourcePath?: string): Promise<InstalledPluginRecord> =>
         ipcRenderer.invoke('install-plugin-package', sourcePath),

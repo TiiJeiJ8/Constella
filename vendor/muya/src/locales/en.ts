@@ -53,6 +53,10 @@ export const en = {
         'Inline Code': 'Inline Code',
         'Inline Math': 'Inline Math',
         'Link': 'Link',
+        'Open Link': 'Open Link',
+        'Edit Link': 'Edit Link',
+        'Unlink': 'Unlink',
+        'Ctrl/Cmd + click to open': 'Ctrl/Cmd + click to open',
         'Image': 'Image',
         'Eliminate': 'Eliminate',
         // Code block

@@ -20,7 +20,7 @@ async function main() {
     const vp = await port(), dp = await port(), checks = [], env = { ...process.env, SKIP_BACKEND: 'true', CONSTELLA_STARTUP_TEST: 'true', VITE_DEV_SERVER_URL: `http://127.0.0.1:${vp}` }
     delete env.ELECTRON_RUN_AS_NODE
     const log = fs.openSync(path.join(out, 'runtime.log'), 'w')
-    const app = spawn(require('electron'), [root, '--user-data-dir=' + path.join(out, 'profile'), '--remote-debugging-port=' + dp], {
+    const app = spawn(require('electron'), [root, '--user-data-dir=' + require('./test-support/test-runtime.cjs').temporaryDirectory('profile'), '--remote-debugging-port=' + dp], {
         cwd: out, env, windowsHide: true, stdio: ['ignore', log, log]
     })
     let socket, server
@@ -36,7 +36,8 @@ async function main() {
         checks.push('actual failed main document displays local retry page in the same window')
         const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8').replace('<script type="module" src="/src/main.ts"></script>', '<script>document.getElementById("app").innerHTML=\'<div class="home-view"><input class="server-input"></div>\'</script>')
         server = http.createServer((request, response) => {
-            if (request.url === '/startup.js') { response.setHeader('Content-Type', 'text/javascript'); response.end(fs.readFileSync(path.join(root, 'public/startup.js'))) }
+            if (request.url === '/startup.js' || request.url === '/desktop-window-chrome.js') { response.setHeader('Content-Type', 'text/javascript'); response.end(fs.readFileSync(path.join(root, 'public', request.url.slice(1)))) }
+            else if (request.url === '/desktop-window-chrome.css') { response.setHeader('Content-Type', 'text/css'); response.end(fs.readFileSync(path.join(root, 'public/desktop-window-chrome.css'))) }
             else if (request.url === '/missing-entry.js') { response.statusCode = 404; response.end() }
             else { response.setHeader('Content-Type', 'text/html'); response.end(html) }
         })

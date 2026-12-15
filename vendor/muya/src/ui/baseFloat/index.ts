@@ -1,7 +1,7 @@
 import type { Placement, ReferenceElement } from '@floating-ui/dom';
 import type { Muya } from '../../index';
 import type { IBaseOptions } from '../types';
-import { autoUpdate, computePosition, flip, offset } from '@floating-ui/dom';
+import { autoUpdate, computePosition, flip, offset, shift } from '@floating-ui/dom';
 import { EVENT_KEYS } from '../../config';
 
 import { isHTMLElement, isKeyboardEvent, noop } from '../../utils';
@@ -168,7 +168,11 @@ abstract class BaseFloat {
         const cleanup = autoUpdate(reference, floatBox, () => {
             computePosition(reference, floatBox, {
                 placement,
-                middleware: [offset(offsetOptions), flip()],
+                middleware: [
+                    offset(offsetOptions),
+                    flip(),
+                    ...(this.options.shiftOptions ? [shift(this.options.shiftOptions)] : []),
+                ],
             }).then(({ x, y }) => {
                 // `computePosition` is async: a `hide()` (or a newer `show()`)
                 // can land before this resolves. Applying it then would set
@@ -177,9 +181,12 @@ abstract class BaseFloat {
                 // stuck visible. Bail unless this pass is still the active one.
                 if (this._cleanup !== cleanup)
                     return;
+                const viewportPadding = 8;
+                const maxX = Math.max(viewportPadding, document.documentElement.clientWidth - floatBox.offsetWidth - viewportPadding);
+                const maxY = Math.max(viewportPadding, document.documentElement.clientHeight - floatBox.offsetHeight - viewportPadding);
                 Object.assign(floatBox.style, {
-                    left: `${x}px`,
-                    top: `${y}px`,
+                    left: `${Math.min(Math.max(viewportPadding, x), maxX)}px`,
+                    top: `${Math.min(Math.max(viewportPadding, y), maxY)}px`,
                     opacity: 1,
                 });
             });

@@ -61,7 +61,8 @@ import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 const props = defineProps({
     modelValue: { type: Boolean, default: false },
     update: { type: Object, required: true },
-    locale: { type: String, default: 'zh-CN' }
+    locale: { type: String, default: 'zh-CN' },
+    opener: { type: Object, default: null }
 })
 
 const emit = defineEmits(['dismiss', 'open-release'])
@@ -150,7 +151,9 @@ watch(() => props.modelValue, async visible => {
         // Reopening during the leave animation must retain the external opener,
         // rather than capturing a control that is still leaving this dialog.
         if (!openerElement?.isConnected) {
-            openerElement = document.activeElement instanceof HTMLElement ? document.activeElement : null
+            openerElement = props.opener instanceof HTMLElement && props.opener.isConnected
+                ? props.opener
+                : document.activeElement instanceof HTMLElement ? document.activeElement : null
         }
         remindTomorrow.value = false
         ignoreVersion.value = false

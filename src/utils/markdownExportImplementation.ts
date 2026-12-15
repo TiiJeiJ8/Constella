@@ -7,7 +7,7 @@ import githubLightCss from 'highlight.js/styles/github.css?inline'
 import { apiService } from '@/services/api'
 import { renderMarkdownToHtml } from './markdownRender'
 import { deriveDocumentTitle, sanitizeFilename } from './documentText'
-import type { MarkdownExportPageSize, MarkdownExportSettings, MarkdownExportResult, MarkdownExportThemeMode, MarkdownExportFormat } from './markdownExport'
+import type { MarkdownExportPageSize, MarkdownExportSettings, MarkdownFileExportResult, MarkdownExportThemeMode, MarkdownExportFormat } from './markdownExport'
 
 interface HeadingEntry {
     level: number
@@ -65,8 +65,7 @@ function normalizeTheme(mode: MarkdownExportThemeMode) {
     return document.documentElement.dataset.theme === 'light' ? 'light' : 'dark'
 }
 
-function normalizeImageSources(container: HTMLElement) {
-    const baseUrl = apiService.getBaseUrl()
+function normalizeImageSources(container: HTMLElement, baseUrl: string) {
     container.querySelectorAll<HTMLImageElement>('img[src]').forEach(image => {
         // Printing cannot scroll the document to trigger offscreen lazy images.
         image.loading = 'eager'
@@ -103,12 +102,12 @@ function slugifyHeading(text: string, used: Set<string>) {
     return id
 }
 
-function prepareArticleHtml(rawHtml: string, settings: MarkdownExportSettings) {
+function prepareArticleHtml(rawHtml: string, settings: MarkdownExportSettings, imageBaseUrl: string) {
     const container = document.createElement('article')
     container.className = 'markdown-export-body'
     container.innerHTML = rawHtml
 
-    normalizeImageSources(container)
+    normalizeImageSources(container, imageBaseUrl)
 
     const used = new Set<string>()
     const headings: HeadingEntry[] = []
@@ -263,84 +262,34 @@ function buildDocumentHtml(bodyHtml: string, settings: MarkdownExportSettings, t
 </html>`
 }
 
-async function printDocument(printWindow: Window, html: string) {
-    printWindow.document.open()
-    printWindow.document.write(html)
-    printWindow.document.close()
-    const resourcesReady = Promise.all([
-        printWindow.document.fonts.ready,
-        ...Array.from(printWindow.document.images).map(image => image.complete ? Promise.resolve() : new Promise<void>(resolve => {
-            image.addEventListener('load', () => resolve(), { once: true })
-            image.addEventListener('error', () => resolve(), { once: true })
-        }))
-    ])
-    let timeout: number | undefined
-    try {
-        await Promise.race([
-            resourcesReady,
-            new Promise<never>((_resolve, reject) => {
-                timeout = window.setTimeout(() => reject(new Error('Timed out loading PDF resources')), 15000)
-            })
-        ])
-    } finally {
-        window.clearTimeout(timeout)
-    }
-    if (printWindow.closed) return false
-    printWindow.focus()
-    printWindow.print()
-    return true
+export async function buildMarkdownPdfHtml(
+    markdown: string,
+    settings: MarkdownExportSettings,
+    imageBaseUrl: string = apiService.getBaseUrl()
+): Promise<string> {
+    const theme = normalizeTheme(settings.themeMode)
+    const title = settings.title || deriveDocumentTitle(markdown, 'markdown')
+    const rendered = await renderMarkdownToHtml(markdown, {
+        consumeLeadingTitle: settings.includeTitle ? title : undefined,
+        theme
+    })
+    const prepared = prepareArticleHtml(rendered, {
+        ...settings,
+        title
+    }, imageBaseUrl)
+    return buildDocumentHtml(prepared.html, {
+        ...settings,
+        title
+    }, theme)
 }
 
-export async function exportMarkdownDocument(markdown: string, settings: MarkdownExportSettings, reservedWindow?: Window | null): Promise<MarkdownExportResult> {
+export async function exportMarkdownDocument(markdown: string, settings: MarkdownExportSettings): Promise<MarkdownFileExportResult> {
+    if (settings.format !== 'md') throw new Error('PDF exports must use the shared output lifecycle')
     const fileName = sanitizeFilename(settings.fileName, 'markdown')
-    if (settings.format === 'md') {
-        const finalName = buildFilename(fileName, 'md')
-        downloadMarkdown(markdown, finalName)
-        return {
-            canceled: false,
-            fileName: finalName
-        }
-    }
-
-    const exportPdf = window.electron?.exportDocumentPdf
-    // Reserve the browser window while still in the user's click handler.
-    // Mermaid rendering below is asynchronous and can outlive popup activation.
-    const printWindow = exportPdf ? null : reservedWindow || window.open('', '_blank', 'width=1100,height=900')
-    if (!exportPdf && !printWindow) throw new Error('Unable to open print window')
-
-    try {
-        const theme = normalizeTheme(settings.themeMode)
-        const title = settings.title || deriveDocumentTitle(markdown, 'markdown')
-        const rendered = await renderMarkdownToHtml(markdown, {
-            consumeLeadingTitle: settings.includeTitle ? title : undefined,
-            theme
-        })
-        const prepared = prepareArticleHtml(rendered, {
-            ...settings,
-            title
-        })
-        const html = buildDocumentHtml(prepared.html, {
-            ...settings,
-            title
-        }, theme)
-
-        const finalName = buildFilename(fileName, 'pdf')
-        if (exportPdf) {
-            return await exportPdf({
-                html,
-                fileName: finalName,
-                orientation: settings.orientation
-            })
-        }
-
-        if (!printWindow || printWindow.closed) return { canceled: true }
-        if (!await printDocument(printWindow, html)) return { canceled: true }
-        return {
-            canceled: false,
-            fileName: finalName
-        }
-    } catch (error) {
-        printWindow?.close()
-        throw error
+    const finalName = buildFilename(fileName, 'md')
+    downloadMarkdown(markdown, finalName)
+    return {
+        canceled: false,
+        fileName: finalName
     }
 }

@@ -18,6 +18,7 @@ const nativeWindow = args.includes('--native-window')
 if (hmr && executable) throw Error('--hmr requires the real development server')
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms))
 fs.mkdirSync(evidence, { recursive: true })
+const scratch = require('./test-support/test-runtime.cjs').temporaryDirectory('startup')
 async function port() {
     for (let attempt = 0; attempt < 30; attempt++) {
         const server = net.createServer(), number = 22000 + require('node:crypto').randomInt(24000)
@@ -41,9 +42,9 @@ async function until(check, label, limit = timeout) {
 const samples = []
 let baselineSource
 if (sourceRef && !frozenRoot) {
-    baselineSource = path.join(evidence, 'baseline-source')
+    baselineSource = path.join(scratch, 'baseline-source')
     fs.mkdirSync(baselineSource, { recursive: true })
-    const archive = path.join(evidence, 'baseline-source.zip')
+    const archive = path.join(scratch, 'baseline-source.zip')
     const archived = spawnSync('git', ['archive', '--format=zip', `--output=${archive}`, sourceRef, 'src', 'index.html'], { cwd: root, encoding: 'utf8' })
     if (archived.status !== 0) throw Error(archived.stderr)
     const extracted = spawnSync(require('7zip-bin').path7za, ['x', '-y', `-o${baselineSource}`, archive], { windowsHide: true, encoding: 'utf8' })
@@ -51,7 +52,7 @@ if (sourceRef && !frozenRoot) {
 }
 async function run(index, warm) {
     const out = path.join(evidence, `${warm ? 'preserved' : 'new'}-${index}`)
-    const profile = path.join(evidence, `profile-${index}`), data = path.join(evidence, `data-${index}`)
+    const profile = path.join(scratch, `profile-${index}`), data = path.join(scratch, `data-${index}`)
     fs.mkdirSync(out, { recursive: true }); fs.mkdirSync(data, { recursive: true })
     const dp = await port(), bp = await port(), vp = mode === 'dev' ? await port() : null
     const url = vp ? `http://127.0.0.1:${vp}` : null
@@ -79,7 +80,7 @@ async function run(index, warm) {
                 fs.writeFileSync(configFile, original.stdout)
             }
             const baselinePlugin = sourceRef && !frozenRoot ? `const baseline={name:'fixed-baseline-source',enforce:'pre',load(id){if(id.includes('?'))return;const rel=path.relative(process.cwd(),id).replaceAll('\\\\','/');if(!rel.startsWith('src/')||!/[.](vue|ts|css)$/.test(rel))return;const file=path.join(${JSON.stringify(baselineSource)},rel);if(fs.existsSync(file))return fs.readFileSync(file,'utf8');},transformIndexHtml(){return fs.readFileSync(${JSON.stringify(path.join(baselineSource, 'index.html'))},'utf8');}};config.plugins.unshift(baseline);` : ''
-            const code = `import {createServer,loadConfigFromFile} from 'vite';import path from 'node:path';import fs from 'node:fs';const {config}=await loadConfigFromFile({command:'serve',mode:'development'},${JSON.stringify(configFile)});config.plugins=config.plugins.flat(Infinity).filter(p=>p.name!=='vite-plugin-electron');${baselinePlugin}const server=await createServer({...config,configFile:false,cacheDir:${JSON.stringify(path.join(evidence, `deps-${index}`))},server:{...config.server,host:'127.0.0.1',port:${vp},strictPort:true}});await server.listen();`
+            const code = `import {createServer,loadConfigFromFile} from 'vite';import path from 'node:path';import fs from 'node:fs';const {config}=await loadConfigFromFile({command:'serve',mode:'development'},${JSON.stringify(configFile)});config.plugins=config.plugins.flat(Infinity).filter(p=>p.name!=='vite-plugin-electron');${baselinePlugin}const server=await createServer({...config,configFile:false,cacheDir:${JSON.stringify(path.join(scratch, `deps-${index}`))},server:{...config.server,host:'127.0.0.1',port:${vp},strictPort:true}});await server.listen();`
             vite = spawn(process.execPath, ['--input-type=module', '-e', code], { cwd: appRoot, env, windowsHide: true, stdio: ['ignore', log, log] })
             await until(async () => { try { return (await fetch(url)).ok } catch { return false } }, 'Vite')
             result.viteReadyMs = performance.now() - t; env.VITE_DEV_SERVER_URL = url
@@ -93,7 +94,7 @@ async function run(index, warm) {
         const processAt = performance.now(), processEpoch = Date.now()
         let devEntry = appRoot
         if (sourceRef && !frozenRoot) {
-            devEntry = path.join(evidence, 'baseline-electron')
+            devEntry = path.join(scratch, 'baseline-electron')
             fs.mkdirSync(devEntry, { recursive: true })
             const asar = require('@electron/asar'), archive = path.join(root, 'release/startup-baseline/win-unpacked/resources/app.asar')
             for (const name of ['main.js', 'preload.js']) fs.writeFileSync(path.join(devEntry, name), asar.extractFile(archive, `dist-electron/${name}`))

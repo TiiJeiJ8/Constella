@@ -49,6 +49,7 @@
   "window": {
     "minimize": "最小化",
     "maximize": "最大化",
+    "restore": "还原",
     "close": "关闭"
   },
   "dock": {
@@ -382,6 +383,10 @@
       "multiSelect": "已选择 {count} 条连线"
     },
     "toast": {
+      "copied": "已复制所选对象",
+      "copyFailed": "复制失败，请检查剪贴板权限",
+      "pasted": "已粘贴 {count} 个对象",
+      "pasteFailed": "无法粘贴所选对象，请检查剪贴板内容或权限",
       "snapshotCreated": "快照创建成功",
       "snapshotRestored": "快照恢复成功",
       "uploadSuccess": "上传成功",
@@ -413,6 +418,7 @@
       "importInvalidType": "仅支持 .txt、.md、.markdown 等文本文件",
       "exportPdf": "打开 PDF 打印视图",
       "exportPdfReady": "PDF 打印视图已准备好",
+      "exportPdfMissingImages": "{result}。部分图片未能加载，PDF 输出可能不完整。",
       "exportSavedAs": "已保存为 {name}",
       "exportSavedTo": "已保存到 {path}",
       "exportAction": "导出",
@@ -570,6 +576,7 @@
     "assets": {
       "upload": "上传资源",
       "supportedFormats": "支持 JPG、PNG、GIF、SVG 等格式",
+      "dropHint": "也可将图片拖入此面板上传",
       "uploading": "上传中...",
       "empty": "暂无资源",
       "emptyHint": "拖拽文件到此处或点击上传按钮",
@@ -822,6 +829,7 @@
       "runtimeReloaded": "开发插件已重载：{target}",
       "runtimeReloadFailed": "开发插件重载失败：{message}",
       "runtimeDiagnosticError": "检测到插件 {plugin} 出错，请前往 设置 > 插件 > 插件诊断 查看。{suffix}",
+      "rendererFailed": "此节点插件渲染失败。请在插件诊断中查看详情。",
       "developmentPlugin": "开发插件",
       "remove": "移除"
     },

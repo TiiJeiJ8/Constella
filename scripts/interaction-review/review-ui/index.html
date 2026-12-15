@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Constella 1.5.0 交互记录 · 人工审阅</title>
+<link rel="stylesheet" href="review.css">
+<body>
+<header>
+  <div class="eyebrow">CONSTELLA / INTERACTION REVIEW</div>
+  <h1>1.5.0 开发批次<br>全应用交互档案</h1>
+  <p id="subtitle"></p>
+  <div id="stats" class="stats"></div>
+  <p class="notice">本批材料供逐项审阅实际操作与画面。本档案随阶段报告交付；不代表 1.5.0 里程碑完成或发布。</p>
+</header>
+<main>
+  <section class="context">
+    <h2>如何阅读</h2>
+    <p>先按模块或版本归属筛选，再展开交互。每条记录只覆盖所列实际步骤；“已复现”表示留有操作记录，“独立断言确认比例”表示已执行编号中同时检查对应结果的比例，不是全部角色／分支的通过率，均不能代替你的人工审阅。</p>
+    <p>主线运行当前源码的完整 Electron 应用，使用真实 main/preload 和隔离后端。界面输入通过 CDP 执行；Windows 系统对话框等原生验收缺口逐项注明。Web 差异使用独立 Edge profile。应用显示的版本号仍为 1.4.4。</p>
+    <p>WebM 将 Chromium 实际采集画面按采集时间重放编码，GIF 为对应短片段。它们用于检查操作体验，不能据其帧率推导产品性能。</p>
+    <p id="source"></p>
+    <p><a href="REVIEW-GUIDE.html">审阅导读与问题边界</a> · <a href="interactions.json">机器可读清单</a> · <a href="files.json">文件及 SHA-256</a> · <a href="README.md">离线使用说明</a></p>
+  </section>
+  <section class="context" id="attention"><h2>需要关注</h2><div id="issues"></div></section>
+  <section class="context"><h2>验收边界与未覆盖分支</h2><p>以下边界与编号状态独立列出。同一编号已复现部分步骤，仍可能缺少其它角色或错误分支。</p><div id="limitations"></div></section>
+  <section class="context"><h2>关键动作预览</h2><p>预览用于快速定位，完整步骤与结果见下方编号。点击图片可查看原文件。</p><div id="gallery" class="gallery"></div></section>
+  <section class="toolbar">
+    <label>搜索<input id="search" type="search" placeholder="编号、交互、结果、源码"></label>
+    <label>模块<select id="module"><option value="">所有模块</option></select></label>
+    <label>状态<select id="status"><option value="">全部状态</option><option value="observed">已复现</option><option value="issue">问题／待定位</option><option value="blocked">受阻</option><option value="not-applicable">不适用</option><option value="pending">待执行</option></select></label>
+    <label>版本归属<select id="version"><option value="">全部归属</option><option value="v1.5.0">1.5.0 新增／修改</option><option value="existing">既有功能</option><option value="unimplemented">尚未实现</option></select></label>
+  </section>
+  <p id="resultCount" aria-live="polite"></p>
+  <section id="list"></section>
+  <section class="context"><h2>审阅反馈</h2><p>请用“编号 + 判断 + 补录或更正内容”反馈。请注明批次编号。用户已授权连续完成并交付阶段报告；有待定位项时请同时阅读限制说明。</p><p id="batch"></p></section>
+</main>
+<footer>合成演示数据 · 离线素材 · 来源与验收边界逐项记录</footer>
+<script src="interactions.js"></script><script src="review.js"></script>
+</body></html>

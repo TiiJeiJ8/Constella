@@ -45,7 +45,7 @@ HTMLAnchorElement.prototype.click = function () {
 window.electron = {
     exportDocumentPdf: async (request: { html: string; fileName: string; orientation?: string }) => {
         pdfRequests.push(request)
-        return { canceled: false, fileName: request.fileName }
+        return { status: 'saved', filePath: `C:/synthetic-exports/${request.fileName}`, missingImages: false }
     }
 } as typeof window.electron
 
@@ -206,7 +206,7 @@ export async function browserPrintResourceWait() {
     let openCalled = false, printed = false, focused = false
     let releaseFonts!: () => void
     const image = new EventTarget()
-    Object.assign(image, { complete: false })
+    Object.assign(image, { complete: false, naturalWidth: 1, getAttribute: (name: string) => name === 'src' ? 'synthetic.png' : null })
     const printWindow = {
         closed: false,
         document: {
@@ -228,7 +228,7 @@ export async function browserPrintResourceWait() {
         const afterFontsOnly = printed
         image.dispatchEvent(new Event('load'))
         const result = await operation
-        return { openedSynchronously, beforeResources, afterFontsOnly, printed, focused, canceled: result.canceled }
+        return { openedSynchronously, beforeResources, afterFontsOnly, printed, focused, status: 'status' in result ? result.status : undefined }
     } finally {
         window.electron = originalElectron
         window.open = originalOpen

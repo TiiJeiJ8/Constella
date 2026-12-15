@@ -17,6 +17,8 @@ export interface ResolvedTextCursor extends TextCursor {
     absoluteSelectionEnd: number
 }
 
+export type AwarenessViewMode = 'canvas' | 'mindmap'
+
 export interface UserState {
     clientId: number
     user: {
@@ -29,6 +31,8 @@ export interface UserState {
         x: number
         y: number
     }
+    viewMode?: AwarenessViewMode
+    hoveredNodeId?: string
     selection?: string[]
     textCursor?: TextCursor
 }
@@ -109,6 +113,7 @@ export function useAwareness(options: UseAwarenessOptions) {
     })
 
     let awareness: any = null
+    let localViewMode: AwarenessViewMode = 'canvas'
 
     function initialize() {
         if (!provider.value) {
@@ -117,7 +122,7 @@ export function useAwareness(options: UseAwarenessOptions) {
         }
 
         awareness = provider.value.awareness
-        awareness.setLocalStateField('user', localUser.value)
+        resetViewPresence()
         awareness.on('change', handleAwarenessChange)
         handleAwarenessChange()
     }
@@ -137,6 +142,8 @@ export function useAwareness(options: UseAwarenessOptions) {
                 clientId,
                 user: state.user,
                 cursor: state.cursor,
+                viewMode: state.viewMode === 'canvas' || state.viewMode === 'mindmap' ? state.viewMode : undefined,
+                hoveredNodeId: typeof state.hoveredNodeId === 'string' ? state.hoveredNodeId : undefined,
                 selection: state.selection,
                 textCursor: state.textCursor
             })
@@ -146,13 +153,33 @@ export function useAwareness(options: UseAwarenessOptions) {
     }
 
     function updateCursor(x: number, y: number) {
-        if (!awareness) return
+        if (!awareness || localViewMode !== 'canvas') return
         awareness.setLocalStateField('cursor', { x, y })
     }
 
     function clearCursor() {
-        if (!awareness) return
+        if (!awareness?.getLocalState()?.cursor) return
         awareness.setLocalStateField('cursor', null)
+    }
+
+    function resetViewPresence() {
+        if (!awareness) return
+        awareness.setLocalState({
+            ...awareness.getLocalState(), user: localUser.value,
+            viewMode: localViewMode, cursor: null, hoveredNodeId: null
+        })
+    }
+
+    function updateViewMode(mode: AwarenessViewMode) {
+        if (localViewMode === mode) return
+        localViewMode = mode
+        resetViewPresence()
+    }
+
+    function updateHoveredNode(nodeId: string | null) {
+        if (!awareness || localViewMode !== 'mindmap') return
+        if (awareness.getLocalState()?.hoveredNodeId === nodeId) return
+        awareness.setLocalStateField('hoveredNodeId', nodeId || null)
     }
 
     function updateSelection(nodeIds: string[]) {
@@ -221,6 +248,8 @@ export function useAwareness(options: UseAwarenessOptions) {
         initialize,
         updateCursor,
         clearCursor,
+        updateViewMode,
+        updateHoveredNode,
         updateSelection,
         updateTextCursor,
         updateRelativeTextCursor,

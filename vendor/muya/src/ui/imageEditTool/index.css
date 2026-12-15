@@ -3,15 +3,15 @@
 }
 
 .mu-image-selector {
-    width: 500px;
+    width: min(500px, calc(100vw - 32px));
     min-height: 190px;
-    max-height: 400px;
+    max-height: min(400px, calc(100vh - 16px));
 }
 
 .mu-image-selector > div {
     display: flex;
     flex-direction: column;
-    max-height: 400px;
+    max-height: inherit;
 }
 
 .mu-image-selector ul.header {
@@ -69,7 +69,8 @@
 
 .mu-image-selector .image-select-body {
     flex: 1;
-    max-height: 359px;
+    min-height: 0;
+    max-height: min(359px, calc(100vh - 57px));
     overflow: auto;
 }
 
@@ -86,7 +87,16 @@
     padding: 0 25px;
 }
 
+.mu-image-selector .input-container.full-mode {
+    height: auto;
+    flex-direction: column;
+    gap: 10px;
+    margin: 16px 0;
+}
+
 .mu-image-selector .input-container input {
+    box-sizing: border-box;
+    min-width: 0;
     height: 30px;
     margin-right: 10px;
     padding: 0 15px;
@@ -112,6 +122,12 @@
 .mu-image-selector .input-container input.title {
     flex: 0;
     max-width: 80px;
+}
+
+.mu-image-selector .input-container.full-mode input {
+    width: 100%;
+    max-width: none;
+    margin: 0;
 }
 
 .mu-image-selector button.role-button {

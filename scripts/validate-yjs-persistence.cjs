@@ -115,7 +115,13 @@ const setup = `(async () => {
 
 async function main() {
     const vitePort = await freePort(), debugPort = await freePort()
-    const vite = spawn(process.execPath, [path.join(root, 'node_modules/vite/bin/vite.js'), '--host', '127.0.0.1', '--port', String(vitePort)], {
+    const cacheDir = require('./test-support/test-runtime.cjs').temporaryDirectory('vite')
+    const serverCode = `import { createServer, loadConfigFromFile } from 'vite';
+        const { config } = await loadConfigFromFile({command:'serve',mode:'development'});
+        config.plugins = config.plugins.flat(Infinity).filter(plugin => plugin.name !== 'vite-plugin-electron');
+        const server = await createServer({...config,configFile:false,cacheDir:${JSON.stringify(cacheDir)},server:{...config.server,host:'127.0.0.1',port:${vitePort},strictPort:true}});
+        await server.listen()`
+    const vite = spawn(process.execPath, ['--input-type=module', '-e', serverCode], {
         cwd: root, env: { ...process.env, BROWSER: 'none' }, stdio: 'ignore', windowsHide: true
     })
     let electron, cdp
@@ -123,7 +129,7 @@ async function main() {
         await until(async () => (await fetch(`http://127.0.0.1:${vitePort}/src/composables/useYjs.ts`)).ok, 'Vite production composable')
         const env = { ...process.env, VITE_DEV_SERVER_URL: `http://127.0.0.1:${vitePort}`, SKIP_BACKEND: 'true' }
         delete env.ELECTRON_RUN_AS_NODE
-        electron = spawn(require('electron'), [`--user-data-dir=${path.join(root, '.cache/yjs-persistence-validation-profile')}`, `--remote-debugging-port=${debugPort}`, '--remote-debugging-address=127.0.0.1', '--no-first-run', '--no-sandbox'], { cwd: root, env, stdio: 'ignore', windowsHide: true })
+        electron = spawn(require('electron'), [`--user-data-dir=${require('./test-support/test-runtime.cjs').temporaryDirectory('profile')}`, `--remote-debugging-port=${debugPort}`, '--remote-debugging-address=127.0.0.1', '--no-first-run', '--no-sandbox'], { cwd: root, env, stdio: 'ignore', windowsHide: true })
         const target = await until(async () => (await (await fetch(`http://127.0.0.1:${debugPort}/json/list`)).json()).find(item => item.type === 'page'), 'Chromium renderer')
         const socket = new WebSocket(target.webSocketDebuggerUrl); await new Promise((resolve, reject) => { socket.once('open', resolve); socket.once('error', reject) })
         cdp = new Cdp(socket); await cdp.call('Runtime.enable'); await cdp.call('Page.enable')

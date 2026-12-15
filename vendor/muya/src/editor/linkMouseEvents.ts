@@ -40,6 +40,9 @@ const LINK_SELECTOR = [
     `span.${CLASS_NAMES.MU_LINK}`,
     `a.${CLASS_NAMES.MU_REFERENCE_LINK}`,
     `a.${CLASS_NAMES.MU_RAW_HTML}`,
+    `a.${CLASS_NAMES.MU_NO_TEXT_LINK}`,
+    `a.${CLASS_NAMES.MU_AUTO_LINK}`,
+    `a.${CLASS_NAMES.MU_AUTO_LINK_EXTENSION}`,
 ].join(', ');
 
 // Click suppression covers all real anchor variants whether or not they
@@ -64,6 +67,8 @@ function isModifierClick(event: Event): boolean {
 function isPopoverTarget(wrapper: HTMLElement): boolean {
     // HTML `<a>` is always a popover target — no source markers to hide.
     if (wrapper.classList.contains(CLASS_NAMES.MU_RAW_HTML))
+        return true;
+    if (wrapper.matches(`.${CLASS_NAMES.MU_AUTO_LINK_EXTENSION}, .${CLASS_NAMES.MU_NO_TEXT_LINK}`))
         return true;
 
     // Markdown link / reference link: only show in preview mode (the
@@ -143,9 +148,6 @@ export function attachLinkMouseHandlers(muya: Muya): void {
         // their cursor-placement-only behavior. `getLinkInfo` resolves the
         // wrapper that hosts the href even when the IMG/text descendant was
         // clicked, and returns a superset (`{ href, raw, text, range }`).
-        if (!isModifierClick(event))
-            return;
-
         const wrapper = findLinkWrapper(event.target);
         if (!wrapper)
             return;
@@ -153,6 +155,18 @@ export function attachLinkMouseHandlers(muya: Muya): void {
         const linkInfo = getLinkInfo(wrapper);
         if (!linkInfo || !linkInfo.href)
             return;
+
+        if (!isModifierClick(event)) {
+            if (!muya.options?.hideLinkPopup) {
+                const contentDom = findContentDOM(wrapper);
+                eventCenter.emit('muya-link-tools', {
+                    reference: wrapper,
+                    linkInfo,
+                    block: contentDom?.[BLOCK_DOM_PROPERTY] ?? null,
+                });
+            }
+            return;
+        }
 
         eventCenter.emit('format-click', {
             event,

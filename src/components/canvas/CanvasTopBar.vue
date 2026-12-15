@@ -83,9 +83,9 @@
                     </div>
                 </Transition>
 
-                <button class="circular-btn menu-toggle" :class="{ active: isMenuExpanded }" :title="menuToggleTitle" @click="toggleMenu">
+                <button ref="menuToggleRef" class="circular-btn menu-toggle" :class="{ active: isMenuExpanded }" :title="menuToggleTitle" @click="toggleMenu">
                     <svg class="btn-icon" viewBox="0 0 24 24" aria-hidden="true">
-                        <path d="M6 12h12M12 6v12" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.9" />
+                        <path d="M5 6h14M5 12h14M5 18h14" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.9" />
                     </svg>
                 </button>
 
@@ -153,16 +153,17 @@
             </div>
         </div>
 
-        <SettingsPanel v-model="isSettingsPanelOpen" />
+        <SettingsPanel v-model="isSettingsPanelOpen" retry-view="canvas" :opener="menuToggleRef" />
     </div>
 </template>
 
 <script setup>
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import SettingsPanel from '@/components/base/LazySettingsPanel.vue'
 import TodoPanel from './TodoPanel.vue'
 import { getStoredTheme, setTheme } from '@/utils/theme'
+import { consumeLazySettingsRetry } from '@/utils/lazyModuleRetry'
 
 const ZH = 'zh-CN'
 const { t, locale } = useI18n()
@@ -184,7 +185,9 @@ const props = defineProps({
 const emit = defineEmits(['exit', 'export', 'import', 'create-snapshot', 'members-click', 'room-settings-click', 'workspace-mode-change'])
 
 const isMenuExpanded = ref(false)
+const retrySettings = consumeLazySettingsRetry()
 const isSettingsPanelOpen = ref(false)
+const menuToggleRef = ref(null)
 const isExportMenuOpen = ref(false)
 const fileInputRef = ref(null)
 const isDarkTheme = ref(false)
@@ -326,10 +329,15 @@ function openRoomSettings() {
     isMenuExpanded.value = false
 }
 
-onMounted(() => {
+onMounted(async () => {
     const theme = document.documentElement.getAttribute('data-theme') || getStoredTheme()
     isDarkTheme.value = theme === 'dark'
     document.addEventListener('click', handleClickOutside)
+    if (retrySettings) {
+        await nextTick()
+        menuToggleRef.value?.focus({ preventScroll: true })
+        isSettingsPanelOpen.value = true
+    }
 })
 
 onUnmounted(() => {
@@ -607,7 +615,7 @@ html[data-theme='dark'] .role-viewer {
     z-index: 2;
 }
 .menu-toggle.active .btn-icon {
-    transform: rotate(45deg);
+    transform: rotate(90deg);
 }
 .menu-toggle .btn-icon {
     transition: transform 0.3s cubic-bezier(0.4, 0, 0.2, 1);

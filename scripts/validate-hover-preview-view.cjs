@@ -60,7 +60,7 @@ async function main() {
     const output = fs.openSync(path.join(evidence, 'runtime.log'), 'w')
     const viteSource = `import {createServer} from 'vite'; import vue from '@vitejs/plugin-vue'; import path from 'node:path';
         const page={name:'isolated-hover-view-page',configureServer(server){server.middlewares.use('/__test',(_req,res)=>{res.setHeader('Content-Type','text/html');res.end('<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"></head><body></body></html>')})}};
-        const server=await createServer({configFile:false,cacheDir:'.cache/hover-preview-view/vite-deps',plugins:[page,vue()],resolve:{alias:[
+        const server=await createServer({configFile:false,cacheDir:${JSON.stringify(require('./test-support/test-runtime.cjs').temporaryDirectory('vite'))},plugins:[page,vue()],resolve:{alias:[
         {find:'@/composables/useCanvasRoom',replacement:path.resolve('scripts/validate-hover-preview-view-room.ts')},
         {find:'@/services/api',replacement:path.resolve('scripts/validate-hover-preview-view-api.ts')},
         {find:'@',replacement:path.resolve('src')},{find:'@muyajs/core',replacement:path.resolve('vendor/muya/src/index.ts')}]},
@@ -72,7 +72,7 @@ async function main() {
     try {
         await until(async () => (await fetch(`http://127.0.0.1:${vitePort}/__test`)).ok, 'Vite', 120000)
         const env = { ...process.env }; delete env.ELECTRON_RUN_AS_NODE
-        electron = spawn(require('electron'), [mainFile, `--user-data-dir=${path.join(evidence, 'profile')}`, `--remote-debugging-port=${debugPort}`, '--remote-debugging-address=127.0.0.1', '--no-first-run', '--no-sandbox', '--disable-gpu', '--disable-background-timer-throttling', '--disable-renderer-backgrounding'], { cwd: root, env, windowsHide: true, stdio: ['ignore', output, output] })
+        electron = spawn(require('electron'), [mainFile, `--user-data-dir=${require('./test-support/test-runtime.cjs').temporaryDirectory('profile')}`, `--remote-debugging-port=${debugPort}`, '--remote-debugging-address=127.0.0.1', '--no-first-run', '--no-sandbox', '--disable-gpu', '--disable-background-timer-throttling', '--disable-renderer-backgrounding'], { cwd: root, env, windowsHide: true, stdio: ['ignore', output, output] })
         const target = await until(async () => (await (await fetch(`http://127.0.0.1:${debugPort}/json/list`)).json()).find(item => item.type === 'page'), 'Renderer')
         socket = new WebSocket(target.webSocketDebuggerUrl)
         await new Promise((resolve, reject) => { socket.once('open', resolve); socket.once('error', reject) })

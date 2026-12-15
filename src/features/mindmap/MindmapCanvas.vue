@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, onUpdated, reactive, ref, triggerRef, useId, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, onUpdated, reactive, ref, shallowRef, triggerRef, useId, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import ContextMenu, { type ContextMenuItem } from '@/components/base/ContextMenu.vue'
 import {
@@ -20,6 +20,8 @@ import { getMindmapChildSeed } from './childSeeding'
 import { useForceMindmap } from './useForceMindmap'
 import { createDefaultMindmapViewSettings } from './viewSettings'
 import { createCanvasHoverPreview } from '@/composables/useCanvasHoverPreview'
+import type { UserState } from '@/composables/useAwareness'
+import { getMindmapCollaboratorFocuses } from '@/utils/collaborationPresence'
 import type {
   ForceSettings,
   MindmapCreateRelationPayload,
@@ -43,6 +45,7 @@ interface Props {
   initialSettings?: Partial<ForceSettings>
   groupColors?: Record<string, string>
   viewSettings: MindmapViewSettings
+  remoteUsers?: UserState[]
   readOnly?: boolean
   isEditorOpen?: boolean
   hoverPreviewEnabled?: boolean
@@ -88,6 +91,7 @@ const props = withDefaults(defineProps<Props>(), {
   initialSettings: () => ({}),
   groupColors: () => ({}),
   viewSettings: createDefaultMindmapViewSettings,
+  remoteUsers: () => [],
   readOnly: false,
   isEditorOpen: false,
   hoverPreviewEnabled: true,
@@ -104,6 +108,7 @@ const emit = defineEmits<{
   (event: 'delete-nodes', ids: MindmapNodeId[]): void
   (event: 'asset-drop', payload: { asset: DroppedAsset; seedPosition: MindmapPoint }): void
   (event: 'viewport-change', viewport: MindmapViewport): void
+  (event: 'hovered-node-change', nodeId: MindmapNodeId | null): void
   (event: 'hover-preview-change', payload: { nodeId: MindmapNodeId | null; bounds: { x: number; y: number; width: number; height: number } | null }): void
 }>()
 
@@ -314,6 +319,7 @@ function findRasterNodeAtScreenPoint(point: MindmapPoint): RuntimeMindmapNode | 
 function handleHoverPointerMove(event: PointerEvent): void {
   if (event.pointerType !== 'mouse' || event.buttons) {
     rasterPointer = null
+    hoveredId.value = null
     cancelHoverPreview()
     return
   }
@@ -321,6 +327,10 @@ function handleHoverPointerMove(event: PointerEvent): void {
     rasterPointer = { x: event.clientX, y: event.clientY }
     const hit = findRasterNodeAtScreenPoint(rasterPointer)
     hoveredId.value = hit?.id ?? null
+  } else {
+    const target = event.target as Element | null
+    const nodeId = target?.closest?.('.cmindmap__node')?.getAttribute('data-node-id')
+    hoveredId.value = nodeId && renderNodeMap.value.has(nodeId) ? nodeId : null
   }
   hoverPreview.move({ x: event.clientX, y: event.clientY })
 }
@@ -438,6 +448,50 @@ const nodeDegrees = computed(() => {
 })
 
 const labelNodes = computed(selectLabelNodes)
+const remoteFocusLabels = computed(() => {
+  if (!props.remoteUsers.some(member => member.viewMode === 'mindmap' && member.hoveredNodeId)) return []
+  const focuses = getMindmapCollaboratorFocuses(props.remoteUsers, renderNodeMap.value.keys())
+  return Array.from(focuses).flatMap(([nodeId, users]) => {
+    const node = renderNodeMap.value.get(nodeId)
+    if (!node) return []
+    const names = users.map(member => member.user?.name || t('common.anonymous'))
+    const fullLabel = names.length > 1 ? `${names.slice(0, 2).join(', ')}${names.length > 2 ? ` +${names.length - 2}` : ''}` : names[0]!
+    const label = Array.from(fullLabel).length > 24 ? `${Array.from(fullLabel).slice(0, 23).join('')}…` : fullLabel
+    return [{
+      nodeId,
+      node,
+      color: users[0]?.user?.color || '#667eea',
+      label,
+      labelWidth: Math.max(48, estimateLabelWidth(label, 11) + 16)
+    }]
+  })
+})
+
+const focusFrame = shallowRef<RasterFrame | null>(null)
+const remoteFocusMarkers = computed(() => {
+  if (!remoteFocusLabels.value.length) return []
+  const frame = useRasterGraph.value ? focusFrame.value : null
+  const camera = frame?.viewport ?? viewport
+  return remoteFocusLabels.value.flatMap(marker => {
+    const index = rasterPresented?.indices.get(marker.nodeId)
+    if (frame && index === undefined) return []
+    const position = frame && index !== undefined ? {
+      x: frame.positions[index * 2]!, y: frame.positions[index * 2 + 1]!
+    } : marker.node
+    const centerX = camera.x + position.x * camera.scale
+    const centerY = camera.y + position.y * camera.scale
+    const radius = nodeRadius(marker.node) * camera.scale + 5
+    if (centerX < 0 || centerX > svgSize.width || centerY < 0 || centerY > svgSize.height) return []
+    return [{
+      ...marker,
+      centerX, centerY, radius,
+      tagX: Math.max(4, Math.min(centerX - marker.labelWidth / 2, svgSize.width - marker.labelWidth - 4)),
+      tagY: centerY > radius + 30 ? centerY - radius - 27 : centerY + radius + 5
+    }]
+  })
+})
+
+watch(hoveredId, nodeId => emit('hovered-node-change', nodeId))
 
 // Cache paint/label metadata separately from mutable simulation positions.
 // A tick changes x/y only; text measurement and priority sorting should run
@@ -578,6 +632,7 @@ watch(() => props.nodes.map((node) => node.id), ids => {
   const next = selectedIds.value.filter((id) => available.has(id))
   if (next.length !== selectedIds.value.length) setSelectedNodes(next)
   if (keyboardNodeId.value && !available.has(keyboardNodeId.value)) keyboardNodeId.value = ids[0] ?? null
+  if (hoveredId.value && !available.has(hoveredId.value)) hoveredId.value = null
 })
 watch(() => props.activeTool, (next, previous) => {
   cancelHoverPreview()
@@ -812,6 +867,7 @@ function commitRasterFrame(frame: RasterFrame, scene: RasterScene, indices: Map<
   rasterLabelBuffer = frame.labels
   if (rasterOrderCache?.indices !== indices) rasterOrderCache = { indices, ids: [...indices.keys()] }
   rasterPresented = { frame, scene, indices, nodeIds: rasterOrderCache.ids }
+  focusFrame.value = frame
   rasterRenderState.committed = frame.id
   rasterSceneVersion += 1
   if (rasterPointer && !drag && !secondaryGesture.active) {
@@ -1297,7 +1353,7 @@ function onPointerCancel(event: PointerEvent): void {
 
 function handleHoverPointerLeave(): void {
   rasterPointer = null
-  if (useRasterGraph.value) hoveredId.value = null
+  hoveredId.value = null
   hoverPreview.leaveStage()
 }
 
@@ -1457,6 +1513,7 @@ function scheduleRasterDraw(): void {
 }
 
 watch(useRasterGraph, enabled => {
+  focusFrame.value = null
   if (!enabled) {
     rasterPresented = null
     rasterOrderCache = null
@@ -1655,6 +1712,19 @@ defineExpose({
             :font-size="nodeFontSize(node)"
             :data-node-id="node.id"
           >{{ labelText(node) }}</text>
+        </g>
+      </g>
+      <g
+        v-for="marker in remoteFocusMarkers"
+        :key="`remote-focus-${marker.nodeId}`"
+        class="cmindmap__remote-focus"
+        :data-remote-focus-node-id="marker.nodeId"
+        :aria-label="marker.label"
+      >
+        <circle class="cmindmap__remote-focus-ring" :cx="marker.centerX" :cy="marker.centerY" :r="marker.radius" :stroke="marker.color" />
+        <g :transform="`translate(${marker.tagX} ${marker.tagY})`">
+          <rect class="cmindmap__remote-focus-tag" :width="marker.labelWidth" height="22" rx="4" :fill="marker.color" />
+          <text class="cmindmap__remote-focus-text" :x="marker.labelWidth / 2" y="11" text-anchor="middle">{{ marker.label }}</text>
         </g>
       </g>
       <rect

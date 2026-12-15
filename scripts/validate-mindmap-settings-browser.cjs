@@ -9,7 +9,8 @@ const WebSocket = require('node:module').createRequire(path.resolve(__dirname, '
 const root = path.resolve(__dirname, '..')
 const evidence = path.join(root, '.cache/mindmap-settings-browser')
 fs.mkdirSync(evidence, { recursive: true })
-const profile = path.join(evidence, `profile-${Date.now()}`)
+const { temporaryDirectory } = require('./test-support/test-runtime.cjs')
+const profile = temporaryDirectory('profile')
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms))
 async function until(check, label) {
     const deadline = Date.now() + 45000
@@ -110,16 +111,17 @@ export async function defaults() {
 
 async function main() {
     const vitePort = await freePort()
-    const casesPath = path.join(evidence, 'cases.ts')
-    const casesUrl = '/.cache/mindmap-settings-browser/cases.ts'
+    const scratch = temporaryDirectory('mindmap')
+    const casesPath = path.join(scratch, 'cases.ts')
+    const casesUrl = '/' + path.relative(root, casesPath).replaceAll('\\', '/')
     fs.writeFileSync(casesPath, fixture)
     const output = fs.openSync(path.join(evidence, 'runtime.log'), 'w')
     const viteSource = `import { createServer } from 'vite'; import vue from '@vitejs/plugin-vue'; import path from 'node:path';
       const page={name:'settings-test-page',configureServer(server){server.middlewares.use('/__settings-test',(_req,res)=>{res.setHeader('Content-Type','text/html');res.end('<!doctype html><html><body></body></html>')})}};
-      const server=await createServer({configFile:false,cacheDir:'.cache/mindmap-settings-browser/vite-deps',plugins:[page,vue()],resolve:{alias:{'@':path.resolve('src')}},optimizeDeps:{entries:[${JSON.stringify(casesPath)}]},server:{host:'127.0.0.1',port:${vitePort},strictPort:true}});
+      const server=await createServer({configFile:false,cacheDir:${JSON.stringify(temporaryDirectory('vite'))},plugins:[page,vue()],resolve:{alias:{'@':path.resolve('src')}},optimizeDeps:{entries:[${JSON.stringify(casesPath)}]},server:{host:'127.0.0.1',port:${vitePort},strictPort:true,watch:null}});
       await server.listen();`
     const vite = spawn(process.execPath, ['--input-type=module', '-e', viteSource], { cwd: root, windowsHide: true, stdio: ['ignore', output, output] })
-    const mainFile = path.join(evidence, 'electron-test.cjs')
+    const mainFile = path.join(scratch, 'electron-test.cjs')
     fs.writeFileSync(mainFile, `const {app,BrowserWindow,ipcMain}=require('electron'); app.setPath('userData',${JSON.stringify(profile)}); app.disableHardwareAcceleration();
       app.whenReady().then(()=>{const win=new BrowserWindow({show:false,width:700,height:1000,webPreferences:{nodeIntegration:true,contextIsolation:false,offscreen:true,backgroundThrottling:false}});win.loadURL('http://127.0.0.1:${vitePort}/__settings-test')});
       ipcMain.once('settings-test:quit',()=>app.quit()); app.on('window-all-closed',()=>app.quit());`)

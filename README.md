@@ -14,36 +14,42 @@ Vue 3 · TypeScript · Vite · Electron · Yjs
 [![GitHub Issues](https://img.shields.io/github/issues/TiiJeiJ8/constella?style=flat-square&logo=github)](https://github.com/TiiJeiJ8/constella/issues)
 [![License](https://img.shields.io/github/license/TiiJeiJ8/constella?style=flat-square)](./LICENSE)
 
-[快速开始](#快速开始) · [核心功能](#核心功能) · [界面展示](#界面展示) · [插件生态](#插件生态) · [参与贡献](#参与贡献)
+[下载桌面版](https://github.com/TiiJeiJ8/Constella/releases) · [核心功能](#核心功能) · [快速开始](#快速开始) · [界面展示](#界面展示) · [插件生态](#插件生态) · [参与贡献](#参与贡献)
 
 [后端工程](https://github.com/TiiJeiJ8/Constella_CORE) · [问题反馈](https://github.com/TiiJeiJ8/constella/issues) · [EN README](README-en.md)
 
-</div>
-
 ![Constella 画布演示](IMG/canvas_demo.jpg)
+![在 Graph 中浏览同一房间的节点关系](IMG/graph_demo.jpg)
 
-![Constella 图演示](IMG/graph_demo.jpg)
+</div>
 
 ## 项目介绍
 
-Constella 关注结构化思维表达，提供自由画布与 Graph 图谱视图，帮助团队连接节点、内容与关系。支持 Web 浏览器和 Electron 桌面端，并可部署到自有服务器。
+Constella 是一款开源实时协作知识画布。你可以在 Canvas 中摆放笔记、文档和图片，用连线表达它们的关系，再切换到 Graph 探索关联。两种视图共用同一份房间内容，每个人都可以按自己的方式浏览。
 
 > [!IMPORTANT]
 > 本仓库是 Constella 的前端工程（Web + Electron），后端请使用 [Constella_CORE](https://github.com/TiiJeiJ8/Constella_CORE)。
 >
 > 当前项目仍在持续迭代，欢迎通过 Issue 和 PR 参与改进。
 
-> [!NOTE]
-> **从源码开发或构建**需要安装 Node.js。
->
-> **桌面发行版（installer / zip）** 已内置 Node.js 环境，终端用户无需额外安装。
+## 下载与安装
+
+从 [GitHub Releases](https://github.com/TiiJeiJ8/Constella/releases) 下载 Windows x64 安装版（`-setup.exe`）或免安装版（解压 ZIP 后运行 `Constella.exe`）。两者都带有本地服务，无需另装 Node.js。也可通过浏览器连接自建的 Web 站点。
+
+如果该版本提供 `SHA256SUMS`，可以在下载目录打开 PowerShell，运行 `Get-FileHash .\下载的文件名 -Algorithm SHA256`（替换为实际文件名），与同一发行页中对应文件的校验值比对。校验值用于检查文件完整性，不等同于代码签名。
+
+以下功能和构建说明对应本分支，已发布版本的功能请以对应发行说明为准。
 
 ## 核心功能
 
 | 功能              | 说明                                                       |
 | ----------------- | ---------------------------------------------------------- |
-| 画布与 Graph 图谱 | 在无限画布中组织节点和连线，也可切换至关系图谱探索关联     |
-| 实时协作          | 基于 CRDT（Yjs + y-websocket），实现多人同步编辑与状态共享 |
+| 无限画布          | 组织节点，用直线、曲线或圆角折线连接内容，连线尽量绕开节点 |
+| Graph 图谱        | 搜索节点、高亮关系、调整本机布局，不改变其他人的视图 |
+| 悬浮预览          | 在低缩放画布或任意缩放的图谱中悬停阅读节点摘要 |
+| 实时协作          | 基于 Yjs 同步编辑；画布显示同视图成员的光标，图谱标记对方悬停的节点 |
+| 文档与资源        | 导入和编辑文本与 Markdown、拖入图片、导出 PDF |
+| 历史与恢复        | 创建与恢复房间快照，断线重连后同步协作内容 |
 | 插件化节点        | 支持 Text、Markdown、Image、Hyperlink 等节点及节点插件导入 |
 | 房间权限          | 区分成员角色，明确协作边界                                 |
 | 国际化与主题      | 支持中英文切换、亮色与暗色主题                             |
@@ -53,25 +59,27 @@ Constella 关注结构化思维表达，提供自由画布与 Graph 图谱视图
 
 ### 环境准备
 
-- Node.js **22.12.0**
+- 从源码开发推荐 Node.js **22.20.0** 和 npm
 - 后端服务：[Constella_CORE](https://github.com/TiiJeiJ8/Constella_CORE)
 
 ### 获取源码
 
 ```bash
-git clone https://github.com/TiiJeiJ8/constella.git
+git clone https://github.com/TiiJeiJ8/Constella.git web
+git clone https://github.com/TiiJeiJ8/Constella_CORE.git server
 ```
 
-进入前端工程的 `web` 目录后，安装依赖并启动：
+将两个仓库放在同一父目录。按后端 README 准备服务，再启动前端：
 
 ```bash
-npm install
+cd web
+npm ci
 npm run dev
 ```
 
 开发服务器默认使用 5173 端口；若端口被占用或被 Windows 保留，会自动选择可用端口，请以终端输出的网址为准。
 
-首次启动后，在首页输入后端地址；该地址将持久化保存到本地。
+首次启动后，在首页输入后端地址，或在桌面端选择发现的局域网服务。
 
 ### 常用命令
 
@@ -80,13 +88,13 @@ npm run dev
 | 启动 Web 开发环境                             | `npm run dev`            | —          |
 | 启动 Electron 开发模式                        | `npm run dev:electron`   | —          |
 | 构建 Web 产物                                 | `npm run build`          | `dist/`    |
-| 构建 Electron 客户端（包含内置 Node runtime） | `npm run build:electron` | `release/` |
+| 构建 Electron 客户端（utilityProcess） | `npm run build:electron` | `release/release-<版本>/` |
 
 ## 构建与部署
 
 ### 构建桌面发行版
 
-**1. 更新版本号（构建前必做）**
+**1. 发布新版本时更新版本号（本地复现构建可跳过）**
 
 将 `1.x.x` 替换为目标版本号：
 
@@ -96,19 +104,23 @@ npm run version:bump -- 1.x.x
 
 该命令会同步更新 `web/package.json` 与 `web/package-lock.json`，并尝试同步 `../server/package.json` 与 `../server/package-lock.json`。如果找不到 `server` 目录或后端版本文件，会自动跳过后端同步，不影响前端版本更新。
 
+该命令还会更新示例插件及插件文档中的兼容范围，不会更新 README、Compose 镜像标签或发行说明。
+
 **2. 选择构建方式**
 
 | 构建方式                  | 命令                               |
 | ------------------------- | ---------------------------------- |
 | 同时生成 installer 和 zip | `npm run build:electron:release`   |
-| 仅生成安装程序            | `npm run build:electron:installer` |
-| 仅生成 zip                | `npm run build:electron:zip`       |
+| 兼容入口（同样构建并校验双包） | `npm run build:electron:installer` 或 `npm run build:electron:zip` |
+| 备用独立 Node 构建 | `npm run build:electron:node` |
 
-构建产物输出至 `release/`。
+Windows x64 构建需相邻的 `../server` 仓库、两边锁定的依赖、Node 22.20 或兼容新版、Python、MSVC x64 和 Windows SDK。默认使用 Electron 45.7.0 的 utilityProcess，SQLite 按 Electron ABI 从源码重编。首次构建还需下载 Electron 和 headers。开发环境与独立服务仍使用系统 Node。
 
-`dist/` 保存前端编译产物，`dist-electron/` 仅保存主进程和 preload 编译产物；发布包与 `win-unpacked/` 输出至 `release/`。应用只收集前端产物及两个 Electron 入口文件。前端和主进程使用的 npm 包由 Vite 编译，因此列在 `devDependencies`；后端生产依赖由独立的 runtime 准备脚本安装。打包后的自动检查会拒绝额外目录和未打包的主进程依赖。
+安装器可选择安装目录、桌面和开始菜单快捷方式。后端在独立进程中运行，数据位于应用用户数据目录的 `backend/`，不随安装路径改变。
 
-后端生产依赖安装失败会终止构建并保留上一份 runtime。安装成功后，仅在发布暂存目录中移除后端声明/source map、SQLite/LevelDB 的已知编译文件和其他平台预编译文件，保留运行代码、目标原生模块及许可证。Electron 语言资源保留产品支持的 `zh-CN` 与 `en-US`。
+通过原生能力、ASAR、安装器和 ZIP 公共载荷检查后，`release/release-<版本>/` 输出双包、`SHA256SUMS` 和 `manifest.json`。备用包位于 `release/node-<版本>/`，使用相同安装身份，不与默认版并装，不在运行时自动回退。向官方 Releases 上传默认双包及同目录校验清单，勿混用两个目录的同名文件。
+
+`npm run test:product-packages` 复核默认制品。两套构建完成后，在无现有 Constella 安装、快捷方式或运行进程的隔离 Windows 测试账户执行 `npm run test:electron:release`。`npm run test:electron:history -- 1.4.3 [旧安装器路径]` 使用真实历史包测试原地升级，省略路径时从官方 Releases 下载；同样支持 `1.4.4`。这些验收会实际安装、启动、卸载应用，业务数据使用临时 profile。
 
 ### Web 部署
 

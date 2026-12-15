@@ -25,12 +25,12 @@ export async function refreshDevelopmentPluginsCatalog(): Promise<DevelopmentPlu
 
 export async function refreshDevelopmentPluginDiagnostics(): Promise<PluginDiagnosticRecord[]> {
     if (!window.electron?.listDevelopmentPluginDiagnostics) {
-        pluginRegistry.setPluginDiagnostics('development', [])
+        pluginRegistry.setPluginDiagnostics('development', [], 'electron')
         return []
     }
 
     const diagnostics = await window.electron.listDevelopmentPluginDiagnostics()
-    pluginRegistry.setPluginDiagnostics('development', diagnostics)
+    pluginRegistry.setPluginDiagnostics('development', diagnostics, 'electron')
     return diagnostics
 }
 

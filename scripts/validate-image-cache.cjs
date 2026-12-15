@@ -86,7 +86,7 @@ async function main() {
     const runtimeLog = fs.openSync(path.join(evidenceDir, 'runtime.log'), 'w')
     const viteSource = `import {createServer} from 'vite'; import vue from '@vitejs/plugin-vue'; import path from 'node:path';
         const testPage={name:'isolated-image-cache-test',configureServer(server){server.middlewares.use('/__image_cache_test',(_req,res)=>{res.setHeader('Content-Type','text/html');res.end('<!doctype html><html><body></body></html>')})}};
-        const server=await createServer({configFile:false,cacheDir:'.cache/image-cache-validation/vite-deps',plugins:[testPage,vue()],resolve:{alias:{'@':path.resolve('src'),'@muyajs/core':path.resolve('vendor/muya/src/index.ts')}},optimizeDeps:{entries:['src/services/imageCache.ts','src/components/canvas/ImageViewer.vue','src/plugins/image/ImageRenderer.vue','src/composables/useCanvasAssets.ts']},define:{__APP_VERSION__:JSON.stringify('v1.4.2')},server:{host:'127.0.0.1',port:${vitePort},strictPort:true}});
+        const server=await createServer({configFile:false,cacheDir:${JSON.stringify(require('./test-support/test-runtime.cjs').temporaryDirectory('vite'))},plugins:[testPage,vue()],resolve:{alias:{'@':path.resolve('src'),'@muyajs/core':path.resolve('vendor/muya/src/index.ts')}},optimizeDeps:{entries:['src/services/imageCache.ts','src/components/canvas/ImageViewer.vue','src/plugins/image/ImageRenderer.vue','src/composables/useCanvasAssets.ts']},define:{__APP_VERSION__:JSON.stringify('v1.4.2')},server:{host:'127.0.0.1',port:${vitePort},strictPort:true}});
         await server.listen(); server.printUrls();`
     const vite = spawn(process.execPath, ['--input-type=module', '-e', viteSource], {
         cwd: webRoot,
@@ -101,7 +101,7 @@ async function main() {
         const mainFile = path.join(evidenceDir, 'electron-test.cjs')
         fs.writeFileSync(mainFile, `const {app,BrowserWindow}=require('electron'); app.disableHardwareAcceleration(); app.whenReady().then(()=>{const win=new BrowserWindow({show:false,width:1000,height:760,webPreferences:{backgroundThrottling:false}});win.loadURL('http://127.0.0.1:${vitePort}/__image_cache_test')}); app.on('window-all-closed',()=>app.quit());`)
         const electronEnv = { ...process.env }; delete electronEnv.ELECTRON_RUN_AS_NODE
-        electronProcess = spawn(electronExecutable, [mainFile, `--user-data-dir=${path.join(webRoot, '.cache/image-cache-validation-profile')}`, `--remote-debugging-port=${debugPort}`, '--remote-debugging-address=127.0.0.1', '--no-first-run', '--no-sandbox', '--disable-gpu'], {
+        electronProcess = spawn(electronExecutable, [mainFile, `--user-data-dir=${require('./test-support/test-runtime.cjs').temporaryDirectory('profile')}`, `--remote-debugging-port=${debugPort}`, '--remote-debugging-address=127.0.0.1', '--no-first-run', '--no-sandbox', '--disable-gpu'], {
             cwd: webRoot,
             env: electronEnv,
             stdio: ['ignore', runtimeLog, runtimeLog],

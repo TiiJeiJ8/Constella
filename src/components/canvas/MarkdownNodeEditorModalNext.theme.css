@@ -19,6 +19,7 @@
     --md-editor-control-hover: var(--dialog-control-hover);
     --md-editor-control-active: var(--dialog-focus);
     --md-editor-accent: var(--dialog-primary);
+    --md-editor-link: #1d4ed8;
     --md-editor-code-bg: rgba(15, 23, 42, 0.06);
     --md-editor-quote-bg: var(--md-editor-workspace);
     --md-editor-selection: var(--dialog-focus);
@@ -141,6 +142,7 @@ html[data-theme='dark'] .md-next-layer,
 :global(html[data-theme='dark']:has(.md-next-layer) .ct-muya-theme),
 :global(html[data-theme='dark']:has(.md-next-layer) .mu-tooltip) {
     --md-editor-workspace: #1a1a1a;
+    --md-editor-link: #60a5fa;
     --md-editor-faint: var(--dialog-placeholder);
     --md-editor-code-bg: rgba(0, 0, 0, 0.22);
     --themeColor: var(--color-primary);

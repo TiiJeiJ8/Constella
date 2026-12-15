@@ -53,6 +53,10 @@ export const zhCN = {
         'Inline Code': '行内代码',
         'Inline Math': '行内数学公式',
         'Link': '超链接',
+        'Open Link': '打开链接',
+        'Edit Link': '编辑链接',
+        'Unlink': '取消链接',
+        'Ctrl/Cmd + click to open': 'Ctrl / ⌘ + 点击打开链接',
         'Image': '图片',
         'Eliminate': '清除样式',
         // Code block

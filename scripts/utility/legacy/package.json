@@ -1,0 +1,5 @@
+{
+  "name": "constella-legacy-electron-test",
+  "private": true,
+  "dependencies": { "electron": "39.8.10" }
+}

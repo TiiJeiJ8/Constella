@@ -4,8 +4,12 @@ import fs from 'fs'
 import os from 'os'
 import { fileURLToPath } from 'url'
 import { dirname } from 'path'
-import type { BackendStatus, StartupMilestone } from '../src/types/startup'
-import { spawn, ChildProcess } from 'child_process'
+import type { StartupMilestone } from '../src/types/startup'
+import { createBackendRuntime } from './backendRuntime'
+import { launchBackend } from './backendProcess'
+import type { ElectronPdfExportPayload, ElectronPdfExportResult, PdfDocumentResourceResult } from '../src/types/pdfOutput'
+import { createPdfResourceWaitScript, PDF_RESOURCE_TIMEOUT_MS } from '../src/utils/pdfOutputLifecycle'
+import { spawn } from 'child_process'
 import Bonjour, { Service } from 'bonjour-service'
 import {
     createReleaseUrl,
@@ -121,12 +125,6 @@ interface LanServerDescriptor {
     discoveredAt: string
 }
 
-interface ExportDocumentPdfPayload {
-    html: string
-    fileName: string
-    orientation?: 'portrait' | 'landscape'
-}
-
 interface PluginInstallationPayload {
     installedAt: string
     enabled: boolean
@@ -151,17 +149,35 @@ interface DevelopmentPluginWatchEventPayload {
 }
 
 let mainWindow: BrowserWindow | null = null
-let serverProcess: ChildProcess | null = null
 let startupIntroClaimed = false
-let backendGeneration = 0
-let backendStatus: BackendStatus = { phase: 'stopped', generation: '', changedAt: Date.now() }
+let quitting = false
+let stopped = false
 const startupProcessAt = performance.now()
 const startupMetrics: Record<string, number> = {}
 
-function setBackendStatus(status: Omit<BackendStatus, 'changedAt'>) {
-    backendStatus = { ...status, changedAt: Date.now() }
-    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('backend-status-changed', backendStatus)
-}
+const backend = createBackendRuntime({
+    disabled: process.env.SKIP_BACKEND === 'true',
+    launch(generation, events) {
+        const mode = app.isPackaged
+            ? JSON.parse(fs.readFileSync(path.join(app.getAppPath(), 'package.json'), 'utf8')).constellaRuntime
+            : 'dev'
+        if (app.isPackaged && mode !== 'node' && mode !== 'utility') {
+            throw Object.assign(new Error('Missing runtime metadata'), { code: 'INVALID_RUNTIME' })
+        }
+        return launchBackend({ mode, version: app.getVersion(), userData: app.getPath('userData'),
+            developmentRoot: path.resolve(__dirname, '../../server') }, generation, events)
+    },
+    changed(status) {
+        if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('backend-status-changed', status)
+        if (status.phase === 'ready') {
+            startupMetrics.backendReady = performance.now() - startupProcessAt
+            console.info('[Startup] backendReady', startupMetrics.backendReady)
+        } else if (status.code === 'RUNTIME_MISSING') {
+            showBundledRuntimeMissingError(path.join(process.resourcesPath, 'node-runtime/win-x64/node.exe'),
+                path.join(process.resourcesPath, 'server/dist/server.js'))
+        }
+    }
+})
 
 function assertMainFrame(event: Electron.IpcMainInvokeEvent | Electron.IpcMainEvent) {
     if (!mainWindow || mainWindow.isDestroyed() || event.sender !== mainWindow.webContents || event.senderFrame !== mainWindow.webContents.mainFrame) {
@@ -189,11 +205,11 @@ ipcMain.on('startup-milestone', (event, payload: { name?: StartupMilestone; rend
         mainWindow?.webContents.openDevTools()
     }
 })
-ipcMain.handle('backend-status', event => { assertMainFrame(event); return backendStatus })
-ipcMain.handle('backend-retry', event => {
+ipcMain.handle('backend-status', event => { assertMainFrame(event); return backend.getStatus() })
+ipcMain.handle('backend-retry', async event => {
     assertMainFrame(event)
-    if (!serverProcess && backendStatus.phase !== 'disabled') startBackendServer()
-    return backendStatus
+    if (!quitting) await backend.retry()
+    return backend.getStatus()
 })
 const developmentPluginDiagnostics = new Map<string, PluginDiagnosticRecord>()
 const developmentPluginWatchers = new Map<string, fs.FSWatcher>()
@@ -247,15 +263,6 @@ function getWindowSizeConstraints(targetDisplay: Electron.Display) {
             Math.min(MAX_DEFAULT_WINDOW_HEIGHT, metrics.workAreaHeight, DEFAULT_WINDOW_HEIGHT)
         )
     }
-}
-
-function resolveBundledNodePath(): string | null {
-    if (process.platform !== 'win32') {
-        return null
-    }
-
-    const nodePath = path.join(process.resourcesPath, 'node-runtime', 'win-x64', 'node.exe')
-    return fs.existsSync(nodePath) ? nodePath : null
 }
 
 function showBundledRuntimeMissingError(nodePath: string, serverPath: string): void {
@@ -1035,7 +1042,7 @@ function createWindow() {
 
     const window = mainWindow
     startupMetrics.windowCreated = performance.now() - startupProcessAt
-    const load = () => process.env.VITE_DEV_SERVER_URL
+    const load = () => !app.isPackaged && process.env.VITE_DEV_SERVER_URL
         ? window.loadURL(process.env.VITE_DEV_SERVER_URL)
         : window.loadFile(path.join(__dirname, '../dist/index.html'))
     window.webContents.on('did-fail-load', (_event, code, _description, _url, isMainFrame) => {
@@ -1056,7 +1063,7 @@ function createWindow() {
 ipcMain.handle('startup-retry-document', event => {
     assertMainFrame(event)
     if (!mainWindow?.webContents.getURL().startsWith('data:text/html')) return
-    return process.env.VITE_DEV_SERVER_URL
+    return !app.isPackaged && process.env.VITE_DEV_SERVER_URL
         ? mainWindow.loadURL(process.env.VITE_DEV_SERVER_URL)
         : mainWindow.loadFile(path.join(__dirname, '../dist/index.html'))
 })
@@ -1578,7 +1585,7 @@ ipcMain.handle('discover-lan-servers', async (_event, timeoutMs?: number) => {
     }
 })
 
-ipcMain.handle('export-document-pdf', async (_event, payload: ExportDocumentPdfPayload) => {
+ipcMain.handle('export-document-pdf', async (_event, payload: ElectronPdfExportPayload): Promise<ElectronPdfExportResult> => {
     const ownerWindow = BrowserWindow.fromWebContents(_event.sender) ?? mainWindow
 
     if (!payload?.html || !payload?.fileName) {
@@ -1592,7 +1599,7 @@ ipcMain.handle('export-document-pdf', async (_event, payload: ExportDocumentPdfP
     })
 
     if (saveResult.canceled || !saveResult.filePath) {
-        return { canceled: true }
+        return { status: 'canceled' }
     }
 
     let exportWindow: BrowserWindow | null = null
@@ -1606,28 +1613,38 @@ ipcMain.handle('export-document-pdf', async (_event, payload: ExportDocumentPdfP
             }
         })
 
-        await exportWindow.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(payload.html)}`)
-
-        await new Promise(resolve => setTimeout(resolve, 450))
-
-        await exportWindow.webContents.executeJavaScript(`
-            (() => {
-            const resourcesReady = Promise.all([
-                document.fonts?.ready ?? Promise.resolve(),
-                ...Array.from(document.images || []).map(img => {
-                    img.loading = 'eager'
-                    return img.complete ? Promise.resolve() : new Promise(done => {
-                    img.addEventListener('load', done, { once: true })
-                    img.addEventListener('error', done, { once: true })
-                    })
+        const resourceDeadline = Date.now() + PDF_RESOURCE_TIMEOUT_MS
+        let resourceTimeout: ReturnType<typeof setTimeout> | undefined
+        let layoutDelay: ReturnType<typeof setTimeout> | undefined
+        let waitingForPage = true
+        try {
+            await Promise.race([
+                exportWindow.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(payload.html)}`)
+                    .then(() => {
+                        if (!waitingForPage) return
+                        return new Promise<void>(resolve => {
+                            layoutDelay = setTimeout(resolve, 450)
+                        })
+                    }),
+                new Promise<never>((_resolve, reject) => {
+                    resourceTimeout = setTimeout(
+                        () => reject(new Error('Timed out loading PDF resources')),
+                        PDF_RESOURCE_TIMEOUT_MS
+                    )
                 })
             ])
-            return new Promise((resolve, reject) => {
-                const timeout = setTimeout(() => reject(new Error('Timed out loading PDF resources')), 15000)
-                resourcesReady.then(() => { clearTimeout(timeout); resolve(true) }, error => { clearTimeout(timeout); reject(error) })
-            })
-            })()
-        `)
+        } finally {
+            waitingForPage = false
+            if (resourceTimeout !== undefined) clearTimeout(resourceTimeout)
+            if (layoutDelay !== undefined) clearTimeout(layoutDelay)
+        }
+
+        const remainingResourceTime = resourceDeadline - Date.now()
+        if (remainingResourceTime <= 0) throw new Error('Timed out loading PDF resources')
+        const resources = await exportWindow.webContents.executeJavaScript<PdfDocumentResourceResult>(
+            createPdfResourceWaitScript(remainingResourceTime)
+        )
+        if (resources.canceled) return { status: 'canceled' }
 
         const pdfBuffer = await exportWindow.webContents.printToPDF({
             landscape: payload.orientation === 'landscape',
@@ -1638,11 +1655,12 @@ ipcMain.handle('export-document-pdf', async (_event, payload: ExportDocumentPdfP
         await fs.promises.writeFile(saveResult.filePath, pdfBuffer)
 
         return {
-            canceled: false,
-            filePath: saveResult.filePath
+            status: 'saved',
+            filePath: saveResult.filePath,
+            missingImages: resources.missingImages
         }
     } finally {
-        exportWindow?.close()
+        if (exportWindow && !exportWindow.isDestroyed()) exportWindow.close()
     }
 })
 
@@ -1730,155 +1748,9 @@ ipcMain.handle('remove-development-plugin', async (_event, pluginId: string) => 
     }
 })
 
-function startBackendServer() {
-    if (serverProcess) return
-    const generation = String(++backendGeneration)
-    setBackendStatus({ phase: 'starting', generation })
-    const isDev = process.env.VITE_DEV_SERVER_URL !== undefined
-    const appVersion = app.getVersion()
-
-    const logDir = path.join(app.getPath('userData'), 'logs')
-    if (!fs.existsSync(logDir)) fs.mkdirSync(logDir, { recursive: true })
-    const logFile = path.join(logDir, 'backend.log')
-    const logStream = fs.createWriteStream(logFile, { flags: 'a' })
-
-    let serverPath: string
-    let command: string
-    let args: string[]
-    let serverCwd: string
-    let serverEnv: NodeJS.ProcessEnv
-
-    if (isDev) {
-        const parentDir = path.resolve(__dirname, '../../server')
-        serverPath = path.join(parentDir, 'dist', 'server.js')
-        command = 'node'
-        args = [serverPath]
-        serverCwd = process.env.CONSTELLA_BACKEND_CWD ? ensureDir(path.resolve(process.env.CONSTELLA_BACKEND_CWD)) : parentDir
-        serverEnv = {
-            ...process.env,
-            NODE_ENV: 'development',
-            CONSTELLA_VERSION: appVersion
-        }
-    } else {
-        const serverJsPath = path.join(process.resourcesPath, 'server', 'dist', 'server.js')
-        // Keep mutable backend data outside the installed application directory.
-        serverCwd = ensureDir(path.join(app.getPath('userData'), 'backend'))
-        const bundledNodePath = resolveBundledNodePath()
-        const expectedNodePath = path.join(process.resourcesPath, 'node-runtime', 'win-x64', 'node.exe')
-
-        if (fs.existsSync(serverJsPath)) {
-            serverPath = serverJsPath
-            if (!bundledNodePath) {
-                setBackendStatus({ phase: 'failed', generation, code: 'RUNTIME_MISSING' })
-                logStream.end()
-                console.error('[Electron] Bundled Node runtime not found at:', expectedNodePath)
-                showBundledRuntimeMissingError(expectedNodePath, serverJsPath)
-                return
-            }
-            command = bundledNodePath
-            args = [serverJsPath]
-            serverEnv = {
-                ...process.env,
-                NODE_ENV: 'production',
-                CONSTELLA_VERSION: appVersion,
-                CONSTELLA_BUNDLED_NODE: bundledNodePath,
-                CONSTELLA_CONFIG_DIR: path.join(process.resourcesPath, 'server', 'config'),
-                CONSTELLA_USER_CONFIG_DIR: app.getPath('userData'),
-                PATH: `${path.dirname(bundledNodePath)}${path.delimiter}${process.env.PATH || ''}`
-            }
-        } else {
-            setBackendStatus({ phase: 'failed', generation, code: 'SCRIPT_MISSING' })
-            logStream.end()
-            console.error('[Electron] Backend script not found at:', serverJsPath)
-            return
-        }
-    }
-
-    console.log('[Electron] ========== Backend Server Starting ==========')
-    console.log('[Electron] Environment:', isDev ? 'development' : 'production')
-    console.log('[Electron] Server Path:', serverPath)
-    console.log('[Electron] Server Command:', command)
-    console.log('[Electron] App Resources Path:', process.resourcesPath)
-    console.log('[Electron] Server Working Directory:', serverCwd)
-
-    try {
-        serverProcess = spawn(command, args, {
-            stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
-            detached: false,
-            cwd: serverCwd,
-            env: { ...serverEnv, CONSTELLA_BACKEND_GENERATION: generation },
-            windowsHide: true
-        })
-        const child = serverProcess
-        child.on('message', (message: unknown) => {
-            if (serverProcess !== child || !message || typeof message !== 'object') return
-            const value = message as Record<string, unknown>
-            if (value.generation !== generation) return
-            if (value.type === 'constella-backend-ready' && Number.isInteger(value.port) && Number(value.port) > 0 && Number(value.port) <= 65535 && typeof value.apiPrefix === 'string' && typeof value.websocketPath === 'string') {
-                setBackendStatus({
-                    phase: 'ready', generation, host: '127.0.0.1', port: Number(value.port), apiPrefix: value.apiPrefix, websocketPath: value.websocketPath,
-                    instanceId: typeof value.instanceId === 'string' ? value.instanceId : undefined,
-                    serverName: typeof value.serverName === 'string' ? value.serverName : undefined,
-                    version: typeof value.version === 'string' ? value.version : undefined
-                })
-                startupMetrics.backendReady = performance.now() - startupProcessAt
-                console.info('[Startup] backendReady', startupMetrics.backendReady)
-            } else if (value.type === 'constella-backend-failed') {
-                setBackendStatus({ phase: 'failed', generation, code: typeof value.code === 'string' ? value.code.slice(0, 100) : 'STARTUP_FAILED' })
-            }
-        })
-
-        if (!serverProcess || !serverProcess.pid) {
-            console.error('[Electron] Failed to spawn backend process')
-            return
-        }
-
-        console.log(`[Electron] Backend process spawned with PID: ${serverProcess.pid}`)
-
-        serverProcess.stdout?.on('data', (data) => {
-            console.log(`[Backend] ${data}`)
-            if (!isDev) logStream.write(`[Backend] ${data}\n`)
-        })
-
-        serverProcess.stderr?.on('data', (data) => {
-            console.error(`[Backend Error] ${data}`)
-            if (!isDev) logStream.write(`[Backend Error] ${data}\n`)
-        })
-
-        serverProcess.on('error', (error) => {
-            if (serverProcess === child) {
-                setBackendStatus({ phase: 'failed', generation, code: (error as NodeJS.ErrnoException).code || 'SPAWN_FAILED' })
-                if (!child.pid) serverProcess = null
-            }
-            logStream.end()
-            console.error('[Electron] Failed to start backend server:', error)
-        })
-
-        serverProcess.on('exit', (code, signal) => {
-            if (serverProcess === child) {
-                serverProcess = null
-                setBackendStatus({ phase: code === 0 ? 'stopped' : 'failed', generation, code: code === 0 ? undefined : 'PROCESS_EXIT' })
-            }
-            logStream.end()
-            console.warn(`[Electron] Backend server exited with code ${code} and signal ${signal}`)
-        })
-
-        console.log('[Electron] Backend spawned; waiting for initialization IPC')
-    } catch (error) {
-        setBackendStatus({ phase: 'failed', generation, code: 'SPAWN_FAILED' })
-        serverProcess = null
-        logStream.end()
-        console.error('[Electron] Error starting backend:', error)
-    }
-}
-
 app.whenReady().then(() => {
-    if (process.env.SKIP_BACKEND !== 'true') {
-        startBackendServer()
-    } else {
-        setBackendStatus({ phase: 'disabled', generation: '' })
-        console.log('[Electron] Backend startup skipped (SKIP_BACKEND=true)')
-    }
+    if (quitting) return
+    void backend.start()
 
     void syncDevelopmentPluginWatchers()
 
@@ -1892,19 +1764,21 @@ app.whenReady().then(() => {
 })
 
 app.on('window-all-closed', () => {
-    if (serverProcess && !serverProcess.killed) {
-        serverProcess.kill()
-    }
     if (process.platform !== 'darwin') {
         app.quit()
     }
 })
 
-app.on('before-quit', () => {
+app.on('before-quit', event => {
+    if (stopped) return
+    event.preventDefault()
+    if (quitting) return
+    quitting = true
     for (const pluginId of Array.from(developmentPluginWatchers.keys())) {
         stopDevelopmentPluginWatcher(pluginId)
     }
-    if (serverProcess && !serverProcess.killed) {
-        serverProcess.kill()
-    }
+    void backend.stop().finally(() => {
+        stopped = true
+        app.quit()
+    })
 })

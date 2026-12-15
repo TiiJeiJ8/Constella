@@ -150,6 +150,24 @@ function createAsyncPluginComponent(
 ): Component {
     const rawModuleUrl = pathToFileUrl(moduleFilePath)
     const moduleUrl = cacheBustKey ? `${rawModuleUrl}${rawModuleUrl.includes('?') ? '&' : '?'}t=${encodeURIComponent(cacheBustKey)}` : rawModuleUrl
+    const loadFailure: Component = {
+        setup() {
+            return () => h('div', {
+                class: 'plugin-renderer-error',
+                role: 'status',
+                style: {
+                    display: 'grid',
+                    placeItems: 'center',
+                    width: '100%',
+                    height: '100%',
+                    padding: '8px',
+                    color: 'var(--text-secondary)',
+                    fontSize: '12px',
+                    textAlign: 'center'
+                }
+            }, i18n.global.t('settings.plugins.rendererFailed'))
+        }
+    }
 
     return defineAsyncComponent({
         loader: async () => {
@@ -157,18 +175,11 @@ function createAsyncPluginComponent(
                 const importedModule = await import(/* @vite-ignore */ moduleUrl)
                 for (const exportName of exportHints) {
                     const candidate = importedModule?.[exportName]
-                    if (candidate) {
-                        return candidate
-                    }
+                    if (candidate) return candidate
                 }
-
-                if (importedModule?.default) {
-                    return importedModule.default
-                }
-
+                if (importedModule?.default) return importedModule.default
                 throw new Error(`No compatible Vue component export found in ${rawModuleUrl}`)
             } catch (error) {
-                const message = error instanceof Error ? error.message : String(error)
                 reportPluginDiagnostic({
                     source: diagnosticMeta.source,
                     stage: 'module-load',
@@ -177,26 +188,14 @@ function createAsyncPluginComponent(
                     sourcePath: diagnosticMeta.sourcePath,
                     filePath: moduleFilePath,
                     nodeKind: diagnosticMeta.nodeKind,
-                    message,
+                    message: error instanceof Error ? error.message : String(error),
                     detail: error instanceof Error ? error.stack : undefined
                 })
-                throw error
+                // Vue forwards rejected async loaders to the application error
+                // handler even with errorComponent. This load failure is already
+                // reported, so resolve its local placeholder instead.
+                return loadFailure
             }
-        },
-        onError(error, _retry, fail) {
-            const message = error instanceof Error ? error.message : String(error)
-            reportPluginDiagnostic({
-                source: diagnosticMeta.source,
-                stage: 'module-load',
-                pluginId: diagnosticMeta.pluginId,
-                pluginName: diagnosticMeta.pluginName,
-                sourcePath: diagnosticMeta.sourcePath,
-                filePath: moduleFilePath,
-                nodeKind: diagnosticMeta.nodeKind,
-                message,
-                detail: error instanceof Error ? error.stack : undefined
-            })
-            fail()
         }
     })
 }

@@ -13,6 +13,7 @@ export { default as JumpIcon } from 'tdesign-icons-vue-next/esm/components/jump.
 export { default as KeyboardIcon } from 'tdesign-icons-vue-next/esm/components/keyboard.js'
 export { default as LinkIcon } from 'tdesign-icons-vue-next/esm/components/link.js'
 export { default as LogoGithubIcon } from 'tdesign-icons-vue-next/esm/components/logo-github.js'
+export { default as LogoutIcon } from 'tdesign-icons-vue-next/esm/components/logout.js'
 export { default as MinusIcon } from 'tdesign-icons-vue-next/esm/components/minus.js'
 export { default as MoonIcon } from 'tdesign-icons-vue-next/esm/components/moon.js'
 export { default as PaletteIcon } from 'tdesign-icons-vue-next/esm/components/palette.js'

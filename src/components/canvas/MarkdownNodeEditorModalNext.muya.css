@@ -1,4 +1,11 @@
 /* Markdown 编辑器正文与第三方 DOM 适配 */
+:global(html:has(.md-next-layer) .ct-muya-theme.mu-front-button-wrapper),
+:global(html:has(.md-next-layer) .ct-muya-theme.mu-float-wrapper) {
+    /* Muya appends this control to body, where the Markdown modal's stacking
+       context otherwise covers it and makes the paragraph toolbar unreachable. */
+    z-index: 3200;
+}
+
 .md-next-editor :deep(.mu-container) {
     max-width: 900px;
     min-height: 100%;
@@ -53,6 +60,16 @@
 
 .md-next-editor :deep(a) {
     color: var(--md-editor-accent) !important;
+}
+
+.md-next-editor :deep(.mu-link),
+.md-next-editor :deep(.mu-no-text-link),
+.md-next-editor :deep(.mu-reference-link),
+.md-next-editor :deep(.mu-auto-link),
+.md-next-editor :deep(.mu-auto-link-extension) {
+    color: var(--md-editor-link) !important;
+    text-decoration: underline;
+    text-underline-offset: 0.16em;
 }
 
 .md-next-editor :deep(:not(pre) > code),

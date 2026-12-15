@@ -1,5 +1,6 @@
 // Real Chromium components, native DOM ranges and genuine Y.RelativePosition.
 const path = require('node:path')
+const { temporaryDirectory } = require('./test-support/test-runtime.cjs')
 const fs = require('node:fs')
 const net = require('node:net')
 const { spawn, spawnSync } = require('node:child_process')
@@ -59,7 +60,7 @@ async function main() {
     const runtimeOutput = fs.openSync(path.join(evidenceDirectory, 'runtime.log'), 'w')
     const viteSource = `import {createServer} from 'vite'; import vue from '@vitejs/plugin-vue'; import path from 'node:path';
         const page={name:'cursor-test-page',configureServer(server){server.middlewares.use('/__test',(_req,res)=>{res.setHeader('Content-Type','text/html');res.end('<!doctype html><html><body></body></html>')})}};
-        const server=await createServer({configFile:false,cacheDir:'.cache/editor-cursors/vite',plugins:[page,vue()],resolve:{alias:{'@':path.resolve('src'),'@muyajs/core':path.resolve('vendor/muya/src/index.ts')}},optimizeDeps:{entries:['src/components/canvas/TextNodeEditorModalNext.vue','src/components/canvas/MarkdownNodeEditorModalNext.vue','src/composables/useAwareness.ts']},define:{__APP_VERSION__:JSON.stringify('v1.4.2')},server:{host:'127.0.0.1',port:${port},strictPort:true}});await server.listen();`
+        const server=await createServer({configFile:false,cacheDir:${JSON.stringify(temporaryDirectory('vite'))},plugins:[page,vue()],resolve:{alias:{'@':path.resolve('src'),'@muyajs/core':path.resolve('vendor/muya/src/index.ts')}},optimizeDeps:{entries:['src/components/canvas/TextNodeEditorModalNext.vue','src/components/canvas/MarkdownNodeEditorModalNext.vue','src/composables/useAwareness.ts']},define:{__APP_VERSION__:JSON.stringify('v1.4.2')},server:{host:'127.0.0.1',port:${port},strictPort:true,watch:null}});await server.listen();`
     const vite = spawn(process.execPath, ['--input-type=module', '-e', viteSource], {
         cwd: webRoot, stdio: ['ignore', runtimeOutput, runtimeOutput], windowsHide: true
     })
@@ -70,7 +71,7 @@ async function main() {
         await until(async () => (await fetch(`http://127.0.0.1:${port}/__test`)).ok, 'Vite')
         const electronEnvironment = { ...process.env }; delete electronEnvironment.ELECTRON_RUN_AS_NODE
         electron = spawn(process.argv[2] || require('electron'), [
-            electronMain, `--user-data-dir=${path.join(evidenceDirectory, 'profile-' + process.pid)}`, `--remote-debugging-port=${debug}`,
+            electronMain, `--user-data-dir=${temporaryDirectory('profile')}`, `--remote-debugging-port=${debug}`,
             '--remote-debugging-address=127.0.0.1', '--no-first-run', '--no-sandbox'
         ], { cwd: webRoot, env: electronEnvironment, stdio: ['ignore', runtimeOutput, runtimeOutput], windowsHide: true })
         const target = await until(async () => (await (await fetch(`http://127.0.0.1:${debug}/json/list`)).json()).find(item => item.type === 'page'), 'Electron')
@@ -108,7 +109,7 @@ async function main() {
                 text.observe(() => { content.value = { kind, data: text.toString() } })
                 const host = document.createElement('div'); document.body.append(host)
                 const app = createApp({ render: () => h(Component, {
-                    nodeId: 'cursor-node', content: content.value,
+                    nodeId: 'cursor-node', content: content.value, showRemoteCursors: true,
                     onUpdate: (id, value) => { if (text.toString() !== value) { text.delete(0, text.length); text.insert(0, value) } },
                     'onSelection-change': (id, anchor, head) => selections.push({ anchor, head })
                 }) })
