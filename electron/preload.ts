@@ -3,6 +3,7 @@ import type { DevelopmentPluginRecord, InstalledPluginRecord, PluginDiagnosticRe
 import type { ReleaseLocale, UpdateCheckResult } from '../src/utils/releaseUpdates'
 import type { BackendStatus, StartupMilestone } from '../src/types/startup'
 import type { ElectronPdfExportPayload, ElectronPdfExportResult } from '../src/types/pdfOutput'
+import type { AiDesktopBridge } from '../src/types/aiDesktop'
 
 interface LanServerDescriptor {
     id: string
@@ -32,6 +33,16 @@ interface DevelopmentPluginWatchEventPayload {
 }
 
 const desktopBridge = {
+    aiClient: {
+        openSession: context => ipcRenderer.invoke('ai-open-session', context),
+        closeSession: context => ipcRenderer.invoke('ai-close-session', context),
+        configureConnection: input => ipcRenderer.invoke('ai-configure-connection', input),
+        removeConnection: input => ipcRenderer.invoke('ai-remove-connection', input),
+        listModels: input => ipcRenderer.invoke('ai-list-models', input),
+        startChat: input => ipcRenderer.invoke('ai-start-chat', input),
+        readChat: input => ipcRenderer.invoke('ai-read-chat', input),
+        stopRequest: input => ipcRenderer.invoke('ai-stop-request', input)
+    } satisfies AiDesktopBridge,
     retryMainDocument: () => ipcRenderer.invoke('startup-retry-document'),
     startupShellReady: (): Promise<{ playIntro: boolean }> => ipcRenderer.invoke('startup-shell-ready'),
     reportStartupMilestone: (name: StartupMilestone, rendererMs: number) => ipcRenderer.send('startup-milestone', { name, rendererMs }),
@@ -112,6 +123,7 @@ if (process.isMainFrame) contextBridge.exposeInMainWorld('electron', desktopBrid
 declare global {
     interface Window {
         electron: {
+            aiClient: AiDesktopBridge
             minimize: () => void
             toggleMaximize: () => void
             close: () => void

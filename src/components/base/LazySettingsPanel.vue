@@ -1,5 +1,5 @@
 <template>
-    <component :is="panel" v-if="panel" :model-value="modelValue" :opener="openerElement" @update:model-value="$emit('update:modelValue', $event)" />
+    <component :is="panel" v-if="panel" :model-value="modelValue" :opener="openerElement" :initial-category="initialCategory" @update:model-value="$emit('update:modelValue', $event)" />
     <Teleport to="body">
         <div v-if="modelValue && !panel && !error" class="settings-loading-status" role="status">{{ locale === 'en-US' ? 'Loading settings…' : '正在加载设置…' }}</div>
         <div v-if="modelValue && !panel && error" class="settings-error" role="dialog" aria-modal="true" tabindex="-1" ref="errorRef" @keydown.esc.prevent="emit('update:modelValue', false)" @keydown.tab="trapPendingFocus">
@@ -13,7 +13,7 @@ import { markRaw, nextTick, onUnmounted, ref, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import AsyncContentState from './AsyncContentState.vue'
 import { requestLazyModuleReload } from '@/utils/lazyModuleRetry'
-const props = withDefaults(defineProps<{ modelValue: boolean; retryView?: string; opener?: HTMLElement | null }>(), { retryView: 'home', opener: null })
+const props = withDefaults(defineProps<{ modelValue: boolean; retryView?: string; opener?: HTMLElement | null; initialCategory?: string }>(), { retryView: 'home', opener: null, initialCategory: '' })
 const emit = defineEmits(['update:modelValue'])
 const { locale } = useI18n()
 const panel = shallowRef(), error = shallowRef<unknown>(), errorRef = ref<HTMLElement>(), openerElement = shallowRef<HTMLElement | null>(null)

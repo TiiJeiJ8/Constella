@@ -22,6 +22,7 @@ interface ElectronLanServer {
 }
 
 interface ElectronBridgeApi {
+    aiClient?: import('./types/aiDesktop').AiDesktopBridge
     startupShellReady: () => Promise<{ playIntro: boolean }>
     reportStartupMilestone: (name: StartupMilestone, rendererMs: number) => void
     getBackendStatus: () => Promise<BackendStatus>

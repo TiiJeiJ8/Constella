@@ -1348,16 +1348,17 @@ function requestAi(scope: 'document' | 'selection') {
     if (!props.aiEnabled || props.suspended || readOnlyMode.value || !editorReady.value) return
     clearScheduledSave()
     flushChanges()
-    const document = readEditorMarkdown()
+    const editorDocument = readEditorMarkdown()
+    const document = committedText.value
     let start = 0
     let end = document.length
     if (scope === 'selection') {
         if (aiSelectionInvalid.value) return
-        const saved = readAiSelection(document) || (lastEditorSelection?.document === document ? lastEditorSelection : null)
+        const saved = readAiSelection(editorDocument) || (lastEditorSelection?.document === editorDocument ? lastEditorSelection : null)
         if (!saved) return
         lastEditorSelection = saved
-        start = Math.min(saved.anchor, saved.head)
-        end = Math.max(saved.anchor, saved.head)
+        start = mapTextOffset(editorDocument, document, Math.min(saved.anchor, saved.head))
+        end = mapTextOffset(editorDocument, document, Math.max(saved.anchor, saved.head))
         if (start === end) return
     }
     emit('ai-request', { nodeId: props.nodeId, kind: 'markdown', scope, document, start, end })

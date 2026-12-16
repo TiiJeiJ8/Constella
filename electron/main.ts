@@ -1,4 +1,4 @@
-import { app, BrowserWindow, clipboard, dialog, ipcMain, nativeImage, protocol, shell, screen } from 'electron'
+import { app, BrowserWindow, clipboard, dialog, ipcMain, nativeImage, protocol, safeStorage, shell, screen } from 'electron'
 import path from 'path'
 import fs from 'fs'
 import os from 'os'
@@ -8,6 +8,7 @@ import type { StartupMilestone } from '../src/types/startup'
 import { createBackendRuntime } from './backendRuntime'
 import { launchBackend } from './backendProcess'
 import { createPluginResources, PLUGIN_RESOURCE_SCHEME, type PluginSource } from './pluginResources'
+import { createDesktopAiClient, registerDesktopAiHandlers } from './aiClient'
 import type { ElectronPdfExportPayload, ElectronPdfExportResult, PdfDocumentResourceResult } from '../src/types/pdfOutput'
 import { createPdfResourceWaitScript, PDF_RESOURCE_TIMEOUT_MS } from '../src/utils/pdfOutputLifecycle'
 import { spawn } from 'child_process'
@@ -190,6 +191,9 @@ function assertMainFrame(event: Electron.IpcMainInvokeEvent | Electron.IpcMainEv
         throw new Error('Main window frame required')
     }
 }
+
+const desktopAi = createDesktopAiClient({ storagePath: () => path.join(app.getPath('userData'), 'ai-credentials-v1.json'), safeStorage })
+registerDesktopAiHandlers({ client: desktopAi, ipcMain, assertMainFrame })
 
 ipcMain.handle('startup-shell-ready', event => {
     assertMainFrame(event)
@@ -1059,7 +1063,10 @@ function createWindow() {
         if (!allowed) event.preventDefault()
     })
     contents.on('did-start-navigation', event => {
-        if (event.isMainFrame && !event.isSameDocument) pluginResources.clear()
+        if (event.isMainFrame && !event.isSameDocument) {
+            pluginResources.clear()
+            desktopAi.dispose()
+        }
     })
     contents.session.setPermissionCheckHandler((requester, _permission, _origin, details) =>
         requester === contents && details.isMainFrame)
@@ -1081,6 +1088,7 @@ function createWindow() {
 
     mainWindow.on('closed', () => {
         pluginResources.clear()
+        desktopAi.dispose()
         mainWindow = null
     })
 }

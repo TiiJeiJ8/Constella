@@ -15,6 +15,8 @@ const TODO_CACHE_PREFIX = 'ctodo3'
 const TODO_LEGACY_GLOBAL_KEY = 'ctodo2'
 const TODO_LEGACY_ROOM_PREFIX = 'ctodo2:'
 const TODO_MISSING_PURGE_MS = 7 * 24 * 60 * 60 * 1000
+let authRevision = 0
+export function getAuthRevision() { return authRevision }
 
 interface RecentVisitRecord {
     roomId: string
@@ -184,6 +186,7 @@ export function getUsername() {
 }
 
 export function setStoredUser(user: Record<string, any> | null) {
+    authRevision++
     if (getUserId() && getUserId() !== (user?.id != null ? String(user.id) : '')) {
         if (typeof window !== 'undefined') window.dispatchEvent(new Event('auth-cleared'))
     }
@@ -203,9 +206,20 @@ export function setStoredUser(user: Record<string, any> | null) {
     if (typeof user.username === 'string' && user.username.trim()) {
         localStorage.setItem(STORAGE_KEYS.username, user.username.trim())
     }
+    if (typeof window !== 'undefined') window.dispatchEvent(new Event('auth-established'))
+}
+
+export function expireAuthStorage() {
+    authRevision++
+    localStorage.removeItem(STORAGE_KEYS.accessToken)
+    localStorage.removeItem(STORAGE_KEYS.legacyAccessToken)
+    localStorage.removeItem(STORAGE_KEYS.refreshToken)
+    localStorage.removeItem(STORAGE_KEYS.legacyRefreshToken)
+    if (typeof window !== 'undefined') window.dispatchEvent(new Event('auth-expired'))
 }
 
 export function clearAuthStorage() {
+    authRevision++
     if (typeof window !== 'undefined') window.dispatchEvent(new Event('auth-cleared'))
     localStorage.removeItem(STORAGE_KEYS.accessToken)
     localStorage.removeItem(STORAGE_KEYS.legacyAccessToken)

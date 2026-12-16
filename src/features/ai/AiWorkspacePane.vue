@@ -8,7 +8,7 @@
             <div>
                 <h2>{{ copy('AI 工作区', 'AI workspace') }}</h2>
                 <span class="ai-demo-badge">{{
-                    copy('本地演示 · 模拟结果', 'Local demo · simulated output')
+                    workspace.simulation ? copy('本地演示 · 模拟结果', 'Local demo · simulated output') : copy('客户端直连', 'Direct client connection')
                 }}</span>
             </div>
             <div class="ai-heading-actions">
@@ -87,13 +87,17 @@
             </div>
         </div>
         <div ref="scrollElement" class="ai-workspace-scroll" @scroll="rememberScroll">
-            <p class="ai-demo-note">
+            <p v-if="workspace.simulation" class="ai-demo-note">
                 {{
                     copy(
                         '此演示在本机模拟生成，不连接模型服务，也不产生费用。结果暂保留在任务中。',
                         'This demo simulates generation locally, without contacting a model service or incurring charges. Results stay in the task.'
                     )
                 }}
+            </p>
+            <p v-else class="ai-demo-note">
+                {{ copy('确认后将材料直接发送至所选供应商，可能产生费用。生成结果暂留在当前任务中。', 'Confirmation sends the reviewed materials directly to the selected provider and may incur charges. Results stay in the current task.') }}
+                <button type="button" @click="emit('open-settings')">{{ copy('配置 AI 供应商', 'Configure AI providers') }}</button>
             </p>
             <p v-if="!canGenerate && !active" class="ai-warning" role="status">
                 {{
@@ -207,8 +211,8 @@
                         <p class="ai-hint">
                             {{
                                 copy(
-                                    '当前登录会话内可用；套用只替换指令。',
-                                    'Available for this signed-in session. Applying a template only replaces the instruction.'
+                                    workspace.simulation ? '当前登录会话内可用；套用只替换指令。' : '保存在本机，按服务与账号分别管理；套用只替换指令。',
+                                    workspace.simulation ? 'Available for this signed-in session. Applying a template only replaces the instruction.' : 'Saved on this device for this service and account. Applying only replaces the instruction.'
                                 )
                             }}
                         </p>
@@ -272,12 +276,15 @@
                                 :disabled="locked"
                                 @change="updateModel"
                             >
+                                <option v-if="!active.modelId || !workspace.models.some(model => model.key === active?.modelId)" :value="active.modelId">
+                                    {{ active.modelId ? copy('所选模型已不可用，请重新选择', 'Selected model is unavailable; choose again') : copy('请选择已启用的模型', 'Choose an enabled model') }}
+                                </option>
                                 <option
                                     v-for="model in workspace.models"
-                                    :key="model.model"
-                                    :value="model.model"
+                                    :key="model.key"
+                                    :value="model.key"
                                 >
-                                    {{ model.model }}
+                                    {{ model.label }}{{ model.reason ? copy(' · 暂不可用', ' · unavailable') : '' }}
                                 </option>
                             </select></label
                         >
@@ -565,7 +572,7 @@
                                     ? copy('生成中…', 'Generating…')
                                     : active.phase === 'preparing'
                                       ? copy('正在核对…', 'Checking…')
-                                      : copy(
+                                      : !workspace.simulation ? copy('确认发送并生成', 'Confirm, send and generate') : copy(
                                             '确认并生成（本地模拟）',
                                             'Confirm and generate (local demo)'
                                         )
@@ -587,7 +594,7 @@
                     :aria-label="copy('生成结果', 'Generated result')"
                 >
                     <div class="ai-section-heading">
-                        <h3>{{ copy('4. 模拟结果', '4. Simulated result') }}</h3>
+                        <h3>{{ workspace.simulation ? copy('4. 模拟结果', '4. Simulated result') : copy('4. 生成结果', '4. Generated result') }}</h3>
                         <button
                             v-if="active.phase === 'running'"
                             type="button"
@@ -721,6 +728,7 @@ const emit = defineEmits<{
     'return-to-editor': []
     close: []
     'edit-source': [nodeId: string]
+    'open-settings': []
 }>()
 const { locale } = useI18n()
 const isChinese = computed(() => locale.value === 'zh-CN')
@@ -933,6 +941,8 @@ async function copyResult(kind: 'body' | 'raw'): Promise<void> {
 }
 function friendlyError(message: string): string {
     const translations: Record<string, [string, string]> = {
+        'model-unavailable': ['请选择可用的已启用模型；可在设置中添加连接、补填 Key 或更换默认模型。', 'Select an available enabled model. Add a connection, supply a key or change the default model in settings.'],
+        'model-changed': ['模型、连接或凭据已变化，请更新预览并重新确认。', 'The model, connection or credentials changed. Refresh the preview and confirm again.'],
         'source-changed': [
             '来源材料已变化，请更新预览并重新确认。',
             'Source materials changed. Refresh the preview and confirm again.'
@@ -1034,7 +1044,7 @@ const resultStatus = computed(() => {
         return copy('正在生成，可随时停止。', 'Generating. You can stop at any time.')
     const statuses = {
         streaming: copy('正在生成…', 'Generating…'),
-        complete: copy('模拟生成完成。请核对结果。', 'Simulation complete. Review the result.'),
+        complete: props.workspace.simulation ? copy('模拟生成完成。请核对结果。', 'Simulation complete. Review the result.') : copy('生成完成。请核对结果。', 'Generation complete. Review the result.'),
         incomplete: copy(
             '生成未完成，已保留可恢复的文字。',
             'Generation is incomplete. Recoverable text has been kept.'

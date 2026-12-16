@@ -22,6 +22,38 @@ function fixture(extra = {}) {
     return { graph, requests, workspace }
 }
 
+test('new tasks use the personal default while temporary model selection stays with that task', async () => {
+    const alpha = { connectionId: 'alpha', name: 'Alpha', url: 'https://alpha.invalid/v1/chat/completions', model: 'same-id', structuredOutput: 'prompt', maxOutputTokens: 64, temperature: 0.7, version: 1 }
+    const beta = { ...alpha, connectionId: 'beta', name: 'Beta', url: 'https://beta.invalid/v1/chat/completions' }
+    const options = [{ key: 'alpha-choice', label: 'Alpha / same-id', model: alpha, reason: '' }, { key: 'beta-choice', label: 'Beta / same-id', model: beta, reason: '' }]
+    const { workspace, requests } = fixture({ modelSource: { models: () => options, defaultKey: () => 'alpha-choice', resolve: key => options.find(item => item.key === key)?.model || null, isCurrent: () => true } })
+    const first = await workspace.createTask([{ nodeId: 'a' }], 'canvas')
+    assert.equal(workspace.activeTask().preview.request.target.connectionId, 'alpha')
+    workspace.updateModel(first, 'beta-choice')
+    await workspace.refresh(first)
+    assert.equal(workspace.activeTask().preview.request.target.connectionId, 'beta')
+    await workspace.confirm(first, workspace.activeTask().preview.version)
+    assert.equal(requests[0].target.url, 'https://beta.invalid/v1/chat/completions')
+    await workspace.createTask([{ nodeId: 'a' }], 'editor')
+    assert.equal(workspace.activeTask().preview.request.target.connectionId, 'alpha')
+    workspace.dispose()
+})
+
+test('a credential or model change during confirmation never sends the old prepared request', async () => {
+    let current = true, checks = 0
+    const model = { connectionId: 'configured', name: 'Configured', url: 'https://configured.invalid/v1/chat/completions', model: 'text-model', structuredOutput: 'prompt', maxOutputTokens: 64, temperature: 0.7, version: 1 }
+    const { workspace, requests } = fixture({ modelSource: { models: () => [{ key: 'choice', label: 'Configured', model, reason: '' }], defaultKey: () => 'choice', resolve: () => current ? model : null, isCurrent: () => current }, checkAccess: async () => { if (++checks === 2) current = false; return true } })
+    const id = await workspace.createTask([{ nodeId: 'a' }], 'canvas')
+    await workspace.confirm(id, workspace.activeTask().preview.version)
+    assert.equal(requests.length, 0)
+    assert.equal(workspace.activeTask().phase, 'stale')
+    assert.equal(workspace.activeTask().error, 'model-changed')
+    await workspace.refresh(id)
+    assert.equal(workspace.activeTask().preview, null)
+    assert.equal(workspace.activeTask().error, 'model-unavailable')
+    workspace.dispose()
+})
+
 test('canvas and editor share one preview permission, with no generation until confirmation', async () => {
     const { workspace, requests } = fixture()
     const id = await workspace.createTask([{ nodeId: 'a' }, { nodeId: 'b' }], 'canvas')

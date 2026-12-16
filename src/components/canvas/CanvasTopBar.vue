@@ -153,7 +153,7 @@
             </div>
         </div>
 
-        <SettingsPanel v-model="isSettingsPanelOpen" retry-view="canvas" :opener="menuToggleRef" />
+        <SettingsPanel v-model="isSettingsPanelOpen" retry-view="canvas" :opener="menuToggleRef" :initial-category="settingsInitialCategory" />
     </div>
 </template>
 
@@ -187,6 +187,7 @@ const emit = defineEmits(['exit', 'export', 'import', 'create-snapshot', 'member
 const isMenuExpanded = ref(false)
 const retrySettings = consumeLazySettingsRetry()
 const isSettingsPanelOpen = ref(false)
+const settingsInitialCategory = ref('')
 const menuToggleRef = ref(null)
 const isExportMenuOpen = ref(false)
 const fileInputRef = ref(null)
@@ -320,6 +321,12 @@ function toggleTheme() {
 }
 
 function openSettings() {
+    settingsInitialCategory.value = ''
+    isSettingsPanelOpen.value = true
+    isMenuExpanded.value = false
+}
+function openAiSettings() {
+    settingsInitialCategory.value = 'ai'
     isSettingsPanelOpen.value = true
     isMenuExpanded.value = false
 }
@@ -333,6 +340,7 @@ onMounted(async () => {
     const theme = document.documentElement.getAttribute('data-theme') || getStoredTheme()
     isDarkTheme.value = theme === 'dark'
     document.addEventListener('click', handleClickOutside)
+    window.addEventListener('constella-open-ai-settings', openAiSettings)
     if (retrySettings) {
         await nextTick()
         menuToggleRef.value?.focus({ preventScroll: true })
@@ -342,6 +350,7 @@ onMounted(async () => {
 
 onUnmounted(() => {
     document.removeEventListener('click', handleClickOutside)
+    window.removeEventListener('constella-open-ai-settings', openAiSettings)
 })
 </script>
 

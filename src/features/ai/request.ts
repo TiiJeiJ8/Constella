@@ -21,6 +21,8 @@ export interface GenerationModel {
     temperature: number
     contextLimit?: number
     version: number
+    credentialRevision?: string
+    sessionId?: string
 }
 export interface PreparedGeneration {
     readonly target: Readonly<GenerationModel>

@@ -7,7 +7,7 @@
         <ConfirmDialog
             v-model="showLogoutDialog"
             :title="t('dock.logoutConfirm.title')"
-            :message="t('dock.logoutConfirm.message')"
+            :message="`${t('dock.logoutConfirm.message')} ${aiExitImpact}`"
             :confirm-text="t('dock.logoutConfirm.confirm')"
             type="danger"
             @confirm="confirmLogout"
@@ -16,7 +16,7 @@
         <ConfirmDialog
             v-model="showDisconnectDialog"
             :title="t('dock.disconnectConfirm.title')"
-            :message="t('dock.disconnectConfirm.message')"
+            :message="`${t('dock.disconnectConfirm.message')} ${aiExitImpact}`"
             :confirm-text="t('dock.disconnectConfirm.confirm')"
             type="danger"
             @confirm="confirmDisconnect"
@@ -77,7 +77,10 @@ import { clearAuthStorage } from '@/utils/storage'
 import { imageCacheService } from '@/services/imageCache'
 import { consumeLazySettingsRetry } from '@/utils/lazyModuleRetry'
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
+const aiExitImpact = computed(() => locale.value === 'zh-CN'
+    ? '本客户端所有房间的 AI 生成都会停止，未采纳的草稿会丢失。已保存的 AI 配置、个人模板和画布节点会保留。'
+    : 'AI generation in all rooms on this client will stop and unadopted drafts will be lost. Saved AI settings, personal templates and canvas nodes will remain.')
 
 const props = defineProps({
     subview: {

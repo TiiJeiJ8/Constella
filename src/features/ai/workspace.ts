@@ -12,6 +12,7 @@ import {
     prepareGeneration,
     simulationModels,
     type DraftFormat,
+    type GenerationModel,
     type GenerationInput,
     type PreparedGeneration
 } from './request'
@@ -42,6 +43,18 @@ export interface AiSelection {
 export interface AiChatTransport {
     stream(request: PreparedGeneration, signal: AbortSignal): AsyncIterable<Uint8Array>
 }
+export interface AiWorkspaceModelOption {
+    key: string
+    label: string
+    model: GenerationModel | null
+    reason: string
+}
+export interface AiWorkspaceModelSource {
+    models(): readonly AiWorkspaceModelOption[]
+    defaultKey(): string | null
+    resolve(key: string): GenerationModel | null
+    isCurrent(model: Readonly<GenerationModel>): boolean
+}
 export interface AiTaskPreview {
     version: number
     request: PreparedGeneration
@@ -65,6 +78,14 @@ export interface AiWorkspaceTask {
     locked: boolean
     confirmationPending: boolean
 }
+export interface AiWorkspaceLockedState {
+    roomId: string
+    activeTaskId: string | null
+    previewVersion: number
+    tasks: AiWorkspaceTask[]
+    sentPreviews: { taskId: string; preview: AiTaskPreview; generation: object | undefined }[]
+    adapters: [string, NodeAiAdapter][]
+}
 export interface AiWorkspaceOptions {
     roomId: string
     readGraph: () => AiGraphSnapshot
@@ -73,6 +94,8 @@ export interface AiWorkspaceOptions {
     loadAdapter?: (kind: string) => Promise<{ adapter: NodeAiAdapter } | { reason: string }>
     transport?: AiChatTransport
     templateLibrary?: AiTemplateLibrary
+    modelSource?: AiWorkspaceModelSource
+    onDiscard?: (taskId: string) => void
 }
 function makeSimulation(): AiChatTransport {
     const encoder = new TextEncoder()
@@ -124,6 +147,12 @@ export function createAiWorkspace(options: AiWorkspaceOptions) {
     const sentPreviews = new Map<string, AiTaskPreview>()
     const loadAdapter = options.loadAdapter || loadBuiltinAiAdapter,
         transport = options.transport || makeSimulation()
+    const modelSource: AiWorkspaceModelSource = options.modelSource || {
+        models: () => simulationModels.map(model => ({ key: model.model, label: model.model, model, reason: '' })),
+        defaultKey: () => simulationModels[0]!.model,
+        resolve: key => simulationModels.find(model => model.model === key) || null,
+        isCurrent: model => simulationModels.some(item => item.model === model.model && item.version === model.version)
+    }
     let previewVersion = 0
     const getTask = (id: string) => tasks.value.find((task) => task.id === id)
     const activeTask = () => getTask(activeTaskId.value || '') || null
@@ -201,8 +230,8 @@ export function createAiWorkspace(options: AiWorkspaceOptions) {
                     collection.excluded.map((item) => item.reason).join('; ') ||
                         'Choose at least one supported Text or Markdown source.'
                 )
-            const model =
-                simulationModels.find((item) => item.model === task.modelId) || simulationModels[0]!
+            const model = modelSource.resolve(task.modelId)
+            if (!model) throw Error('model-unavailable')
             const input: GenerationInput = {
                 task: task.taskText.trim(),
                 format: task.format,
@@ -245,7 +274,7 @@ export function createAiWorkspace(options: AiWorkspaceOptions) {
             })),
             format: initial.format || 'markdown',
             taskText: initial.task || builtinAiTemplates[0]!.task,
-            modelId: simulationModels[0]!.model,
+            modelId: modelSource.defaultKey() || '',
             preview: null,
             draft: null,
             phase: 'preparing',
@@ -319,6 +348,12 @@ export function createAiWorkspace(options: AiWorkspaceOptions) {
             )
                 return
             const finalMaterials = collectNow(task, adapters)
+            if (!modelSource.isCurrent(preview.request.target)) {
+                task.phase = 'stale'
+                task.preview = null
+                task.error = 'model-changed'
+                return
+            }
             if (
                 finalMaterials.graph.generation !== generations.get(version) ||
                 finalMaterials.collection.fingerprint !== preview.collection.fingerprint
@@ -434,7 +469,7 @@ export function createAiWorkspace(options: AiWorkspaceOptions) {
     }
     function updateModel(taskId: string, modelId: string): void {
         const task = getTask(taskId)
-        if (editable(task) && simulationModels.some((model) => model.model === modelId)) {
+        if (editable(task) && modelSource.models().some((model) => model.key === modelId)) {
             task.modelId = modelId
             invalidate(task)
         }
@@ -489,7 +524,51 @@ export function createAiWorkspace(options: AiWorkspaceOptions) {
             }
         checkSources()
     }
-    function discard(taskId: string): void {
+    function copyLockedTask(task: AiWorkspaceTask): AiWorkspaceTask {
+        return {
+            ...task,
+            selections: task.selections.map(selection => ({
+                ...selection,
+                ...(selection.range ? { range: { ...selection.range } } : {})
+            })),
+            draft: task.draft ? { ...task.draft } : null,
+            preview: null,
+            locked: true,
+            confirmationPending: false,
+            phase: 'failed',
+            error: 'permission-unavailable'
+        }
+    }
+    function exportLockedState(): AiWorkspaceLockedState {
+        stopAndLock()
+        inFlight.clear()
+        confirming.clear()
+        running.clear()
+        return {
+            roomId: options.roomId,
+            activeTaskId: activeTaskId.value,
+            previewVersion,
+            tasks: tasks.value.map(copyLockedTask),
+            sentPreviews: [...sentPreviews].map(([taskId, preview]) => ({
+                taskId, preview, generation: generations.get(preview.version)
+            })),
+            adapters: [...adapterCache]
+        }
+    }
+    function restoreLockedState(state: AiWorkspaceLockedState): boolean {
+        if (state.roomId !== options.roomId || tasks.value.length) return false
+        tasks.value = state.tasks.map(task => reactive(copyLockedTask(task)))
+        activeTaskId.value = getTask(state.activeTaskId || '')?.id || tasks.value[0]?.id || null
+        previewVersion = Math.max(previewVersion, state.previewVersion)
+        for (const [kind, adapter] of state.adapters) adapterCache.set(kind, adapter)
+        for (const { taskId, preview, generation } of state.sentPreviews) {
+            if (!getTask(taskId)) continue
+            sentPreviews.set(taskId, preview)
+            generations.set(preview.version, generation)
+        }
+        return true
+    }
+    function removeTask(taskId: string): void {
         const task = getTask(taskId)
         stop(taskId)
         if (task?.preview) generations.delete(task.preview.version)
@@ -500,6 +579,11 @@ export function createAiWorkspace(options: AiWorkspaceOptions) {
         revisions.delete(taskId)
         if (activeTaskId.value === taskId)
             activeTaskId.value = tasks.value[tasks.value.length - 1]?.id || null
+    }
+    function discard(taskId: string): void {
+        if (!getTask(taskId)) return
+        removeTask(taskId)
+        options.onDiscard?.(taskId)
     }
     function savePersonalTemplate(name: string, task: string): boolean {
         return templates.save(name, task)
@@ -558,14 +642,26 @@ export function createAiWorkspace(options: AiWorkspaceOptions) {
             }
         }
     }
+    function checkModels(): void {
+        for (const task of tasks.value) {
+            if (!task.preview || task.phase === 'running' || task.locked) continue
+            if (!modelSource.isCurrent(task.preview.request.target)) {
+                stop(task.id)
+                task.preview = null
+                task.phase = 'stale'
+                task.error = 'model-changed'
+            }
+        }
+    }
 
     return {
         tasks: readonly(tasks),
         activeTaskId: readonly(activeTaskId),
         personalTemplates: templates.templates,
-        canSavePersonalTemplates: templates.enabled,
+        get canSavePersonalTemplates() { return templates.enabled },
         builtinTemplates: builtinAiTemplates,
-        models: simulationModels,
+        get models() { return modelSource.models() },
+        simulation: !options.modelSource,
         activeTask,
         getTask,
         createTask,
@@ -579,8 +675,11 @@ export function createAiWorkspace(options: AiWorkspaceOptions) {
         removeSelection,
         markSourceChanged,
         checkSources,
+        checkModels,
         stopAndLock,
         unlock,
+        exportLockedState,
+        restoreLockedState,
         discard,
         selectTask,
         setFocus,
@@ -589,7 +688,7 @@ export function createAiWorkspace(options: AiWorkspaceOptions) {
         savePersonalTemplate,
         deletePersonalTemplate,
         dispose() {
-            for (const task of [...tasks.value]) discard(task.id)
+            for (const task of [...tasks.value]) removeTask(task.id)
             activeTaskId.value = null
             generations.clear()
             sentPreviews.clear()

@@ -31,18 +31,39 @@ export const builtinAiTemplates = Object.freeze([
     }
 ])
 
-export function createAiTemplateLibrary(enabled = true) {
+export interface AiTemplatePersistence {
+    scope: string
+    storage: Pick<Storage, 'getItem' | 'setItem'>
+}
+export function createAiTemplateLibrary(enabled = true, persistence?: AiTemplatePersistence) {
     const templates = ref<PersonalAiTemplate[]>([])
+    const storageKey = persistence ? 'constella.ai.templates.v1:' + persistence.scope : ''
+    if (enabled && persistence) {
+        try {
+            const saved: unknown = JSON.parse(persistence.storage.getItem(storageKey) || '[]')
+            if (Array.isArray(saved)) templates.value = saved.slice(0, 100).flatMap(item =>
+                item && typeof item.name === 'string' && item.name.trim() && typeof item.task === 'string' && item.task.trim()
+                    ? [{ name: item.name.trim().slice(0, 120), task: item.task.slice(0, 20000) }] : []
+            )
+        } catch {}
+    }
+    function replace(next: PersonalAiTemplate[]): boolean {
+        try {
+            persistence?.storage.setItem(storageKey, JSON.stringify(next.map(({ name, task }) => ({ name, task }))))
+            templates.value = next
+            return true
+        } catch { return false }
+    }
     return {
         enabled,
         templates: readonly(templates),
         save(name: string, task: string): boolean {
-            if (!enabled || !name.trim() || !task.trim()) return false
-            templates.value = [...templates.value, { name: name.trim(), task }]
-            return true
+            if (!enabled || !name.trim() || !task.trim() || name.trim().length > 120 || task.length > 20000 || templates.value.length >= 100) return false
+            return replace([...templates.value, { name: name.trim(), task }])
         },
-        remove(index: number): void {
-            templates.value = templates.value.filter((_, position) => position !== index)
+        remove(index: number): boolean {
+            if (!enabled) return false
+            return replace(templates.value.filter((_, position) => position !== index))
         },
         clear(): void {
             templates.value = []
@@ -57,6 +78,15 @@ export function getAiSessionTemplates(scope: string | null): AiTemplateLibrary {
     if (!library) {
         library = createAiTemplateLibrary()
         sessionLibraries.set(scope, library)
+    }
+    return library
+}
+export function getAiPersistentTemplates(scope: string, storage: AiTemplatePersistence['storage']): AiTemplateLibrary {
+    const key = 'persistent:' + scope
+    let library = sessionLibraries.get(key)
+    if (!library) {
+        library = createAiTemplateLibrary(true, { scope, storage })
+        sessionLibraries.set(key, library)
     }
     return library
 }

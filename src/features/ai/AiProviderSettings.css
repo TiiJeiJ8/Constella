@@ -1,0 +1,29 @@
+.ai-provider-settings { display: grid; gap: 16px; color: var(--text-primary); font-size: 13px; line-height: 1.6; }
+.ai-provider-settings * { box-sizing: border-box; }
+.ai-provider-settings h3, .ai-provider-settings h4, .ai-provider-settings p { margin: 0; }
+.ai-provider-settings h3 { font-size: 17px; }
+.ai-provider-settings h4 { font-size: 14px; }
+.ai-provider-header { display: flex; align-items: start; justify-content: space-between; gap: 12px; }
+.ai-provider-header > div { min-width: 0; }
+.ai-provider-header p, .ai-provider-hint { color: var(--text-secondary); font-size: 12px; }
+.ai-provider-form, .ai-provider-field, .ai-provider-models, .ai-provider-test-confirm { display: grid; gap: 10px; min-width: 0; }
+.ai-provider-field { gap: 5px; }
+.ai-provider-settings input:not([type=checkbox]), .ai-provider-settings select { width: 100%; min-width: 0; padding: 9px 10px; border: 1px solid var(--border-color); border-radius: 8px; background: var(--bg-secondary); color: var(--text-primary); font: inherit; }
+.ai-provider-settings button { padding: 7px 11px; border: 1px solid var(--border-color); border-radius: 8px; background: var(--bg-secondary); color: var(--text-primary); font: inherit; cursor: pointer; flex-shrink: 0; }
+.ai-provider-settings button:disabled { opacity: .5; cursor: not-allowed; }
+.ai-provider-settings button:hover:not(:disabled) { color: var(--color-primary); border-color: var(--color-primary); }
+.ai-provider-settings .ai-provider-primary, .ai-provider-settings [aria-pressed=true] { color: var(--color-primary); border-color: var(--color-primary); }
+.ai-provider-check, .ai-provider-actions, .ai-provider-inline { display: flex; align-items: center; gap: 9px; flex-wrap: wrap; }
+.ai-provider-check input { accent-color: var(--color-primary); }
+.ai-provider-check strong { overflow-wrap: anywhere; }
+.ai-provider-inline { flex-wrap: nowrap; }
+.ai-provider-notice, .ai-provider-test-confirm { padding: 12px; background: var(--bg-secondary); border: 1px solid var(--border-color); border-radius: 10px; }
+.ai-provider-error { color: var(--color-danger, #dc5353); overflow-wrap: anywhere; }
+.ai-provider-targets { display: grid; gap: 4px; padding: 10px; background: var(--bg-secondary); border-radius: 8px; color: var(--text-secondary); font-size: 12px; }
+.ai-provider-settings code { overflow-wrap: anywhere; white-space: pre-wrap; font-size: 12px; }
+.ai-provider-settings pre { margin: 8px 0; padding: 10px; border-radius: 7px; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--bg-secondary); font-size: 12px; }
+.ai-provider-settings summary { cursor: pointer; color: var(--text-secondary); }
+.ai-model-row { display: grid; gap: 8px; padding: 12px; border: 1px solid var(--border-color); border-radius: 10px; }
+.ai-model-parameters { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin: 10px 0; }
+.ai-provider-settings :is(input,select,button,summary):focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
+@media (max-width: 760px) { .ai-provider-header { flex-wrap: wrap; } .ai-model-parameters { grid-template-columns: 1fr; } }

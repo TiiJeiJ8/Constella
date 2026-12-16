@@ -34,7 +34,7 @@ import UpdateNotice from './components/base/UpdateNotice.vue'
 import { setToastInstance } from './utils/useToast'
 import { apiService } from './services/api'
 import { imageCacheService } from './services/imageCache'
-import { clearAuthStorage, getAccessToken, getRefreshToken, getUserId, setAuthTokens } from './utils/storage'
+import { expireAuthStorage, getAccessToken, getAuthRevision, getRefreshToken, getUserId, setAuthTokens } from './utils/storage'
 import { clearCanvasSession, readCanvasSession, saveCanvasSession } from './utils/canvasSession'
 import { applyStoredTheme } from './utils/theme'
 import WindowControls from './components/base/WindowControls.vue'
@@ -172,7 +172,10 @@ function startTokenRefresh() {
         }
 
         try {
+            const authRevision = getAuthRevision()
+            const authServer = apiService.getBaseUrl()
             const result = await apiService.refreshToken(currentRefreshToken)
+            if (authRevision !== getAuthRevision() || authServer !== apiService.getBaseUrl()) return
             if (result.success && result.data) {
                 if (result.data.access_token) {
                     setAuthTokens({ accessToken: result.data.access_token })
@@ -180,8 +183,8 @@ function startTokenRefresh() {
                 if (result.data.refresh_token) {
                     setAuthTokens({ refreshToken: result.data.refresh_token })
                 }
-            } else {
-                handleTokenExpired()
+            } else if (result.code === 401 || result.code === 403) {
+                expireAuthStorage()
             }
         } catch (error) {
             console.error('[Token] Auto refresh error:', error)
@@ -197,16 +200,16 @@ function stopTokenRefresh() {
 }
 
 function handleTokenExpired() {
+    const expiredRevision = getAuthRevision()
     stopTokenRefresh()
     clearCanvasSession()
     void imageCacheService.clearCurrentUser().catch(() => undefined)
-    clearAuthStorage()
     toastMessage.value = '登录状态已过期，请重新登录'
     toastType.value = 'warning'
     showToast.value = true
 
     window.setTimeout(() => {
-        currentView.value = 'login'
+        if (expiredRevision === getAuthRevision() && !getAccessToken()) currentView.value = 'login'
     }, 1500)
 }
 
@@ -309,6 +312,7 @@ onMounted(() => {
     startTokenRefresh()
     window.addEventListener('constella-check-updates', handleManualUpdateCheck)
     window.addEventListener('constella-update-available', handleManualUpdateAvailable)
+    window.addEventListener('auth-expired', handleTokenExpired)
     if (window.__CONSTELLA_STARTUP__) window.__CONSTELLA_STARTUP__.whenRevealed(() => void checkForUpdates())
     else void checkForUpdates()
 })
@@ -318,6 +322,7 @@ onUnmounted(() => {
     stopTokenRefresh()
     window.removeEventListener('constella-check-updates', handleManualUpdateCheck)
     window.removeEventListener('constella-update-available', handleManualUpdateAvailable)
+    window.removeEventListener('auth-expired', handleTokenExpired)
 })
 </script>
 

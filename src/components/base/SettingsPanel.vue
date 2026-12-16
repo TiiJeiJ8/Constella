@@ -399,6 +399,9 @@
                         <div id="settings-section-plugins" v-show="activeCategory === 'plugins'" class="settings-section">
                             <PluginCatalogPane v-if="activeCategory === 'plugins'" />
                         </div>
+                        <div id="settings-section-ai" v-show="activeCategory === 'ai'" class="settings-section">
+                            <AiProviderSettings v-if="isOpen && activeCategory === 'ai'" />
+                        </div>
 
                         <div id="settings-section-shortcuts" v-show="activeCategory === 'shortcuts'" class="settings-section">
                             <h3 class="section-title">{{ t('settings.shortcuts.title') }}</h3>
@@ -461,6 +464,7 @@ import {
 } from '@/components/icons'
 import ConfirmDialog from '@/components/base/ConfirmDialog.vue'
 const PluginCatalogPane = defineAsyncComponent(() => import('@/components/plugins/PluginCatalogPane.vue'))
+const AiProviderSettings = defineAsyncComponent(() => import('@/features/ai/AiProviderSettings.vue'))
 import {
     generateUserId,
     generateChineseName,
@@ -482,6 +486,7 @@ import { getUserId } from '@/utils/storage'
 const { t, locale } = useI18n()
 
 const props = defineProps({
+    initialCategory: { type: String, default: '' },
     opener: { default: null },
     modelValue: {
         type: Boolean,
@@ -493,7 +498,7 @@ const emit = defineEmits(['update:modelValue'])
 
 const isOpen = ref(props.modelValue)
 const settingsDialogRef = ref(null)
-const activeCategory = ref('general')
+const activeCategory = ref(props.initialCategory || 'general')
 const categoryButtonRefs = new Map()
 let openerElement = props.opener
 const lastAppliedDeveloperMode = ref(false)
@@ -516,6 +521,7 @@ const categories = [
     { key: 'appearance', icon: PaletteIcon },
     { key: 'editor', icon: CodeIcon },
     { key: 'collaboration', icon: UserIcon },
+    { key: 'ai', icon: AddIcon },
     { key: 'advanced', icon: SettingIcon },
     { key: 'plugins', icon: AddIcon },
     { key: 'developer', icon: CodeIcon },
@@ -813,6 +819,7 @@ watch(() => props.modelValue, async (newVal) => {
     isOpen.value = newVal
     // 面板打开时重新加载设置，确保同步外部更改
     if (newVal) {
+        if (props.initialCategory) activeCategory.value = props.initialCategory
         loadSettings()
         void refreshPluginCatalog()
         void refreshImageCacheStats()
@@ -1250,6 +1257,7 @@ async function handleRemovePlugin(pluginId, pluginName) {
 }
 
 function getCategoryLabel(categoryKey) {
+    if (categoryKey === 'ai') return locale.value === 'zh-CN' ? 'AI 供应商' : 'AI providers'
     if (categoryKey === 'developer') {
         return locale.value === 'zh-CN' ? '开发者' : 'Developer'
     }

@@ -47,20 +47,24 @@ export interface RoomSnapshotDetailData {
     snapshot: RoomSnapshot
 }
 
-import { getAccessToken, getRefreshToken, getUserId, setAuthTokens } from '@/utils/storage'
+import { expireAuthStorage, getAccessToken, getAuthRevision, getRefreshToken, getUserId, setAuthTokens } from '@/utils/storage'
 
 class ApiService {
     private baseUrl: string = ''
     private abortController: AbortController | null = null
     private isRefreshing: boolean = false
     private refreshPromise: Promise<ApiResponse> | null = null
+    private refreshScope = ''
+    private refreshEpoch = 0
 
     /**
      * 设置服务器基础 URL
      */
     setBaseUrl(url: string) {
         // 清理 URL，移除尾部斜杠
-        this.baseUrl = url.replace(/\/$/, '')
+        const next = url.replace(/\/$/, '')
+        if (next !== this.baseUrl && typeof window !== 'undefined') window.dispatchEvent(new Event('api-service-changed'))
+        this.baseUrl = next
     }
 
     /**
@@ -84,21 +88,29 @@ class ApiService {
      * 自动刷新 Token（带防抖）
      */
     private async autoRefreshToken(): Promise<ApiResponse> {
+        const refreshScope = JSON.stringify([this.baseUrl, getAuthRevision()])
         // 如果正在刷新，返回同一个 Promise
-        if (this.isRefreshing && this.refreshPromise) {
+        if (this.isRefreshing && this.refreshPromise && this.refreshScope === refreshScope) {
             return this.refreshPromise
         }
 
         this.isRefreshing = true
+        this.refreshScope = refreshScope
+        const refreshEpoch = ++this.refreshEpoch
+        const serverUrl = this.baseUrl
+        const authRevision = getAuthRevision()
 
         this.refreshPromise = (async () => {
             try {
                 const refreshToken = getRefreshToken()
                 if (!refreshToken) {
-                    throw new Error('No refresh token')
+                    return { success: false, code: 401 }
                 }
 
                 const result = await this.refreshToken(refreshToken)
+                if (serverUrl !== this.baseUrl || authRevision !== getAuthRevision()) {
+                    return { success: false, code: 409, message: 'Authentication changed' }
+                }
 
                 if (result.success && result.data) {
                     // 更新 token
@@ -113,8 +125,10 @@ class ApiService {
 
                 return result
             } finally {
-                this.isRefreshing = false
-                this.refreshPromise = null
+                if (this.refreshEpoch === refreshEpoch) {
+                    this.isRefreshing = false
+                    this.refreshPromise = null
+                }
             }
         })()
 
@@ -125,13 +139,17 @@ class ApiService {
      * 带 Token 自动刷新的请求方法
      */
     private async fetchWithAuth(url: string, options: RequestInit, retryOnUnauth = true): Promise<Response> {
+        const serverUrl = this.baseUrl
+        const authRevision = getAuthRevision()
         const response = await fetch(url, options)
+        if (serverUrl !== this.baseUrl || authRevision !== getAuthRevision()) throw new Error('Authentication changed')
 
         // 如果是 401 未授权，且允许重试，尝试刷新 Token
         if (response.status === 401 && retryOnUnauth) {
             console.log('[Token] Got 401, attempting auto refresh...')
 
             const refreshResult = await this.autoRefreshToken()
+            if (serverUrl !== this.baseUrl || authRevision !== getAuthRevision()) throw new Error('Authentication changed')
 
             if (refreshResult.success) {
                 // Token 刷新成功，重新发起请求（只重试一次）
@@ -139,8 +157,13 @@ class ApiService {
                 if (newToken && options.headers) {
                     (options.headers as Record<string, string>)['Authorization'] = `Bearer ${newToken}`
                 }
-                return await fetch(url, options)
+                const retried = await fetch(url, options)
+                if (serverUrl !== this.baseUrl || authRevision !== getAuthRevision()) throw new Error('Authentication changed')
+                if (retried.status === 401) expireAuthStorage()
+                return retried
             }
+            if (refreshResult.code === 401 || refreshResult.code === 403) expireAuthStorage()
+            else throw new Error('Authentication could not be checked')
         }
 
         return response
@@ -355,6 +378,19 @@ class ApiService {
         return {
             'Content-Type': 'application/json',
             ...(accessToken && { 'Authorization': `Bearer ${accessToken}` })
+        }
+    }
+
+    async getAuthenticatedIdentity(): Promise<ApiResponse<{ serviceId: string; userId: string }>> {
+        try {
+            const response = await this.fetchWithAuth(`${this.baseUrl}/api/v1/auth/identity`, {
+                method: 'GET', headers: this.getAuthHeaders(), cache: 'no-store', redirect: 'error'
+            })
+            if (!response.ok) return { success: false, code: response.status, message: 'Unable to verify service identity' }
+            const result = await response.json()
+            return { success: true, code: response.status, data: result.data }
+        } catch {
+            return { success: false, message: 'Unable to verify service identity' }
         }
     }
 
@@ -782,11 +818,12 @@ class ApiService {
         }
     }
 
-    async getRoomMembers(roomId: string): Promise<ApiResponse> {
+    async getRoomMembers(roomId: string, options: { signal?: AbortSignal } = {}): Promise<ApiResponse> {
         try {
-            const response = await fetch(`${this.baseUrl}/api/v1/rooms/${roomId}/members`, {
+            const response = await this.fetchWithAuth(`${this.baseUrl}/api/v1/rooms/${encodeURIComponent(roomId)}/members`, {
                 method: 'GET',
-                headers: this.getAuthHeaders()
+                headers: this.getAuthHeaders(),
+                signal: options.signal
             })
 
             const result = await response.json()
