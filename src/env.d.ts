@@ -73,6 +73,11 @@ interface ElectronBridgeApi {
     installPluginPackage: (sourcePath?: string) => Promise<InstalledPluginRecord>
     addDevelopmentPlugin: (sourcePath?: string) => Promise<DevelopmentPluginRecord>
     listInstalledPlugins: () => Promise<InstalledPluginRecord[]>
+    openPluginResources: (source: 'installed' | 'development', pluginId: string) => Promise<{
+        baseUrl: string
+        locales: Record<string, unknown>
+    }>
+    closePluginResources: (baseUrl: string) => Promise<void>
     listDevelopmentPlugins: () => Promise<DevelopmentPluginRecord[]>
     listDevelopmentPluginDiagnostics: () => Promise<PluginDiagnosticRecord[]>
     setInstalledPluginEnabled: (pluginId: string, enabled: boolean) => Promise<InstalledPluginRecord>

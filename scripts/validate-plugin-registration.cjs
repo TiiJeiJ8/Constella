@@ -35,7 +35,10 @@ function fixture() {
         '@/locales': { i18n: { global: { t: key => key, mergeLocaleMessage() {} } } },
         '@/utils/useToast': { useToast: () => ({ info() {}, error() {} }) },
         './index': { pluginRegistry: registry }, './installed': installed,
-        './runtime': { registerDevelopmentPluginsRuntime: async () => {}, registerInstalledPluginsRuntime: async () => {} }
+        './runtime': {
+            registerDevelopmentPluginsRuntime: async () => {}, registerInstalledPluginsRuntime: async () => {},
+            releasePluginResources: async () => { assert.equal(kinds.size, 0) }
+        }
     }
     const exports = {}
     vm.runInNewContext(code, {

@@ -7,12 +7,11 @@ import {
     refreshInstalledPluginsCatalog,
     subscribeDevelopmentPluginChanges
 } from './installed'
-import { registerDevelopmentPluginsRuntime, registerInstalledPluginsRuntime } from './runtime'
+import { registerDevelopmentPluginsRuntime, registerInstalledPluginsRuntime, releasePluginResources } from './runtime'
 
 let hasRegistered = false
 let registrationPromise: Promise<void> | null = null
 let reloadPromise: Promise<void> | null = null
-let developmentPluginReloadToken = `${Date.now()}`
 let hasBoundDevelopmentPluginWatcher = false
 let hasBoundDevelopmentPluginDiagnosticWatcher = false
 let developmentPluginReloadTimer: number | null = null
@@ -70,7 +69,7 @@ async function performPluginRegistration() {
     const developmentPlugins = await refreshDevelopmentPluginsCatalog()
     await refreshDevelopmentPluginDiagnostics()
     if (isDeveloperModeEnabled()) {
-        await registerDevelopmentPluginsRuntime(developmentPlugins, developmentPluginReloadToken)
+        await registerDevelopmentPluginsRuntime(developmentPlugins)
     }
 
     const installedPlugins = await refreshInstalledPluginsCatalog()
@@ -98,9 +97,9 @@ export function registerPlugins(): Promise<void> {
 export function reloadPlugins(): Promise<void> {
     if (reloadPromise) return reloadPromise
     reloadPromise = (registrationPromise || Promise.resolve()).catch(() => undefined).then(async () => {
-        developmentPluginReloadToken = `${Date.now()}`
         pluginRegistry.clear()
         hasRegistered = false
+        await releasePluginResources()
         await performPluginRegistration()
         hasRegistered = true
     }).finally(() => { reloadPromise = null })

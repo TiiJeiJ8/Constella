@@ -53,6 +53,8 @@
     "test:pdf-output:integration": "node scripts/validate-pdf-output-integration.cjs",
     "test:pdf-output:electron": "node scripts/validate-electron-pdf-output.cjs",
     "test:plugin-compatibility": "node scripts/validate-plugin-compatibility.cjs",
+    "test:plugin-isolation": "node --experimental-strip-types --test scripts/plugin-view-protocol.test.mjs scripts/utility/plugin-resources.test.mjs && node scripts/validate-plugin-registration.cjs",
+    "test:plugin-desktop": "node scripts/plugin-isolation-integration/run.cjs",
     "test:canvas-geometry": "node scripts/validate-canvas-geometry.cjs",
     "test:edge-routing": "node scripts/validate-edge-routing.cjs",
     "test:cursor-interpolation": "node scripts/validate-cursor-interpolation.cjs",

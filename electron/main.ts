@@ -1,12 +1,13 @@
-import { app, BrowserWindow, clipboard, dialog, ipcMain, nativeImage, shell, screen } from 'electron'
+import { app, BrowserWindow, clipboard, dialog, ipcMain, nativeImage, protocol, shell, screen } from 'electron'
 import path from 'path'
 import fs from 'fs'
 import os from 'os'
-import { fileURLToPath } from 'url'
+import { fileURLToPath, pathToFileURL } from 'url'
 import { dirname } from 'path'
 import type { StartupMilestone } from '../src/types/startup'
 import { createBackendRuntime } from './backendRuntime'
 import { launchBackend } from './backendProcess'
+import { createPluginResources, PLUGIN_RESOURCE_SCHEME, type PluginSource } from './pluginResources'
 import type { ElectronPdfExportPayload, ElectronPdfExportResult, PdfDocumentResourceResult } from '../src/types/pdfOutput'
 import { createPdfResourceWaitScript, PDF_RESOURCE_TIMEOUT_MS } from '../src/utils/pdfOutputLifecycle'
 import { spawn } from 'child_process'
@@ -35,6 +36,11 @@ import {
 
 const __filename = fileURLToPath(import.meta.url)
 const __dirname = dirname(__filename)
+
+protocol.registerSchemesAsPrivileged([{
+    scheme: PLUGIN_RESOURCE_SCHEME,
+    privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true }
+}])
 
 const DISCOVERY_SERVICE_TYPE = 'constella'
 const DISCOVERY_SERVICE_PROTOCOL = 'tcp'
@@ -554,8 +560,8 @@ async function confirmPluginTrust(ownerWindow: BrowserWindow | null, manifest: P
             ? `确定信任并安装“${manifest.name}”吗？`
             : `Do you trust and want to install “${manifest.name}”?`,
         detail: isChinese
-            ? `插件代码会在应用渲染进程中运行，目前没有独立沙箱隔离。插件声明的权限仅供说明，当前不会由宿主强制执行。请只安装来自可信来源的插件。\n\n声明权限：${declaredPermissions}`
-            : `Plugin code runs in the application's renderer without an isolated sandbox. Declared permissions are informational and are not enforced by the host. Only install plugins from sources you trust.\n\nDeclared permissions: ${declaredPermissions}`,
+            ? `插件视图在沙箱中运行，可以读取当前节点内容和视图信息。声明的权限仅供说明，宿主不会根据声明授予权限。请只安装来自可信来源的插件。\n\n声明权限：${declaredPermissions}`
+            : `Plugin views run in a sandbox and can read the current node content and view information. Declared permissions are informational and do not grant access. Only install plugins from sources you trust.\n\nDeclared permissions: ${declaredPermissions}`,
         buttons: [isChinese ? '取消' : 'Cancel', isChinese ? '安装并信任' : 'Install and trust'],
         defaultId: 0,
         cancelId: 0,
@@ -1035,12 +1041,30 @@ function createWindow() {
             nodeIntegration: false,
             contextIsolation: true,
             preload: path.join(__dirname, 'preload.js'),
-            sandbox: false,
-            webSecurity: false
+            sandbox: true,
+            webSecurity: true
         }
     })
 
     const window = mainWindow
+    const contents = window.webContents
+    const documentUrl = !app.isPackaged && process.env.VITE_DEV_SERVER_URL
+        ? new URL(process.env.VITE_DEV_SERVER_URL).href
+        : pathToFileURL(path.join(__dirname, '../dist/index.html')).href
+    contents.setWindowOpenHandler(() => ({ action: 'deny' }))
+    contents.on('will-frame-navigate', event => {
+        const allowed = event.isMainFrame
+            ? event.url.split('#')[0] === documentUrl.split('#')[0]
+            : event.url === 'about:srcdoc'
+        if (!allowed) event.preventDefault()
+    })
+    contents.on('did-start-navigation', event => {
+        if (event.isMainFrame && !event.isSameDocument) pluginResources.clear()
+    })
+    contents.session.setPermissionCheckHandler((requester, _permission, _origin, details) =>
+        requester === contents && details.isMainFrame)
+    contents.session.setPermissionRequestHandler((requester, _permission, respond, details) =>
+        respond(requester === contents && details.isMainFrame))
     startupMetrics.windowCreated = performance.now() - startupProcessAt
     const load = () => !app.isPackaged && process.env.VITE_DEV_SERVER_URL
         ? window.loadURL(process.env.VITE_DEV_SERVER_URL)
@@ -1056,6 +1080,7 @@ function createWindow() {
     void load().catch(error => console.warn('[Startup] Main document load failed:', error))
 
     mainWindow.on('closed', () => {
+        pluginResources.clear()
         mainWindow = null
     })
 }
@@ -1664,10 +1689,34 @@ ipcMain.handle('export-document-pdf', async (_event, payload: ElectronPdfExportP
     }
 })
 
+const pluginResources = createPluginResources(async (source, pluginId) => {
+    const records = source === 'installed' ? await listInstalledPluginsInternal() : await listDevelopmentPluginsInternal()
+    const record = records.find(entry => entry.id === pluginId && entry.enabled === true)
+    if (!record) throw new Error('Plugin is unavailable or disabled')
+    assertPluginCompatibility(record.manifest)
+    return {
+        directory: 'installDir' in record ? record.installDir : record.sourcePath,
+        manifest: record.manifest
+    }
+})
+
+ipcMain.handle('open-plugin-resources', (event, source: PluginSource, pluginId: string) => {
+    assertMainFrame(event)
+    return pluginResources.open(source, pluginId)
+})
+
+ipcMain.handle('close-plugin-resources', (event, baseUrl: string) => {
+    assertMainFrame(event)
+    pluginResources.close(baseUrl)
+})
+
 ipcMain.handle('install-plugin-package', async (event, sourcePath?: string) => {
+    assertMainFrame(event)
     try {
         const ownerWindow = BrowserWindow.fromWebContents(event.sender) ?? mainWindow
-        return await installPluginPackageInternal(ownerWindow, sourcePath)
+        const record = await installPluginPackageInternal(ownerWindow, sourcePath)
+        pluginResources.revoke('installed', record.id)
+        return record
     } catch (error) {
         console.error('[Electron] Failed to install plugin package:', error)
         throw error
@@ -1675,16 +1724,20 @@ ipcMain.handle('install-plugin-package', async (event, sourcePath?: string) => {
 })
 
 ipcMain.handle('add-development-plugin', async (event, sourcePath?: string) => {
+    assertMainFrame(event)
     try {
         const ownerWindow = BrowserWindow.fromWebContents(event.sender) ?? mainWindow
-        return await addDevelopmentPluginInternal(ownerWindow, sourcePath)
+        const record = await addDevelopmentPluginInternal(ownerWindow, sourcePath)
+        pluginResources.revoke('development', record.id)
+        return record
     } catch (error) {
         console.error('[Electron] Failed to add development plugin:', error)
         throw error
     }
 })
 
-ipcMain.handle('list-installed-plugins', async () => {
+ipcMain.handle('list-installed-plugins', async event => {
+    assertMainFrame(event)
     try {
         return await listInstalledPluginsInternal()
     } catch (error) {
@@ -1693,7 +1746,8 @@ ipcMain.handle('list-installed-plugins', async () => {
     }
 })
 
-ipcMain.handle('list-development-plugins', async () => {
+ipcMain.handle('list-development-plugins', async event => {
+    assertMainFrame(event)
     try {
         return await listDevelopmentPluginsInternal()
     } catch (error) {
@@ -1702,7 +1756,8 @@ ipcMain.handle('list-development-plugins', async () => {
     }
 })
 
-ipcMain.handle('list-development-plugin-diagnostics', async () => {
+ipcMain.handle('list-development-plugin-diagnostics', async event => {
+    assertMainFrame(event)
     try {
         await listDevelopmentPluginsInternal()
         return listDevelopmentPluginDiagnosticsInternal()
@@ -1712,36 +1767,46 @@ ipcMain.handle('list-development-plugin-diagnostics', async () => {
     }
 })
 
-ipcMain.handle('set-installed-plugin-enabled', async (_event, pluginId: string, enabled: boolean) => {
+ipcMain.handle('set-installed-plugin-enabled', async (event, pluginId: string, enabled: boolean) => {
+    assertMainFrame(event)
     try {
-        return await updateInstalledPluginEnabledState(pluginId, enabled)
+        const record = await updateInstalledPluginEnabledState(pluginId, enabled)
+        if (!enabled) pluginResources.revoke('installed', pluginId)
+        return record
     } catch (error) {
         console.error('[Electron] Failed to update plugin enabled state:', error)
         throw error
     }
 })
 
-ipcMain.handle('set-development-plugin-enabled', async (_event, pluginId: string, enabled: boolean) => {
+ipcMain.handle('set-development-plugin-enabled', async (event, pluginId: string, enabled: boolean) => {
+    assertMainFrame(event)
     try {
-        return await updateDevelopmentPluginEnabledState(pluginId, enabled)
+        const record = await updateDevelopmentPluginEnabledState(pluginId, enabled)
+        if (!enabled) pluginResources.revoke('development', pluginId)
+        return record
     } catch (error) {
         console.error('[Electron] Failed to update development plugin enabled state:', error)
         throw error
     }
 })
 
-ipcMain.handle('remove-installed-plugin', async (_event, pluginId: string) => {
+ipcMain.handle('remove-installed-plugin', async (event, pluginId: string) => {
+    assertMainFrame(event)
     try {
         await removeInstalledPluginInternal(pluginId)
+        pluginResources.revoke('installed', pluginId)
     } catch (error) {
         console.error('[Electron] Failed to remove plugin:', error)
         throw error
     }
 })
 
-ipcMain.handle('remove-development-plugin', async (_event, pluginId: string) => {
+ipcMain.handle('remove-development-plugin', async (event, pluginId: string) => {
+    assertMainFrame(event)
     try {
         await removeDevelopmentPluginInternal(pluginId)
+        pluginResources.revoke('development', pluginId)
     } catch (error) {
         console.error('[Electron] Failed to remove development plugin:', error)
         throw error
@@ -1750,6 +1815,7 @@ ipcMain.handle('remove-development-plugin', async (_event, pluginId: string) => 
 
 app.whenReady().then(() => {
     if (quitting) return
+    protocol.handle(PLUGIN_RESOURCE_SCHEME, pluginResources.handle)
     void backend.start()
 
     void syncDevelopmentPluginWatchers()

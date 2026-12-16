@@ -67,8 +67,8 @@ function sourceBetween(startMarker, endMarker) {
 
 const trustDialog = sourceBetween('async function confirmPluginTrust', 'async function readInstalledPluginRecord')
 assert.match(trustDialog, /dialog\.showMessageBox/)
-assert.match(trustDialog, /without an isolated sandbox/)
-assert.match(trustDialog, /Declared permissions are informational and are not enforced/)
+assert.match(trustDialog, /Plugin views run in a sandbox and can read the current node content/)
+assert.match(trustDialog, /Declared permissions are informational and do not grant access/)
 assert.match(trustDialog, /return result\.response === 1/)
 
 const packageInstall = sourceBetween('async function installPluginPackageInternal', 'async function updateInstalledPluginEnabledState')

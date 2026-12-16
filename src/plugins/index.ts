@@ -85,11 +85,6 @@ export interface NodePlugin {
 }
 
 /**
- * Runtime plugins execute as trusted renderer code. Manifest permissions are
- * declarations only; they do not sandbox code or enforce access to browser APIs.
- */
-
-/**
  * 获取所有插件的元数据
  * 动态从注册表获取（在 registerPlugins() 之后调用）
  */

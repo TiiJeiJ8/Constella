@@ -31,7 +31,7 @@ interface DevelopmentPluginWatchEventPayload {
     timestamp: string
 }
 
-contextBridge.exposeInMainWorld('electron', {
+const desktopBridge = {
     retryMainDocument: () => ipcRenderer.invoke('startup-retry-document'),
     startupShellReady: (): Promise<{ playIntro: boolean }> => ipcRenderer.invoke('startup-shell-ready'),
     reportStartupMilestone: (name: StartupMilestone, rendererMs: number) => ipcRenderer.send('startup-milestone', { name, rendererMs }),
@@ -78,6 +78,9 @@ contextBridge.exposeInMainWorld('electron', {
         ipcRenderer.invoke('clipboard-copy-image', payload),
     exportDocumentPdf: (payload: ElectronPdfExportPayload): Promise<ElectronPdfExportResult> =>
         ipcRenderer.invoke('export-document-pdf', payload),
+    openPluginResources: (source: 'installed' | 'development', pluginId: string): Promise<{ baseUrl: string, locales: Record<string, unknown> }> =>
+        ipcRenderer.invoke('open-plugin-resources', source, pluginId),
+    closePluginResources: (baseUrl: string): Promise<void> => ipcRenderer.invoke('close-plugin-resources', baseUrl),
     installPluginPackage: (sourcePath?: string): Promise<InstalledPluginRecord> =>
         ipcRenderer.invoke('install-plugin-package', sourcePath),
     addDevelopmentPlugin: (sourcePath?: string): Promise<DevelopmentPluginRecord> =>
@@ -102,7 +105,9 @@ contextBridge.exposeInMainWorld('electron', {
         ipcRenderer.on(channel, wrapped)
         return () => ipcRenderer.removeListener(channel, wrapped)
     }
-})
+}
+
+if (process.isMainFrame) contextBridge.exposeInMainWorld('electron', desktopBridge)
 
 declare global {
     interface Window {
@@ -136,7 +141,9 @@ declare global {
             checkForUpdates: (locale: ReleaseLocale) => Promise<UpdateCheckResult>
             openRelease: (releaseTag: string) => Promise<void>
             copyImage: (payload: CopyImagePayload) => Promise<boolean>
-            exportDocumentPdf: (payload: ExportPdfPayload) => Promise<ExportPdfResult>
+            exportDocumentPdf: (payload: ElectronPdfExportPayload) => Promise<ElectronPdfExportResult>
+            openPluginResources: typeof desktopBridge.openPluginResources
+            closePluginResources: typeof desktopBridge.closePluginResources
             installPluginPackage: (sourcePath?: string) => Promise<InstalledPluginRecord>
             addDevelopmentPlugin: (sourcePath?: string) => Promise<DevelopmentPluginRecord>
             listInstalledPlugins: () => Promise<InstalledPluginRecord[]>

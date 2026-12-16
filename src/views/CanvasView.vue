@@ -236,6 +236,7 @@
         <component
             v-if="isRoomReady && editingCustomNode && editingCustomPlugin?.editor"
             :is="editingCustomPlugin.editor"
+            :key="editingCustomNode.id"
             :node-id="editingCustomNode.id"
             :content="editingCustomNode.content"
             :read-only="!canEditCanvas"
@@ -602,6 +603,12 @@ const editingCustomPlugin = computed(() => {
     pluginCatalogVersion.value
     if (!editingCustomNode.value) return null
     return pluginRegistry.get(editingCustomNode.value.content?.kind)
+})
+
+watch([isRoomReady, editingCustomPlugin, () => props.roomId], ([ready, plugin, roomId], [, previous, oldRoomId]) => {
+    if (!ready || !plugin?.editor || roomId !== oldRoomId || (previous && previous.editor !== plugin.editor)) {
+        editingCustomNodeId.value = null
+    }
 })
 
 const {
@@ -1461,6 +1468,7 @@ function handleJumpToNode(nodeId: string) {
 }
 
 function handleCustomEditorUpdate(nodeId: string, contentPatch: Record<string, unknown>) {
+    if (!isRoomReady.value || editingCustomNode.value?.id !== nodeId || !editingCustomPlugin.value?.editor) return
     if (!canEditCanvas.value) {
         editingCustomNodeId.value = null
         return

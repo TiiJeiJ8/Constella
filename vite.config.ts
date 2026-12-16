@@ -72,6 +72,7 @@ export default defineConfig(async ({ command }) => ({
     electron([
       {
         entry: 'electron/main.ts',
+        onstart: ({ startup }) => startup(['.']),
         vite: {
           build: {
             outDir: 'dist-electron',
@@ -82,9 +83,10 @@ export default defineConfig(async ({ command }) => ({
         }
       },
       {
-        entry: 'electron/preload.ts',
+        onstart: ({ startup }) => startup(['.']),
         vite: {
           build: {
+            lib: { entry: 'electron/preload.ts', formats: ['cjs'], fileName: () => 'preload.js' },
             outDir: 'dist-electron',
             rollupOptions: {
               external: ['electron']

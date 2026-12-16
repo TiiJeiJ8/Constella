@@ -25,7 +25,7 @@ async function buildRuntime(context) {
     await build({ ...config, root: web, configFile: false,
         build: { ...config.build, outDir: path.join(runtime, 'web/dist'), emptyOutDir: true } })
     const electron = entry => build({ configFile: false, root: web, publicDir: false,
-        build: { lib: { entry: path.join(web, 'electron', entry + '.ts'), formats: ['es'], fileName: () => entry + '.js' },
+        build: { lib: { entry: path.join(web, 'electron', entry + '.ts'), formats: [entry === 'preload' ? 'cjs' : 'es'], fileName: () => entry + '.js' },
             outDir: path.join(runtime, 'web/dist-electron'), emptyOutDir: false,
             rollupOptions: { external: ['electron', ...builtinModules, ...builtinModules.map(name => 'node:' + name)] } },
         resolve: { browserField: false, conditions: ['node'], mainFields: ['module', 'jsnext:main', 'main'] },

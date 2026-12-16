@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'nonce-cHJvdG90eXBl' blob:; frame-src 'self' about:; img-src 'self' data: blob:; font-src 'self' data:; style-src 'self' 'unsafe-inline'; connect-src 'none'; form-action 'none'; base-uri 'none'">
+    <title>Constella · 插件共存原型</title>
+    <style>
+        #lab, #notice-editor { position:fixed; background:white; color:#172639; border:1px solid #cbd6e4; border-radius:16px; box-shadow:0 12px 36px #192b4930 }
+        #lab { right:16px; top:16px; width:320px; max-height:calc(100vh - 32px); overflow:auto; padding:20px; z-index:200000; font:14px/1.55 system-ui }
+        #lab h1 { font-size:19px; margin:0 0 10px }
+        #lab p, #lab section { margin:12px 0 }
+        #lab section { padding:12px; background:#f0f5fc; border-radius:10px; white-space:pre-wrap; overflow-wrap:anywhere }
+        #lab button, #notice-editor button { font:inherit; border:0; background:#e6edf8; border-radius:8px; padding:7px 11px; margin:3px; cursor:pointer }
+        #lab button:disabled { opacity:.5; cursor:default }
+        #lab #confirm, #lab #adopt { background:#1654ac; color:white }
+        #notice-editor { z-index:180000; inset:50% auto auto 50%; transform:translate(-50%,-50%); width:min(680px,95vw); height:min(610px,95vh) }
+        #notice-editor button { position:absolute; right:20px; top:8px }
+        #lab pre { white-space:pre-wrap; overflow-wrap:anywhere; font-size:12px }
+    </style>
+</head>
+<body>
+    <aside id="lab">
+        <h1>阶段 0 · 插件共存原型</h1>
+        <p>通知卡片能照常编辑，同时让发送确认和草稿只留在宿主吗？全部数据均为本地样例。</p>
+        <section id="status">准备画布中…</section>
+        <button id="switch">切换安装包 / 开发目录</button><button id="reload">重载插件</button>
+        <button id="edit">编辑卡片</button><button id="permission">切换只读</button>
+        <p>先预览，再编辑卡片。确认发送后重载插件，观察请求数和草稿。</p>
+        <button id="canvas">画布混选三项</button><button id="editor">从文本编辑器预览</button>
+        <section id="preview">尚无任务</section>
+        <details><summary>核对完整消息</summary><pre id="message"></pre></details>
+        <button id="confirm">确认发送</button><button id="finish">接收余下正文</button><button id="adopt">采纳</button>
+        <section id="draft">尚无草稿</section>
+    </aside>
+    <script type="module" src="./host.js"></script>
+</body>
+</html>

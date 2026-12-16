@@ -1,0 +1,61 @@
+.external-plugin-frame {
+    display: block;
+    border: 0;
+    width: 100%;
+    height: 100%;
+}
+
+.external-plugin-frame[data-plugin-view="renderer"] {
+    pointer-events: none;
+}
+
+.external-plugin-editor {
+    position: fixed;
+    inset: 0;
+    z-index: 2000;
+    display: grid;
+    place-items: center;
+    background: rgb(0 0 0 / 35%);
+}
+
+.external-plugin-dialog {
+    width: min(880px, 96vw);
+    height: min(760px, 96vh);
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr);
+    background: var(--bg-primary, white);
+    border-radius: 14px;
+    overflow: hidden;
+}
+
+.external-plugin-dialog header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 8px 16px;
+    gap: 12px;
+}
+
+.external-plugin-dialog header span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.external-plugin-dialog button {
+    flex-shrink: 0;
+    padding: 6px 12px;
+    border-radius: 6px;
+    cursor: pointer;
+}
+
+.plugin-renderer-error {
+    display: grid;
+    place-items: center;
+    width: 100%;
+    height: 100%;
+    padding: 8px;
+    color: var(--text-secondary);
+    font-size: 12px;
+    text-align: center;
+}
