@@ -301,7 +301,7 @@ const props = defineProps({
     }
 })
 
-const emit = defineEmits(['zoom-change', 'position-change', 'node-select', 'node-update', 'node-delete', 'node-create', 'node-dblclick', 'nodes-copy', 'nodes-duplicate', 'objects-copy', 'objects-duplicate', 'objects-delete', 'canvas-paste', 'cursor-move', 'cursor-leave', 'undo', 'redo', 'stage-transform', 'edge-select', 'edge-create', 'edge-delete', 'edge-dblclick', 'render-stats', 'hover-preview-change'])
+const emit = defineEmits(['zoom-change', 'position-change', 'node-select', 'node-update', 'node-delete', 'node-create', 'node-dblclick', 'ai-generate', 'nodes-copy', 'nodes-duplicate', 'objects-copy', 'objects-duplicate', 'objects-delete', 'canvas-paste', 'cursor-move', 'cursor-leave', 'undo', 'redo', 'stage-transform', 'edge-select', 'edge-create', 'edge-delete', 'edge-dblclick', 'render-stats', 'hover-preview-change'])
 
 // Refs
 const containerRef = ref(null)
@@ -1137,6 +1137,7 @@ function selectedObjects() {
 
 function selectionContextItems() {
     return filterContextMenuActions([
+        { id: 'ai-generate', label: contextMenuLabel('使用 AI 生成', 'Generate with AI'), disabled: selectedNodeIds.value.size === 0 },
         { id: 'selection-copy', label: contextMenuLabel('复制所选对象', 'Copy selected objects') },
         { id: 'selection-duplicate', label: contextMenuLabel('重复所选对象', 'Duplicate selected objects') },
         { id: 'selection-delete', label: contextMenuLabel('删除所选对象', 'Delete selected objects'), danger: true, separatorBefore: true }
@@ -1152,6 +1153,7 @@ function nodeContextItems(node) {
     const hasMultiple = selectedIds.length > 1
     const items = [
         { id: 'node-open', label: contextMenuLabel('打开/编辑', 'Open / edit') },
+        { id: 'ai-generate', label: contextMenuLabel('使用 AI 生成', 'Generate with AI') },
         { id: 'node-copy', label: contextMenuLabel(hasMultiple ? '复制所选节点' : '复制节点', hasMultiple ? 'Copy selected nodes' : 'Copy node') },
     ]
     items.push(
@@ -1320,6 +1322,11 @@ function handleStageContextMenu(event) {
 function handleContextMenuSelect(action) {
     if (!isContextMenuActionAllowed(action, !props.isReadOnly)) return
     const target = contextMenu.value.target
+    if (action === 'ai-generate' && (target.kind === 'node' || target.kind === 'selection')) {
+        const nodeIds = target.nodeIds.length ? target.nodeIds : target.kind === 'node' ? [target.nodeId] : []
+        if (nodeIds.length) emit('ai-generate', nodeIds)
+        return
+    }
     if (target.kind === 'selection') {
         const selection = { nodeIds: target.nodeIds, edgeIds: target.edgeIds }
         if (action === 'selection-copy') emit('objects-copy', selection)

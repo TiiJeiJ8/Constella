@@ -469,8 +469,8 @@ export function useCanvasRoom(options: UseCanvasRoomOptions) {
     }
 
     async function refreshRoomPermissions() {
-        if (!isRoomReady.value) return
-        await syncRoomState(false)
+        if (!isRoomReady.value) return false
+        return syncRoomState(false)
     }
 
     function handleExit() {

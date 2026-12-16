@@ -29,6 +29,12 @@
 .right-panel.is-mindmap:not(.collapsed) {
     width: 390px;
 }
+.right-panel.ai-expanded:not(.collapsed) {
+    width: min(800px, calc(100vw - 160px));
+}
+.ai-panel-section {
+    padding: 0;
+}
 .collapse-btn-standalone {
     width: 40px;
     height: 64px;

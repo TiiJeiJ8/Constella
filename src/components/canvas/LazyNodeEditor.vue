@@ -1,5 +1,7 @@
 <template>
-    <component v-if="editor" :is="editor" v-bind="$attrs" @close="emit('close')" />
+    <component v-if="editor" :is="editor" v-bind="$attrs" @close="emit('close')">
+        <template #ai><slot name="ai" /></template>
+    </component>
     <Teleport v-else to="body">
         <div class="editor-pending-overlay" role="dialog" aria-modal="true" tabindex="-1" ref="pending" @keydown.esc.prevent="emit('close')" @keydown.tab.prevent="focusPending">
             <div class="editor-pending-card">

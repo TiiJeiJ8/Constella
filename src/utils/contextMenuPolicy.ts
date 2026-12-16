@@ -4,6 +4,7 @@ export interface ContextMenuActionItem {
 }
 
 const WRITE_ACTIONS = new Set([
+    'ai-generate',
     'canvas-create-node',
     'canvas-paste',
     'node-duplicate',

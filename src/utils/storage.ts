@@ -184,6 +184,9 @@ export function getUsername() {
 }
 
 export function setStoredUser(user: Record<string, any> | null) {
+    if (getUserId() && getUserId() !== (user?.id != null ? String(user.id) : '')) {
+        if (typeof window !== 'undefined') window.dispatchEvent(new Event('auth-cleared'))
+    }
     if (!user) {
         localStorage.removeItem(STORAGE_KEYS.user)
         localStorage.removeItem(STORAGE_KEYS.userId)
@@ -203,6 +206,7 @@ export function setStoredUser(user: Record<string, any> | null) {
 }
 
 export function clearAuthStorage() {
+    if (typeof window !== 'undefined') window.dispatchEvent(new Event('auth-cleared'))
     localStorage.removeItem(STORAGE_KEYS.accessToken)
     localStorage.removeItem(STORAGE_KEYS.legacyAccessToken)
     localStorage.removeItem(STORAGE_KEYS.refreshToken)

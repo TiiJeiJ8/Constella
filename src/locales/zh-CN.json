@@ -295,6 +295,7 @@
       "redo": "重做"
     },
     "panels": {
+      "aiGenerate": "使用 AI 生成",
       "layers": "图层",
       "properties": "属性",
       "assets": "资源",

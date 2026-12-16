@@ -295,6 +295,7 @@
       "redo": "Redo"
     },
     "panels": {
+      "aiGenerate": "Generate with AI",
       "layers": "Layers",
       "properties": "Properties",
       "assets": "Assets",

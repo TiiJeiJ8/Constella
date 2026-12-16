@@ -1,5 +1,5 @@
 <template>
-    <div class="right-panel" :class="{ collapsed: isCollapsed, 'is-mindmap': workspaceMode === 'mindmap' }">
+    <div class="right-panel" :class="{ collapsed: isCollapsed, 'is-mindmap': workspaceMode === 'mindmap', 'ai-expanded': activePanel === 'ai' && aiExpanded }">
         <template v-if="isCollapsed">
             <button class="collapse-btn-standalone" @click="$emit('toggle-collapse')" :title="collapseTitle">
                 <svg class="panel-icon small" viewBox="0 0 24 24" aria-hidden="true">
@@ -53,7 +53,8 @@
             <div class="panel-content">
                 <Transition name="panel-content" mode="out-in">
                 <div :key="`${activePanel}-${workspaceMode}`" class="panel-content-surface">
-                <div v-if="activePanel === 'properties'" class="panel-section">
+                <div v-if="activePanel === 'ai'" class="panel-section ai-panel-section"><slot name="ai" /></div>
+                <div v-else-if="activePanel === 'properties'" class="panel-section">
                     <h3 class="section-title">{{ t('canvas.panels.properties') }}</h3>
                     <div class="section-content">
                         <div v-if="!canEditCanvas" class="readonly-banner">{{ propertiesReadOnlyHint }}</div>
@@ -386,6 +387,7 @@ const { t, te, locale } = useI18n()
 
 const props = defineProps({
     activePanel: { type: String, default: 'properties' },
+    aiExpanded: { type: Boolean, default: false },
     workspaceMode: { type: String, default: 'canvas' },
     isCollapsed: { type: Boolean, default: false },
     roomId: { type: String, default: '' },
@@ -411,6 +413,7 @@ const collapseTitle = computed(() => (locale.value === 'zh-CN' ? '切换右侧�
 const propertiesReadOnlyHint = computed(() => (locale.value === 'zh-CN' ? '当前为只读模式，可以查看属性，但不能修改画布内容。' : 'Read-only mode: you can inspect properties, but cannot edit the canvas.'))
 
 const panels = computed(() => [
+    { id: 'ai', label: 'AI', paths: [{ d: 'm12 3 2.4 6.6L21 12l-6.6 2.4L12 21l-2.4-6.6L3 12l6.6-2.4L12 3Z' }] },
     { id: 'properties', label: t('canvas.panels.properties'), paths: [{ d: 'M10.1 3.7h3.8l.55 2.08c.3.09.59.21.87.36l1.97-.92 2.68 2.68-.92 1.97c.15.28.27.57.36.87l2.08.55v3.8l-2.08.55c-.09.3-.21.59-.36.87l.92 1.97-2.68 2.68-1.97-.92c-.28.15-.57.27-.87.36l-.55 2.08h-3.8l-.55-2.08a6.3 6.3 0 0 1-.87-.36l-1.97.92-2.68-2.68.92-1.97a6.3 6.3 0 0 1-.36-.87l-2.08-.55v-3.8l2.08-.55c.09-.3.21-.59.36-.87l-.92-1.97 2.68-2.68 1.97.92c.28-.15.57-.27.87-.36L10.1 3.7Z', strokeWidth: 1.45 }, { d: 'M12 9.3a2.7 2.7 0 1 0 0 5.4 2.7 2.7 0 0 0 0-5.4Z' }] },
     ...(props.workspaceMode === 'mindmap' ? [] : [{ id: 'layers', label: t('canvas.panels.layers'), paths: [{ d: 'M5 7.5h14M5 12h14M5 16.5h14', strokeWidth: 1.9 }, { d: 'M7 5.5h10v4H7z', strokeWidth: 1.4 }, { d: 'M7 10h10v4H7z', strokeWidth: 1.4 }, { d: 'M7 14.5h10v4H7z', strokeWidth: 1.4 }] }]),
     { id: 'assets', label: t('canvas.panels.assets'), paths: [{ d: 'M4.75 5.5h14.5a2.25 2.25 0 0 1 2.25 2.25v8.5a2.25 2.25 0 0 1-2.25 2.25H4.75A2.25 2.25 0 0 1 2.5 16.25v-8.5A2.25 2.25 0 0 1 4.75 5.5Z' }, { d: 'm6.5 15 3.4-3.4 2.4 2.4 2.5-2.5L18 14.7', strokeWidth: 1.7 }], circles: [{ cx: 9, cy: 9, r: 1.2 }] },

@@ -6,11 +6,17 @@ const root = path.resolve(__dirname, '..')
 const source = fs.readFileSync(path.join(root, 'src/plugins/register.ts'), 'utf8')
 const glob = "import.meta.glob<any>('./**/index.ts', { eager: true })"
 assert.ok(source.includes(glob), 'Registration discovery seam changed')
-const code = ts.transpileModule(source.replace(glob, '__builtinModules'), {
+const aiGlob = "import.meta.glob('./**/ai.ts')"
+assert.ok(source.includes(aiGlob), 'Built-in AI adapter discovery seam changed')
+const code = ts.transpileModule(source.replace(glob, '__builtinModules').replace(aiGlob, '__aiModules'), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 }
 }).outputText
 const checks = []
 function fixture() {
+    const aiRegistry = {}
+    vm.runInNewContext(ts.transpileModule(fs.readFileSync(path.join(root, 'src/plugins/aiRegistry.ts'), 'utf8'), {
+        compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 }
+    }).outputText, { exports: aiRegistry })
     let release, reject, calls = 0, active = 0, maximum = 0, watchers = 0
     const catalogues = [], kinds = new Map()
     const registry = {
@@ -35,6 +41,7 @@ function fixture() {
         '@/locales': { i18n: { global: { t: key => key, mergeLocaleMessage() {} } } },
         '@/utils/useToast': { useToast: () => ({ info() {}, error() {} }) },
         './index': { pluginRegistry: registry }, './installed': installed,
+        './aiRegistry': aiRegistry,
         './runtime': {
             registerDevelopmentPluginsRuntime: async () => {}, registerInstalledPluginsRuntime: async () => {},
             releasePluginResources: async () => { assert.equal(kinds.size, 0) }
@@ -44,7 +51,8 @@ function fixture() {
     vm.runInNewContext(code, {
         exports, require(name) { assert.ok(modules[name], `Unexpected dependency ${name}`); return modules[name] },
         console: { log() {} }, localStorage: { getItem: () => '{}' },
-        __builtinModules: { './blank/index.ts': { pluginPlugin: { meta: { kind: 'blank' } } } }
+        __builtinModules: { './blank/index.ts': { pluginPlugin: { meta: { kind: 'blank' } } } },
+        __aiModules: {}
     }, { filename: 'actual-register.ts' })
     return { ...exports, catalogues, kinds, stats: () => ({ calls, active, maximum, watchers }) }
 }

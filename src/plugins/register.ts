@@ -8,6 +8,7 @@ import {
     subscribeDevelopmentPluginChanges
 } from './installed'
 import { registerDevelopmentPluginsRuntime, registerInstalledPluginsRuntime, releasePluginResources } from './runtime'
+import { configureBuiltinAiAdapters, type BuiltinAiAdapterEntry } from './aiRegistry'
 
 let hasRegistered = false
 let registrationPromise: Promise<void> | null = null
@@ -44,6 +45,8 @@ async function performPluginRegistration() {
     pluginRegistry.clearPluginDiagnostics()
 
     const pluginModules = import.meta.glob<any>('./**/index.ts', { eager: true })
+    const aiModules = import.meta.glob('./**/ai.ts')
+    const aiEntries: BuiltinAiAdapterEntry[] = []
     const builtinKinds: string[] = []
 
     for (const [modulePath, module] of Object.entries(pluginModules)) {
@@ -57,9 +60,12 @@ async function performPluginRegistration() {
         registerPluginI18n(module.pluginI18n)
         pluginRegistry.register(module.pluginPlugin)
         builtinKinds.push(module.pluginPlugin.meta.kind)
+        const loadAi = aiModules[modulePath.replace(/index\.ts$/, 'ai.ts')]
+        if (loadAi) aiEntries.push({ kind: module.pluginPlugin.meta.kind, load: loadAi })
     }
 
     pluginRegistry.setBuiltinKinds(builtinKinds)
+    configureBuiltinAiAdapters(aiEntries)
 
     const blankPlugin = pluginRegistry.get('blank')
     if (blankPlugin) {
@@ -98,6 +104,7 @@ export function reloadPlugins(): Promise<void> {
     if (reloadPromise) return reloadPromise
     reloadPromise = (registrationPromise || Promise.resolve()).catch(() => undefined).then(async () => {
         pluginRegistry.clear()
+        configureBuiltinAiAdapters([])
         hasRegistered = false
         await releasePluginResources()
         await performPluginRegistration()

@@ -1,0 +1,604 @@
+import { reactive, readonly, ref } from 'vue'
+import { collectMaterials } from './materials'
+import {
+    loadBuiltinAiAdapter,
+    type AiTextRange,
+    type NodeAiAdapter
+} from '../../plugins/aiRegistry'
+import { createDraftStream, type DraftSnapshot } from './draftStream'
+import { consumeChatStream } from './chatStream'
+import { builtinAiTemplates, createAiTemplateLibrary, type AiTemplateLibrary } from './templates'
+import {
+    prepareGeneration,
+    simulationModels,
+    type DraftFormat,
+    type GenerationInput,
+    type PreparedGeneration
+} from './request'
+
+export interface AiGraphNode {
+    id: string
+    kind: string
+    document: string
+}
+export interface AiGraphEdge {
+    id: string
+    sourceId: string
+    targetId: string
+    relationKind?: unknown
+    startArrow?: unknown
+    endArrow?: unknown
+    label?: string
+}
+export interface AiGraphSnapshot {
+    nodes: AiGraphNode[]
+    edges: AiGraphEdge[]
+    generation?: object
+}
+export interface AiSelection {
+    nodeId: string
+    range?: AiTextRange
+}
+export interface AiChatTransport {
+    stream(request: PreparedGeneration, signal: AbortSignal): AsyncIterable<Uint8Array>
+}
+export interface AiTaskPreview {
+    version: number
+    request: PreparedGeneration
+    collection: ReturnType<typeof collectMaterials>
+}
+export interface AiWorkspaceTask {
+    id: string
+    roomId: string
+    origin: 'canvas' | 'editor'
+    selections: AiSelection[]
+    format: DraftFormat
+    taskText: string
+    modelId: string
+    preview: AiTaskPreview | null
+    draft: DraftSnapshot | null
+    phase: 'preparing' | 'ready' | 'stale' | 'running' | 'complete' | 'stopped' | 'failed'
+    error: string
+    sourceChangedAfterSend: boolean
+    generatedCount: number
+    focusNodeId?: string
+    locked: boolean
+    confirmationPending: boolean
+}
+export interface AiWorkspaceOptions {
+    roomId: string
+    readGraph: () => AiGraphSnapshot
+    canGenerate: () => boolean
+    checkAccess: () => Promise<boolean>
+    loadAdapter?: (kind: string) => Promise<{ adapter: NodeAiAdapter } | { reason: string }>
+    transport?: AiChatTransport
+    templateLibrary?: AiTemplateLibrary
+}
+function makeSimulation(): AiChatTransport {
+    const encoder = new TextEncoder()
+    return {
+        async *stream(request, signal) {
+            const userMessage = request.messages.find((message) => message.role === 'user')
+            const input = userMessage ? (JSON.parse(userMessage.content) as GenerationInput) : null
+            const content = JSON.stringify({
+                body: `[本地模拟结果 / Local simulation]\n${input?.materials.map((material, index) => `${index + 1}. ${material.text}`).join('\n') || ''}`
+            })
+            const events = [
+                `data: ${JSON.stringify({ choices: [{ index: 0, delta: { content: content.slice(0, 17) }, finish_reason: null }] })}\n\n`,
+                `data: ${JSON.stringify({ choices: [{ index: 0, delta: { content: content.slice(17) }, finish_reason: 'stop' }] })}\n\n`,
+                'data: [DONE]\n\n'
+            ]
+            for (const event of events) {
+                if (signal.aborted) return
+                const bytes = encoder.encode(event)
+                for (let offset = 0; offset < bytes.length; offset += 9) {
+                    if (signal.aborted) return
+                    yield bytes.slice(offset, offset + 9)
+                    await new Promise((resolve) => setTimeout(resolve, 6))
+                }
+            }
+        }
+    }
+}
+function createId(): string {
+    return (
+        globalThis.crypto?.randomUUID?.() ||
+        `ai-${Date.now()}-${Math.random().toString(16).slice(2)}`
+    )
+}
+
+export function createAiWorkspace(options: AiWorkspaceOptions) {
+    const tasks = ref<AiWorkspaceTask[]>([]),
+        activeTaskId = ref<string | null>(null)
+    const templates = options.templateLibrary || createAiTemplateLibrary(false)
+    const inFlight = new Map<string, symbol>()
+    const confirming = new Map<string, symbol>()
+    const running = new Map<
+        string,
+        { controller: AbortController; stream: ReturnType<typeof createDraftStream>; token: symbol }
+    >()
+    const consumed = new Set<number>(),
+        revisions = new Map<string, number>(),
+        adapterCache = new Map<string, NodeAiAdapter>()
+    const generations = new Map<number, object | undefined>()
+    const sentPreviews = new Map<string, AiTaskPreview>()
+    const loadAdapter = options.loadAdapter || loadBuiltinAiAdapter,
+        transport = options.transport || makeSimulation()
+    let previewVersion = 0
+    const getTask = (id: string) => tasks.value.find((task) => task.id === id)
+    const activeTask = () => getTask(activeTaskId.value || '') || null
+
+    async function loadAdapters(selections: AiSelection[]) {
+        const graph = options.readGraph()
+        const pairs = await Promise.all(
+            [
+                ...new Set(
+                    selections
+                        .map(
+                            (selection) =>
+                                graph.nodes.find((node) => node.id === selection.nodeId)?.kind
+                        )
+                        .filter((kind): kind is string => Boolean(kind))
+                )
+            ].map(async (kind) => [kind, await loadAdapter(kind)] as const)
+        )
+        const adapters = new Map<string, NodeAiAdapter>()
+        for (const [kind, result] of pairs) {
+            if ('adapter' in result) {
+                adapters.set(kind, result.adapter)
+                adapterCache.set(kind, result.adapter)
+            } else adapterCache.delete(kind)
+        }
+        return adapters
+    }
+    function collectNow(task: AiWorkspaceTask, adapters: Map<string, NodeAiAdapter>) {
+        const graph = options.readGraph()
+        const collection = collectMaterials(
+            task.selections,
+            graph.nodes,
+            graph.edges,
+            adapters,
+            task.focusNodeId
+        )
+        return { graph, collection }
+    }
+
+    async function refresh(taskId: string): Promise<AiTaskPreview | null> {
+        const task = getTask(taskId)
+        if (
+            !task ||
+            task.phase === 'running' ||
+            confirming.has(taskId) ||
+            task.locked ||
+            !options.canGenerate()
+        )
+            return task?.preview || null
+        const revision = (revisions.get(taskId) || 0) + 1
+        revisions.set(taskId, revision)
+        task.preview = null
+        task.phase = 'preparing'
+        task.error = ''
+        try {
+            const adapters = await loadAdapters(task.selections)
+            if (
+                getTask(taskId) !== task ||
+                revisions.get(taskId) !== revision ||
+                task.locked ||
+                !options.canGenerate()
+            )
+                return null
+            const { graph, collection } = collectNow(task, adapters)
+            if (
+                task.selections.some(
+                    (selection) =>
+                        selection.range &&
+                        collection.excluded.some((item) => item.nodeId === selection.nodeId)
+                )
+            )
+                throw Error('selection-invalid')
+            if (!collection.materials.length)
+                throw Error(
+                    collection.excluded.map((item) => item.reason).join('; ') ||
+                        'Choose at least one supported Text or Markdown source.'
+                )
+            const model =
+                simulationModels.find((item) => item.model === task.modelId) || simulationModels[0]!
+            const input: GenerationInput = {
+                task: task.taskText.trim(),
+                format: task.format,
+                materials: collection.materials.map(({ ref, text }) => ({ ref, text })),
+                relations: collection.relations.map(({ from, to, kind, label }) => ({
+                    from,
+                    to,
+                    kind,
+                    ...(label ? { label } : {})
+                })),
+                ...(collection.focusRef === undefined ? {} : { focusRef: collection.focusRef })
+            }
+            const request = prepareGeneration(input, model)
+            generations.set(++previewVersion, graph.generation)
+            task.preview = { version: previewVersion, request, collection }
+            task.phase = 'ready'
+            return task.preview
+        } catch (error) {
+            if (getTask(taskId) !== task || revisions.get(taskId) !== revision) return null
+            task.preview = null
+            task.phase = 'failed'
+            task.error = error instanceof Error ? error.message : String(error)
+            return null
+        }
+    }
+
+    async function createTask(
+        selections: AiSelection[],
+        origin: AiWorkspaceTask['origin'],
+        initial: { task?: string; format?: DraftFormat } = {}
+    ): Promise<string | null> {
+        if (!options.canGenerate()) return null
+        const task: AiWorkspaceTask = reactive({
+            id: createId(),
+            roomId: options.roomId,
+            origin,
+            selections: selections.map((item) => ({
+                ...item,
+                ...(item.range ? { range: { ...item.range } } : {})
+            })),
+            format: initial.format || 'markdown',
+            taskText: initial.task || builtinAiTemplates[0]!.task,
+            modelId: simulationModels[0]!.model,
+            preview: null,
+            draft: null,
+            phase: 'preparing',
+            error: '',
+            sourceChangedAfterSend: false,
+            generatedCount: 0,
+            locked: false,
+            confirmationPending: false
+        })
+        tasks.value = [...tasks.value, task]
+        activeTaskId.value = task.id
+        await refresh(task.id)
+        return task.id
+    }
+
+    async function confirm(taskId: string, version: number): Promise<void> {
+        const task = getTask(taskId),
+            preview = task?.preview
+        if (
+            !task ||
+            task.locked ||
+            !preview ||
+            preview.version !== version ||
+            task.phase !== 'ready' ||
+            consumed.has(version) ||
+            inFlight.has(task.roomId)
+        )
+            return
+        const token = Symbol(taskId)
+        const revision = revisions.get(taskId)
+        inFlight.set(task.roomId, token)
+        confirming.set(taskId, token)
+        consumed.add(version)
+        task.confirmationPending = true
+        task.phase = 'preparing'
+        try {
+            if (!options.canGenerate() || !(await options.checkAccess()))
+                throw Error('permission-unavailable')
+            if (
+                inFlight.get(task.roomId) !== token ||
+                getTask(taskId) !== task ||
+                revisions.get(taskId) !== revision ||
+                task.preview !== preview
+            )
+                return
+            const adapters = await loadAdapters(task.selections)
+            if (
+                inFlight.get(task.roomId) !== token ||
+                getTask(taskId) !== task ||
+                revisions.get(taskId) !== revision ||
+                task.preview !== preview
+            )
+                return
+            const latest = collectNow(task, adapters)
+            if (
+                latest.graph.generation !== generations.get(version) ||
+                latest.collection.fingerprint !== preview.collection.fingerprint
+            ) {
+                task.phase = 'stale'
+                task.preview = null
+                task.error = 'source-changed'
+                return
+            }
+            if (!options.canGenerate() || !(await options.checkAccess()) || !options.canGenerate())
+                throw Error('permission-unavailable')
+            if (
+                inFlight.get(task.roomId) !== token ||
+                getTask(taskId) !== task ||
+                revisions.get(taskId) !== revision ||
+                task.preview !== preview
+            )
+                return
+            const finalMaterials = collectNow(task, adapters)
+            if (
+                finalMaterials.graph.generation !== generations.get(version) ||
+                finalMaterials.collection.fingerprint !== preview.collection.fingerprint
+            ) {
+                task.phase = 'stale'
+                task.preview = null
+                task.error = 'source-changed'
+                return
+            }
+            if (preview.request.usage.overLimit) {
+                task.phase = 'failed'
+                task.error = 'context-limit'
+                return
+            }
+            const controller = new AbortController(),
+                stream = createDraftStream(task.format)
+            task.confirmationPending = false
+            sentPreviews.set(taskId, preview)
+            running.set(task.id, { controller, stream, token })
+            task.phase = 'running'
+            task.draft = null
+            task.sourceChangedAfterSend = false
+            task.generatedCount++
+            const result = await consumeChatStream(
+                transport.stream(preview.request, controller.signal),
+                stream,
+                controller.signal,
+                (snapshot) => {
+                    if (
+                        running.get(task.id)?.token === token &&
+                        getTask(taskId) === task &&
+                        !task.locked
+                    )
+                        task.draft = snapshot
+                }
+            )
+            if (running.get(task.id)?.token !== token || getTask(taskId) !== task || task.locked)
+                return
+            task.draft = result
+            task.phase =
+                task.draft.status === 'complete' || task.draft.status === 'unsupported-markdown'
+                    ? 'complete'
+                    : task.draft.status === 'incomplete'
+                      ? 'stopped'
+                      : 'failed'
+            const latestResult = collectNow(task, adapterCache)
+            task.sourceChangedAfterSend =
+                latestResult.graph.generation !== generations.get(version) ||
+                latestResult.collection.fingerprint !== preview.collection.fingerprint
+        } catch (error) {
+            if (inFlight.get(task.roomId) === token && getTask(taskId) === task && !task.locked) {
+                task.phase = 'failed'
+                task.error = error instanceof Error ? error.message : String(error)
+            }
+        } finally {
+            if (running.get(taskId)?.token === token) running.delete(taskId)
+            if (confirming.get(taskId) === token) {
+                confirming.delete(taskId)
+                task.confirmationPending = false
+            }
+            if (inFlight.get(task.roomId) === token) inFlight.delete(task.roomId)
+        }
+    }
+
+    function stop(taskId: string): void {
+        const task = getTask(taskId)
+        if (!task) return
+        const operation = running.get(taskId)
+        if (operation) {
+            task.draft = operation.stream.settle('stopped')
+            operation.controller.abort('user-stopped')
+            running.delete(taskId)
+        }
+        if (task.phase !== 'running' && task.phase !== 'preparing' && !confirming.has(taskId))
+            return
+        revisions.set(taskId, (revisions.get(taskId) || 0) + 1)
+        const token = confirming.get(taskId)
+        if (token && inFlight.get(task.roomId) === token) inFlight.delete(task.roomId)
+        confirming.delete(taskId)
+        task.confirmationPending = false
+        task.phase = 'stopped'
+        task.error = ''
+    }
+    function editable(task: AiWorkspaceTask | undefined): task is AiWorkspaceTask {
+        return (
+            !!task &&
+            !task.locked &&
+            task.phase !== 'running' &&
+            !confirming.has(task.id) &&
+            options.canGenerate()
+        )
+    }
+    function invalidate(task: AiWorkspaceTask): void {
+        const needsSourceReview = task.phase === 'stale'
+        revisions.set(task.id, (revisions.get(task.id) || 0) + 1)
+        task.preview = null
+        task.phase = needsSourceReview ? 'stale' : 'ready'
+        if (!needsSourceReview) void refresh(task.id)
+    }
+    function applyTemplate(taskId: string, taskText: string): void {
+        const task = getTask(taskId)
+        if (editable(task)) {
+            task.taskText = taskText
+            invalidate(task)
+        }
+    }
+    function updateFormat(taskId: string, format: DraftFormat): void {
+        const task = getTask(taskId)
+        if (editable(task)) {
+            task.format = format
+            invalidate(task)
+        }
+    }
+    function updateModel(taskId: string, modelId: string): void {
+        const task = getTask(taskId)
+        if (editable(task) && simulationModels.some((model) => model.model === modelId)) {
+            task.modelId = modelId
+            invalidate(task)
+        }
+    }
+    function addSelections(taskId: string, selections: AiSelection[], replace = false): void {
+        const task = getTask(taskId)
+        if (!editable(task)) return
+        const next = replace ? [] : [...task.selections]
+        for (const selection of selections)
+            if (!next.some((item) => item.nodeId === selection.nodeId))
+                next.push({
+                    ...selection,
+                    ...(selection.range ? { range: { ...selection.range } } : {})
+                })
+        task.selections = next
+        if (!next.some((item) => item.nodeId === task.focusNodeId)) task.focusNodeId = undefined
+        invalidate(task)
+    }
+    function removeSelection(taskId: string, nodeId: string): void {
+        const task = getTask(taskId)
+        if (!editable(task)) return
+        task.selections = task.selections.filter((selection) => selection.nodeId !== nodeId)
+        if (task.focusNodeId === nodeId) task.focusNodeId = undefined
+        invalidate(task)
+    }
+    function markSourceChanged(taskId: string): void {
+        const task = getTask(taskId)
+        if (!task) return
+        if (task.phase === 'running') task.sourceChangedAfterSend = true
+        else if (task.preview) {
+            task.phase = 'stale'
+            task.error = 'source-changed'
+        }
+    }
+    function stopAndLock(): void {
+        for (const task of tasks.value) {
+            task.locked = true
+            stop(task.id)
+            revisions.set(task.id, (revisions.get(task.id) || 0) + 1)
+            task.preview = null
+            task.phase = 'failed'
+            task.error = 'permission-unavailable'
+        }
+    }
+    function unlock(): void {
+        if (!options.canGenerate()) return
+        for (const task of tasks.value)
+            if (task.locked) {
+                task.locked = false
+                task.error = ''
+                task.phase = task.draft ? 'stopped' : 'ready'
+            }
+        checkSources()
+    }
+    function discard(taskId: string): void {
+        const task = getTask(taskId)
+        stop(taskId)
+        if (task?.preview) generations.delete(task.preview.version)
+        const sent = sentPreviews.get(taskId)
+        if (sent) generations.delete(sent.version)
+        sentPreviews.delete(taskId)
+        tasks.value = tasks.value.filter((item) => item.id !== taskId)
+        revisions.delete(taskId)
+        if (activeTaskId.value === taskId)
+            activeTaskId.value = tasks.value[tasks.value.length - 1]?.id || null
+    }
+    function savePersonalTemplate(name: string, task: string): boolean {
+        return templates.save(name, task)
+    }
+    function deletePersonalTemplate(index: number): void {
+        templates.remove(index)
+    }
+    function selectTask(id: string): void {
+        if (getTask(id)) activeTaskId.value = id
+    }
+    function setFocus(taskId: string, nodeId?: string): void {
+        const task = getTask(taskId)
+        if (!editable(task)) return
+        task.focusNodeId =
+            nodeId && task.selections.some((item) => item.nodeId === nodeId) ? nodeId : undefined
+        invalidate(task)
+    }
+    function useWholeSource(taskId: string, nodeId: string): void {
+        const task = getTask(taskId)
+        if (!editable(task)) return
+        task.selections = task.selections.map((item) =>
+            item.nodeId === nodeId ? { nodeId } : item
+        )
+        invalidate(task)
+    }
+    function useSourceSelection(taskId: string, selection: AiSelection): void {
+        const task = getTask(taskId)
+        if (!editable(task)) return
+        const captured = {
+            ...selection,
+            ...(selection.range ? { range: { ...selection.range } } : {})
+        }
+        const index = task.selections.findIndex((item) => item.nodeId === selection.nodeId)
+        if (index >= 0) task.selections[index] = captured
+        else task.selections.push(captured)
+        invalidate(task)
+    }
+    function checkSources(): void {
+        for (const task of tasks.value) {
+            if (task.locked) continue
+            const sent = sentPreviews.get(task.id)
+            const preview = task.phase === 'running' || task.draft ? sent : task.preview
+            if (!preview) continue
+            const latest = collectNow(task, adapterCache)
+            const changed =
+                latest.graph.generation !== generations.get(preview.version) ||
+                latest.collection.fingerprint !== preview.collection.fingerprint
+            if (task.phase === 'running' || task.draft) task.sourceChangedAfterSend = changed
+            if (task.phase !== 'running' && task.preview && !consumed.has(task.preview.version)) {
+                const current = collectNow(task, adapterCache)
+                if (
+                    current.graph.generation !== generations.get(task.preview.version) ||
+                    current.collection.fingerprint !== task.preview.collection.fingerprint
+                )
+                    markSourceChanged(task.id)
+            }
+        }
+    }
+
+    return {
+        tasks: readonly(tasks),
+        activeTaskId: readonly(activeTaskId),
+        personalTemplates: templates.templates,
+        canSavePersonalTemplates: templates.enabled,
+        builtinTemplates: builtinAiTemplates,
+        models: simulationModels,
+        activeTask,
+        getTask,
+        createTask,
+        refresh,
+        confirm,
+        stop,
+        applyTemplate,
+        updateFormat,
+        updateModel,
+        addSelections,
+        removeSelection,
+        markSourceChanged,
+        checkSources,
+        stopAndLock,
+        unlock,
+        discard,
+        selectTask,
+        setFocus,
+        useWholeSource,
+        useSourceSelection,
+        savePersonalTemplate,
+        deletePersonalTemplate,
+        dispose() {
+            for (const task of [...tasks.value]) discard(task.id)
+            activeTaskId.value = null
+            generations.clear()
+            sentPreviews.clear()
+            consumed.clear()
+            inFlight.clear()
+            confirming.clear()
+            adapterCache.clear()
+        }
+    }
+}
+
+export const createDefaultAiChatTransport = makeSimulation

@@ -236,6 +236,8 @@ async function checkParent() {
     const nodes = ref([])
     const stagePosition = ref({ x: 0, y: 0 })
     const stageScale = ref(1)
+    const aiWorkspace = { checkSources() {}, dispose() {} }
+    const clearAiSession = () => {}
     const dependencies = {
         ref, watch, onMounted, onUnmounted, nextTick,
         ...placement,
@@ -243,6 +245,7 @@ async function checkParent() {
         appPreferences: ref({ defaultFormat: 'markdown' }), mindmapSeeds: ref(new Map()), isDark: ref(false),
         yjs: { doc: { transact: action => action() } },
         yjsNodes: { createNode: node => nodes.value.push(node) }, yjsEdges: { createEdge() {} },
+        aiWorkspace, aiObservedDoc: null, clearAiSession,
         handleMindmapSelect() {}, t: key => key, DEFAULT_CANVAS_EDGE_COLOR: '#000000',
         handleSettingsUpdated() {}, readCanvasAppPreferences: () => ({ defaultFormat: 'markdown' }),
         scheduleMarkdownEditorWarmup() {}, updateTheme() {},
@@ -251,6 +254,7 @@ async function checkParent() {
     const app = renderer.createApp({ setup() { state = loadParentLifecycle(dependencies); return () => null } })
     app.mount({ children: [] })
     await nextTick()
+    assert.ok(listeners.get('auth-cleared')?.has(clearAiSession), 'parent lifecycle registers AI session cleanup')
     assert.deepEqual(state.canvasAreaSize.value, { width: 0, height: 0 }, 'loading room initially has no measured stage')
     const area = Vue.markRaw(new TestElement('div', 1000, 700))
     state.canvasAreaRef.value = area
@@ -290,6 +294,7 @@ async function checkParent() {
     const replacementObserver = observers.find(item => item.targets.has(replacement))
     assert.ok(replacementObserver)
     app.unmount()
+    assert.ok(!listeners.get('auth-cleared')?.has(clearAiSession), 'parent lifecycle removes AI session cleanup on unmount')
     assert.equal(replacementObserver.targets.size, 0, 'unmount detaches the current canvas area observer')
 }
 

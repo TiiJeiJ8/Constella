@@ -91,7 +91,7 @@
                             :yjs-edges="canvasEdges"
                             :remote-cursors="canvasCollaborators"
                             :show-remote-cursors="appPreferences.showCursors"
-                            :is-editor-open="!!editingNode || !!editingCustomNode || !!activeImage || isEdgeLabelDialogOpen"
+                            :is-editor-open="(!!editingNode && !editorAiSuspended) || !!editingCustomNode || !!activeImage || isEdgeLabelDialogOpen"
                             :is-read-only="!canEditCanvas"
                             :hover-preview-enabled="workspaceMode === 'canvas' && hoverPreviewAllowed"
                             @zoom-change="handleZoomChange"
@@ -101,6 +101,7 @@
                             @node-delete="handleNodeDelete"
                             @node-create="handleNodeCreate"
                             @node-dblclick="handleNodeDblClick"
+                            @ai-generate="handleCanvasAiRequest"
                             @nodes-copy="handleNodesCopy"
                             @nodes-duplicate="handleNodesDuplicate"
                             @objects-copy="handleObjectsCopy"
@@ -167,12 +168,13 @@
                         :view-settings="mindmapSettings"
                         :remote-users="appPreferences.showCursors ? remoteCursors : []"
                         :read-only="!canEditCanvas"
-                        :is-editor-open="!!editingNode || !!editingCustomNode || !!activeImage || isEdgeLabelDialogOpen"
+                        :is-editor-open="(!!editingNode && !editorAiSuspended) || !!editingCustomNode || !!activeImage || isEdgeLabelDialogOpen"
                         :hover-preview-enabled="workspaceMode === 'mindmap' && hoverPreviewAllowed"
                         @tool-change="handleMindmapToolChange"
                         @relation-kind-change="handleMindmapRelationKindChange"
                         @select="handleMindmapSelect"
                         @open-node="handleNodeDblClick"
+                        @ai-generate="handleCanvasAiRequest"
                         @add-root="handleMindmapAddRoot"
                         @add-child="handleMindmapAddChild"
                         @create-relation="handleMindmapCreateRelation"
@@ -214,11 +216,18 @@
             :show-remote-cursors="appPreferences.showCursors"
             :can-upload-assets="canUploadAssets"
             :upload-asset="uploadMarkdownAsset"
+            :ai-enabled="canUseAi"
+            :suspended="editorAiSuspended"
+            @ai-request="handleEditorAiRequest"
             @update="handleContentUpdate"
             @selection-change="handleTextSelectionChange"
             @jump-to-node="handleJumpToNode"
             @close="handleCloseEditor"
-        />
+        >
+            <template #ai>
+                <AiWorkspacePane v-if="editorAiVisible" :workspace="aiWorkspace" compact :can-generate="canUseAi" :selected-node-ids="selectedNodeIdList" @expand="expandAiWorkspace" @close="closeEditorAi" @edit-source="editAiSource" />
+            </template>
+        </LazyNodeEditor>
 
         <LazyNodeEditor
             kind="text"
@@ -228,10 +237,17 @@
             :read-only="!canEditCanvas"
             :spell-check="appPreferences.spellCheck"
             :show-remote-cursors="appPreferences.showCursors"
+            :ai-enabled="canUseAi"
+            :suspended="editorAiSuspended"
+            @ai-request="handleEditorAiRequest"
             @update="handleContentUpdate"
             @selection-change="handleTextSelectionChange"
             @close="handleCloseEditor"
-        />
+        >
+            <template #ai>
+                <AiWorkspacePane v-if="editorAiVisible" :workspace="aiWorkspace" compact :can-generate="canUseAi" :selected-node-ids="selectedNodeIdList" @expand="expandAiWorkspace" @close="closeEditorAi" @edit-source="editAiSource" />
+            </template>
+        </LazyNodeEditor>
 
         <component
             v-if="isRoomReady && editingCustomNode && editingCustomPlugin?.editor"
@@ -279,6 +295,7 @@
 
         <RightPanel
             v-if="isRoomReady"
+            :ai-expanded="aiExpanded"
             :active-panel="activePanel"
             :workspace-mode="workspaceMode"
             :is-collapsed="isPanelCollapsed"
@@ -317,7 +334,11 @@
             @snapshot-retry="loadSnapshots"
             @mindmap-setting-change="handleMindmapSettingChange($event.key, $event.value)"
             @mindmap-settings-reset="resetMindmapSettings"
-        />
+        >
+            <template #ai>
+                <AiWorkspacePane v-if="!editorAiVisible" :workspace="aiWorkspace" :can-generate="canUseAi" :selected-node-ids="selectedNodeIdList" :expanded="aiExpanded" :can-return-to-editor="editorAiSuspended && !!editingNode" @expand="expandAiWorkspace" @collapse="aiExpanded = false" @return-to-editor="returnToAiEditor" @close="activePanel = 'properties'" @edit-source="editAiSource" />
+            </template>
+        </RightPanel>
 
         <StatusBar
             v-if="isRoomReady"
@@ -352,7 +373,8 @@
 </template>
 
 <script setup lang="ts">
-import { computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, inject, nextTick, onMounted, onUnmounted, ref, watch, type Slot } from 'vue'
+import * as Y from 'yjs'
 import { useI18n } from 'vue-i18n'
 import { pluginCatalogVersion, pluginRegistry } from '@/plugins'
 import { useCanvasAssets, withCurrentImageAsset } from '@/composables/useCanvasAssets'
@@ -364,7 +386,7 @@ import { useCanvasShortcuts } from '@/composables/useCanvasShortcuts'
 import { useToast } from '@/utils/useToast'
 import CanvasTopBar from '@/components/canvas/CanvasTopBar.vue'
 import Toolbox from '@/components/canvas/Toolbox.vue'
-import RightPanel from '@/components/canvas/RightPanel.vue'
+import RightPanelComponent from '@/components/canvas/RightPanel.vue'
 import StatusBar from '@/components/canvas/StatusBar.vue'
 import CanvasStage from '@/components/canvas/CanvasStage.vue'
 import LocalCollaborationConflictDialog from '@/components/canvas/LocalCollaborationConflictDialog.vue'
@@ -388,6 +410,9 @@ import { filterMembersByViewMode } from '@/utils/collaborationPresence'
 import { createsMindmapParentChildCycle, hasDuplicateMindmapRelation, resolveMindmapRelation } from '@/features/mindmap/relationRules'
 import { useMindmapViewSettings } from '@/features/mindmap/useMindmapViewSettings'
 import type { MindmapGraphLink, MindmapGraphNode, MindmapTool } from '@/features/mindmap/types'
+import AiWorkspacePane from '@/features/ai/AiWorkspacePane.vue'
+import { createAiWorkspace, type AiChatTransport, type AiGraphSnapshot, type AiSelection } from '@/features/ai/workspace'
+import { getAiSessionTemplates } from '@/features/ai/templates'
 
 const props = defineProps({
     roomId: {
@@ -395,6 +420,7 @@ const props = defineProps({
         required: true
     }
 })
+const RightPanel = RightPanelComponent as new () => Omit<InstanceType<typeof RightPanelComponent>, '$slots'> & { $slots: { ai?: Slot } }
 
 const emit = defineEmits(['navigate'])
 const { t } = useI18n()
@@ -722,6 +748,123 @@ const {
     canvasStageRef,
     yjsEdges
 })
+
+const editorAiSuspended = ref(false)
+const editorAiOpen = ref(false)
+const aiExpanded = ref(false)
+const aiSessionValid = ref(true)
+const editorAiVisible = computed(() => editorAiOpen.value && !!editingNodeId.value && !editorAiSuspended.value)
+const canUseAi = computed(() => aiSessionValid.value && isRoomReady.value && canEditCanvas.value && !localConflict.value)
+let selectingAiSource: { taskId: string; nodeId: string } | null = null
+function aiSessionScope(): string | null {
+    const userId = getUserId()
+    return userId ? JSON.stringify([localStorage.getItem('serverUrl') || window.location.origin, userId]) : null
+}
+const originalAiScope = aiSessionScope()
+function readAiField(value: unknown, key: string): unknown {
+    return value instanceof Y.Map ? value.get(key) : value && typeof value === 'object' ? (value as Record<string, unknown>)[key] : undefined
+}
+function readAiGraph(): AiGraphSnapshot {
+    const doc = yjs.doc
+    return {
+        generation: doc,
+        nodes: [...doc.getMap('nodes').entries()].map(([id, value]) => {
+            const content = readAiField(value, 'content')
+            const text = readAiField(value, 'contentText')
+            const kind = readAiField(content, 'kind')
+            const legacyText = readAiField(content, 'data')
+            return { id, kind: typeof kind === 'string' ? kind : '', document: text instanceof Y.Text ? text.toString() : typeof legacyText === 'string' ? legacyText : '' }
+        }),
+        edges: [...doc.getMap('edges').entries()].map(([id, value]) => {
+            const label = readAiField(value, 'label')
+            return {
+                id, sourceId: String(readAiField(value, 'sourceId') || ''), targetId: String(readAiField(value, 'targetId') || ''),
+                relationKind: readAiField(value, 'relationKind'), startArrow: readAiField(value, 'startArrow'), endArrow: readAiField(value, 'endArrow'),
+                ...(typeof label === 'string' ? { label } : {})
+            }
+        })
+    }
+}
+const aiWorkspace = createAiWorkspace({
+    roomId: props.roomId,
+    readGraph: readAiGraph,
+    canGenerate: () => canUseAi.value && originalAiScope === aiSessionScope(),
+    checkAccess: async () => {
+        const verified = await refreshRoomPermissions()
+        return verified === true && canUseAi.value && originalAiScope === aiSessionScope()
+    },
+    templateLibrary: getAiSessionTemplates(originalAiScope),
+    transport: inject<AiChatTransport | undefined>('ai-chat-transport', undefined)
+})
+function showAiPanel(): void {
+    activePanel.value = 'ai'
+    isPanelCollapsed.value = false
+}
+async function handleCanvasAiRequest(nodeIds: string[]): Promise<void> {
+    if (!canUseAi.value) return
+    await aiWorkspace.createTask(nodeIds.map(nodeId => ({ nodeId })), 'canvas')
+    editorAiOpen.value = false
+    if (editingNodeId.value) editorAiSuspended.value = true
+    showAiPanel()
+}
+async function handleEditorAiRequest(payload: { nodeId: string; kind: string; scope: 'document' | 'selection'; document: string; start: number; end: number }): Promise<void> {
+    if (!canUseAi.value || editingNodeId.value !== payload.nodeId) return
+    const node = readAiGraph().nodes.find(item => item.id === payload.nodeId)
+    if (!node || node.kind !== payload.kind || node.document !== payload.document) return
+    const selection: AiSelection = { nodeId: payload.nodeId, ...(payload.scope === 'selection' ? { range: { document: payload.document, start: payload.start, end: payload.end } } : {}) }
+    if (selectingAiSource?.nodeId === payload.nodeId && aiWorkspace.getTask(selectingAiSource.taskId)) {
+        aiWorkspace.useSourceSelection(selectingAiSource.taskId, selection)
+        aiWorkspace.selectTask(selectingAiSource.taskId)
+        await aiWorkspace.refresh(selectingAiSource.taskId)
+    } else {
+        await aiWorkspace.createTask([selection], 'editor')
+    }
+    selectingAiSource = null
+    editorAiOpen.value = true
+    editorAiSuspended.value = false
+}
+function expandAiWorkspace(): void {
+    if (editingNodeId.value) editorAiSuspended.value = true
+    aiExpanded.value = true
+    showAiPanel()
+}
+function returnToAiEditor(): void {
+    if (!editingNodeId.value) return
+    editorAiOpen.value = true
+    editorAiSuspended.value = false
+}
+function closeEditorAi(): void { editorAiOpen.value = false }
+function editAiSource(nodeId: string): void {
+    const task = aiWorkspace.activeTask()
+    if (!task || task.locked || !canUseAi.value) return
+    if (openNodeEditor(nodeId)) {
+        selectingAiSource = { taskId: task.id, nodeId }
+        editorAiOpen.value = false
+        editorAiSuspended.value = false
+    }
+}
+function clearAiSession(): void {
+    aiSessionValid.value = false
+    aiWorkspace.dispose()
+    editorAiOpen.value = false
+    editorAiSuspended.value = false
+    selectingAiSource = null
+}
+let aiObservedDoc: Y.Doc | null = null
+function bindAiDocument(): void {
+    if (aiObservedDoc === yjs.doc) return
+    aiObservedDoc?.off('update', aiWorkspace.checkSources)
+    aiObservedDoc = yjs.doc
+    aiObservedDoc.on('update', aiWorkspace.checkSources)
+    aiWorkspace.checkSources()
+}
+bindAiDocument()
+watch([() => yjsNodes.syncTick?.value, () => yjsEdges.syncTick?.value, isRoomReady], bindAiDocument, { flush: 'sync' })
+watch([canUseAi, () => roomCapabilities.value.can_view], ([canGenerate, canView]) => {
+    if (!canView) aiWorkspace.dispose()
+    else if (!canGenerate) aiWorkspace.stopAndLock()
+    else aiWorkspace.unlock()
+}, { flush: 'sync' })
 
 watch(workspaceMode, mode => {
     clearWorkspaceHoverPreview({ forgetPointer: true })
@@ -1413,6 +1556,9 @@ function openNodeEditor(nodeId: string) {
     const plugin = pluginRegistry.get(kind)
     if (!plugin?.meta?.editable) return false
     if (plugin.onDblClick?.(node.content)) return false
+    editorAiSuspended.value = false
+    editorAiOpen.value = false
+    selectingAiSource = null
 
     editingNodeId.value = null
     editingCustomNodeId.value = null
@@ -1479,6 +1625,9 @@ function handleCustomEditorUpdate(nodeId: string, contentPatch: Record<string, u
 
 function handleCloseEditor() {
     editingNodeId.value = null
+    editorAiOpen.value = false
+    editorAiSuspended.value = false
+    selectingAiSource = null
 }
 
 function handleNodeKindChange(nodeId: string, kind: string) {
@@ -1603,6 +1752,7 @@ let cancelEditorWarmup: (() => void) | undefined
 let cancelStartupReveal: (() => void) | undefined
 onMounted(() => {
     window.addEventListener('settings-updated', handleSettingsUpdated)
+    window.addEventListener('auth-cleared', clearAiSession)
     appPreferences.value = readCanvasAppPreferences()
     const warm = () => { cancelEditorWarmup = scheduleMarkdownEditorWarmup({ delayMs: 250, timeoutMs: 1400 }) }
     if (window.__CONSTELLA_STARTUP__) cancelStartupReveal = window.__CONSTELLA_STARTUP__.whenRevealed(warm)
@@ -1623,6 +1773,9 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
+    aiObservedDoc?.off('update', aiWorkspace.checkSources)
+    aiWorkspace.dispose()
+    window.removeEventListener('auth-cleared', clearAiSession)
     cancelStartupReveal?.()
     cancelEditorWarmup?.()
     window.removeEventListener('settings-updated', handleSettingsUpdated)

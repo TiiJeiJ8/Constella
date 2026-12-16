@@ -1,7 +1,7 @@
 <template>
     <Teleport to="body">
-        <Transition name="text-next" @after-leave="emit('close')">
-        <div v-if="isOpen" class="text-next-layer" @click.self="closeEditor">
+        <Transition name="text-next" @after-leave="handleAfterLeave">
+        <div v-if="isOpen" v-show="!props.suspended" :class="{ 'is-suspended': props.suspended }" class="text-next-layer" @click.self="closeEditor">
             <section class="text-next-dialog" :aria-label="t('canvas.textEditor.title')">
                 <header class="text-next-header">
                     <div>
@@ -21,6 +21,10 @@
                         </div>
                     </div>
                     <div class="text-next-actions">
+                        <div v-if="aiEnabled" class="text-next-action-group">
+                            <button type="button" class="text-next-ai-button text-next-ai-document" :disabled="readOnlyMode" @mousedown.left.prevent="requestAi('document')" @click="handleAiClick($event, 'document')">{{ locale === 'en-US' ? 'AI · Full text' : 'AI · 全文' }}</button>
+                            <button type="button" class="text-next-ai-button text-next-ai-selection" :disabled="readOnlyMode || !hasAiSelection || aiSelectionInvalid" @mousedown.left.prevent="requestAi('selection')" @click="handleAiClick($event, 'selection')">{{ locale === 'en-US' ? 'AI · Selection' : 'AI · 选段' }}</button>
+                        </div>
                         <div class="text-next-action-group">
                             <button type="button" class="text-next-icon-btn" :title="t('canvas.textEditor.import')" :aria-label="t('canvas.textEditor.import')" :disabled="readOnlyMode" @click="triggerImport">
                                 <UploadIcon />
@@ -56,6 +60,9 @@
                     />
                 </header>
 
+                <div v-if="aiSelectionInvalid" class="text-next-ai-status" role="status">{{ locale === 'en-US' ? 'Text changed while the AI workspace was open. Select the source again.' : 'AI 工作区打开期间正文已变化，请重新选择来源文字。' }}</div>
+                <div v-if="aiEnabled" class="text-next-ai-slot"><slot name="ai" /></div>
+
                 <main class="text-next-body">
                     <textarea
                         ref="textareaRef"
@@ -90,7 +97,7 @@ import type { ResolvedTextCursor, TextCursor, UserState } from '@/composables/us
 import RemoteTextCursorLayer from '@/components/canvas/RemoteTextCursorLayer.vue'
 import { mapTextOffset } from '@/utils/remoteTextGeometry'
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const toast = useToast()
 
 const props = defineProps<{
@@ -99,6 +106,8 @@ const props = defineProps<{
     readOnly?: boolean
     spellCheck?: boolean
     showRemoteCursors?: boolean
+    suspended?: boolean
+    aiEnabled?: boolean
 }>()
 
 interface CollaborationContext {
@@ -113,6 +122,7 @@ const collaboration = inject<CollaborationContext | null>('awareness', null)
 const emit = defineEmits<{
     (e: 'update', nodeId: string, data: string): void
     (e: 'selection-change', nodeId: string, position: number, selectionEnd: number): void
+    (e: 'ai-request', payload: { nodeId: string; kind: 'text'; scope: 'document' | 'selection'; document: string; start: number; end: number }): void
     (e: 'close'): void
 }>()
 
@@ -126,6 +136,8 @@ const importInputRef = ref<HTMLInputElement | null>(null)
 const exportMenuRef = ref<HTMLElement | null>(null)
 const exportMenuOpen = ref(false)
 const localText = ref(props.content.data || '')
+const hasAiSelection = ref(false)
+const aiSelectionInvalid = ref(false)
 const committedText = ref(props.content.data || '')
 const undoStack = ref<string[]>([])
 const redoStack = ref<string[]>([])
@@ -164,11 +176,53 @@ const remoteTextCursors = computed(() => {
     })
 })
 
+let suspendedSelection: { start: number; end: number; direction: 'forward' | 'backward' | 'none'; scrollTop: number; scrollLeft: number; document: string; changed: boolean } | null = null
+let restoringSuspendedSelection = false
+
+watch(() => props.suspended, async (suspended, previous) => {
+    const textarea = textareaRef.value
+    if (suspended && !previous) {
+        clearScheduledSave()
+        flushChanges()
+        if (textarea) {
+            suspendedSelection = {
+                start: textarea.selectionStart,
+                end: textarea.selectionEnd,
+                direction: textarea.selectionDirection,
+                scrollTop: textarea.scrollTop,
+                scrollLeft: textarea.scrollLeft,
+                document: localText.value,
+                changed: false
+            }
+        }
+        return
+    }
+    if (!previous || suspended) return
+    const saved = suspendedSelection
+    if (!saved || !textarea) return
+    restoringSuspendedSelection = true
+    await nextTick()
+    if (!props.suspended && isOpen.value) {
+        if (saved.changed || saved.document !== localText.value || textarea.value !== saved.document) {
+            aiSelectionInvalid.value = true
+            hasAiSelection.value = false
+        } else {
+            textarea.focus({ preventScroll: true })
+            textarea.setSelectionRange(saved.start, saved.end, saved.direction)
+            hasAiSelection.value = saved.start !== saved.end
+        }
+        textarea.scrollTop = saved.scrollTop
+        textarea.scrollLeft = saved.scrollLeft
+    }
+    if (suspendedSelection === saved) suspendedSelection = null
+    restoringSuspendedSelection = false
+}, { flush: 'sync' })
+
 onMounted(() => {
     window.addEventListener('keydown', handleWindowKeydown, true)
     window.addEventListener('pointerdown', handleWindowPointerDown, true)
     nextTick(() => {
-        if (!readOnlyMode.value) textareaRef.value?.focus()
+        if (!readOnlyMode.value && !props.suspended) textareaRef.value?.focus()
     })
 })
 
@@ -182,6 +236,7 @@ onBeforeUnmount(() => {
 
 watch(() => props.content.data, value => {
     const nextText = value || ''
+    if (suspendedSelection && nextText !== suspendedSelection.document) suspendedSelection.changed = true
     if (nextText === localText.value) return
     const textarea = textareaRef.value
     const selection = textarea && document.activeElement === textarea ? {
@@ -212,7 +267,25 @@ function handleInput() {
 function emitSelection() {
     const textarea = textareaRef.value
     if (!textarea) return
+    hasAiSelection.value = textarea.selectionStart !== textarea.selectionEnd
+    if (hasAiSelection.value && !restoringSuspendedSelection) aiSelectionInvalid.value = false
     emit('selection-change', props.nodeId, textarea.selectionStart, textarea.selectionEnd)
+}
+
+function requestAi(scope: 'document' | 'selection') {
+    if (!props.aiEnabled || props.suspended || readOnlyMode.value) return
+    const textarea = textareaRef.value
+    if (!textarea) return
+    clearScheduledSave()
+    flushChanges()
+    const start = scope === 'selection' ? textarea.selectionStart : 0
+    const end = scope === 'selection' ? textarea.selectionEnd : localText.value.length
+    if (scope === 'selection' && (start === end || aiSelectionInvalid.value)) return
+    emit('ai-request', { nodeId: props.nodeId, kind: 'text', scope, document: localText.value, start, end })
+}
+
+function handleAiClick(event: MouseEvent, scope: 'document' | 'selection') {
+    if (event.detail === 0) requestAi(scope)
 }
 
 function handleTextareaKeydown(event: KeyboardEvent) {
@@ -240,7 +313,8 @@ function handleTextareaKeydown(event: KeyboardEvent) {
 }
 
 function handleWindowKeydown(event: KeyboardEvent) {
-    if (!isOpen.value) return
+    if (!isOpen.value || props.suspended) return
+    if (event.target instanceof Element && event.target.closest('.text-next-ai-slot, .text-next-ai-button')) return
     const key = event.key.toLowerCase()
     const mod = event.ctrlKey || event.metaKey
 
@@ -253,6 +327,10 @@ function handleWindowKeydown(event: KeyboardEvent) {
     if (event.key === 'Escape') {
         closeEditor()
     }
+}
+
+function handleAfterLeave() {
+    if (!isOpen.value) emit('close')
 }
 
 function handleWindowPointerDown(event: PointerEvent) {

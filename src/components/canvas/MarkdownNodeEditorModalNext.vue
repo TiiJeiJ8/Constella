@@ -1,10 +1,11 @@
 <template>
     <Teleport to="body">
-        <Transition name="md-next" @after-leave="emit('close')">
+        <Transition name="md-next" @after-leave="handleAfterLeave">
         <div
             v-if="isOpen"
+            v-show="!suspended"
             class="md-next-layer"
-            :class="[`code-theme-${editorPreferences.codeTheme}`, { 'outline-hidden': !editorPreferences.showOutline }]"
+            :class="[`code-theme-${editorPreferences.codeTheme}`, { 'outline-hidden': !editorPreferences.showOutline, 'is-suspended': suspended }]"
             :style="editorPreferenceStyle"
             @click.self="closeEditor"
         >
@@ -27,6 +28,10 @@
                         </div>
                     </div>
                     <div class="md-next-actions">
+                        <div v-if="aiEnabled" class="md-next-action-group">
+                            <button type="button" class="md-next-ai-button md-next-ai-document" :disabled="readOnlyMode || !editorReady" @mousedown.left.prevent="requestAi('document')" @click="handleAiClick($event, 'document')">{{ locale === 'en-US' ? 'AI · Full text' : 'AI · 全文' }}</button>
+                            <button type="button" class="md-next-ai-button md-next-ai-selection" :disabled="readOnlyMode || !editorReady || !hasAiSelection || aiSelectionInvalid" @mousedown.left.prevent="requestAi('selection')" @click="handleAiClick($event, 'selection')">{{ locale === 'en-US' ? 'AI · Selection' : 'AI · 选段' }}</button>
+                        </div>
                         <div class="md-next-action-group">
                             <button type="button" class="md-next-icon-btn" :title="t('canvas.markdownEditor.import')" :aria-label="t('canvas.markdownEditor.import')" :disabled="readOnlyMode" @click="triggerImport">
                                 <UploadIcon />
@@ -63,6 +68,9 @@
                         @change="handleImportFileChange"
                     />
                 </header>
+
+                <div v-if="aiSelectionInvalid" class="md-next-ai-status" role="status">{{ locale === 'en-US' ? 'Text changed while the AI workspace was open. Select the source again.' : 'AI 工作区打开期间正文已变化，请重新选择来源文字。' }}</div>
+                <div v-if="aiEnabled" class="md-next-ai-slot"><slot name="ai" /></div>
 
                 <div v-if="searchOpen" class="md-next-search" :class="{ expanded: replaceMode }" role="dialog" :aria-label="t('canvas.markdownEditor.searchPanel')">
                     <div class="md-next-search-row">
@@ -230,7 +238,7 @@ import type { ResolvedTextCursor, TextCursor, UserState } from '@/composables/us
 import RemoteTextCursorLayer from '@/components/canvas/RemoteTextCursorLayer.vue'
 import { mapTextOffset, markdownIndexToOffset, markdownOffsetToIndex, measureTextRange } from '@/utils/remoteTextGeometry'
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const toast = useToast()
 
 const props = defineProps<{
@@ -242,6 +250,8 @@ const props = defineProps<{
     showRemoteCursors?: boolean
     canUploadAssets?: boolean
     uploadAsset?: (file: File) => Promise<string>
+    suspended?: boolean
+    aiEnabled?: boolean
 }>()
 
 interface CollaborationContext {
@@ -256,6 +266,7 @@ const collaboration = inject<CollaborationContext | null>('awareness', null)
 const emit = defineEmits<{
     (e: 'update', nodeId: string, data: string): void
     (e: 'selection-change', nodeId: string, position: number, selectionEnd: number): void
+    (e: 'ai-request', payload: { nodeId: string; kind: 'markdown'; scope: 'document' | 'selection'; document: string; start: number; end: number }): void
     (e: 'close'): void
     (e: 'jump-to-node', nodeId: string): void
 }>()
@@ -287,6 +298,8 @@ const isOpen = ref(true)
 const editorReady = ref(false)
 const editorError = ref('')
 const localText = ref(props.content.data || '')
+const hasAiSelection = ref(false)
+const aiSelectionInvalid = ref(false)
 const committedText = ref(props.content.data || '')
 const searchOpen = ref(false)
 const replaceMode = ref(false)
@@ -315,6 +328,9 @@ let historyCommandToken = 0
 let themeObserver: MutationObserver | null = null
 let currentMermaidTheme = getEditorMermaidTheme()
 let guardedEditorHost: HTMLElement | null = null
+let lastEditorSelection: { document: string; anchor: number; head: number } | null = null
+let suspendedSelection: { document: string; anchor: number; head: number; scrollTop: number; scrollLeft: number; nodeId: string; changed: boolean } | null = null
+let restoringSuspendedSelection = false
 
 const readOnlyMode = computed(() => Boolean(props.readOnly))
 const charCount = computed(() => localText.value.length)
@@ -367,6 +383,7 @@ const remoteTextCursors = computed(() => {
 
 onMounted(async () => {
     window.addEventListener('keydown', handleWindowKeydown, true)
+    document.addEventListener('selectionchange', updateAiSelection)
     watchAppTheme()
     await nextTick()
     createEditor()
@@ -374,6 +391,7 @@ onMounted(async () => {
 
 onBeforeUnmount(() => {
     window.removeEventListener('keydown', handleWindowKeydown, true)
+    document.removeEventListener('selectionchange', updateAiSelection)
     detachReadonlyGuards()
     themeObserver?.disconnect()
     themeObserver = null
@@ -384,9 +402,60 @@ onBeforeUnmount(() => {
     destroyEditor()
 })
 
+watch(() => props.suspended, async (suspended, wasSuspended) => {
+    const host = getEditorHost()
+    if (suspended && !wasSuspended) {
+        clearScheduledSave()
+        flushChanges()
+        const markdown = readEditorMarkdown()
+        const saved = readAiSelection(markdown) || (lastEditorSelection?.document === markdown ? lastEditorSelection : null)
+        suspendedSelection = saved && host ? {
+            ...saved,
+            nodeId: props.nodeId,
+            scrollTop: host.scrollTop,
+            scrollLeft: host.scrollLeft,
+            changed: false
+        } : null
+        muya?.ui?.hideAllFloatTools?.()
+        return
+    }
+    if (!wasSuspended || suspended) return
+    const saved = suspendedSelection
+    if (!saved || !host) return
+    restoringSuspendedSelection = true
+    await nextTick()
+    if (!props.suspended && isOpen.value) {
+        const unchanged = !saved.changed && saved.document === readEditorMarkdown() && saved.nodeId === props.nodeId
+        const range = unchanged ? muya?.getRangeByOffset?.({
+            anchor: markdownOffsetToIndex(saved.document, saved.anchor),
+            focus: markdownOffsetToIndex(saved.document, saved.head)
+        }) as Range | null : null
+        const selection = window.getSelection()
+        if (range && selection) {
+            host.focus({ preventScroll: true })
+            const backwards = saved.head < saved.anchor
+            selection.setBaseAndExtent(
+                backwards ? range.endContainer : range.startContainer, backwards ? range.endOffset : range.startOffset,
+                backwards ? range.startContainer : range.endContainer, backwards ? range.startOffset : range.endOffset
+            )
+            hasAiSelection.value = saved.anchor !== saved.head
+        } else {
+            aiSelectionInvalid.value = true
+            hasAiSelection.value = false
+            lastEditorSelection = null
+            if (host.contains(selection?.anchorNode || null)) selection?.removeAllRanges()
+        }
+        host.scrollTop = saved.scrollTop
+        host.scrollLeft = saved.scrollLeft
+    }
+    if (suspendedSelection === saved) suspendedSelection = null
+    restoringSuspendedSelection = false
+}, { flush: 'sync' })
+
 watch(() => props.content.data, value => {
     const nextText = value || ''
     if (nextText === localText.value) return
+    if (suspendedSelection) suspendedSelection.changed = true
     const host = getEditorHost()
     const nativeSelection = window.getSelection()
     const cursor = host?.contains(nativeSelection?.anchorNode || null) ? muya?.getCursorOffset?.() : null
@@ -525,7 +594,7 @@ function createEditor() {
         refreshOutline()
         requestAnimationFrame(() => {
             editorReady.value = true
-            if (!readOnlyMode.value) muya?.focus?.()
+            if (!readOnlyMode.value && !props.suspended) muya?.focus?.()
         })
     } catch (error) {
         console.error('[MarkdownNodeEditorModalNext] createEditor failed:', error)
@@ -773,8 +842,13 @@ function closeEditor() {
     isOpen.value = false
 }
 
+function handleAfterLeave() {
+    if (!isOpen.value) emit('close')
+}
+
 function handleWindowKeydown(event: KeyboardEvent) {
-    if (!isOpen.value) return
+    if (!isOpen.value || props.suspended) return
+    if (event.target instanceof Element && event.target.closest('.md-next-ai-slot, .md-next-ai-button')) return
     if (event.key === 'Escape' && muya?.ui?.shownFloat.size) {
         event.preventDefault()
         event.stopPropagation()
@@ -1241,6 +1315,24 @@ function handleSelectionChange(payload?: any) {
     scheduleActiveOutlineRefresh(payload)
 }
 
+function updateAiSelection() {
+    if (!props.aiEnabled || props.suspended || !isOpen.value) return
+    const saved = readAiSelection(readEditorMarkdown())
+    if (!saved) return
+    lastEditorSelection = saved
+    hasAiSelection.value = saved.anchor !== saved.head
+    if (hasAiSelection.value && !restoringSuspendedSelection && !applyingExternalText) aiSelectionInvalid.value = false
+}
+
+function readAiSelection(markdown: string) {
+    const host = getEditorHost()
+    const selection = window.getSelection()
+    if (!host || !selection || !host.contains(selection.anchorNode) || !host.contains(selection.focusNode)) return null
+    const cursor = muya?.getCursorOffset?.()
+    if (!cursor?.anchor || !cursor.focus) return null
+    return { document: markdown, anchor: markdownIndexToOffset(markdown, cursor.anchor), head: markdownIndexToOffset(markdown, cursor.focus) }
+}
+
 function emitDomSelection() {
     const host = getEditorHost()
     const selection = window.getSelection?.()
@@ -1248,7 +1340,31 @@ function emitDomSelection() {
     const cursor = muya?.getCursorOffset?.()
     if (!cursor?.anchor || !cursor.focus) return
     const markdown = readEditorMarkdown()
+    hasAiSelection.value = markdownIndexToOffset(markdown, cursor.anchor) !== markdownIndexToOffset(markdown, cursor.focus)
     emit('selection-change', props.nodeId, markdownIndexToOffset(markdown, cursor.anchor), markdownIndexToOffset(markdown, cursor.focus))
+}
+
+function requestAi(scope: 'document' | 'selection') {
+    if (!props.aiEnabled || props.suspended || readOnlyMode.value || !editorReady.value) return
+    clearScheduledSave()
+    flushChanges()
+    const document = readEditorMarkdown()
+    let start = 0
+    let end = document.length
+    if (scope === 'selection') {
+        if (aiSelectionInvalid.value) return
+        const saved = readAiSelection(document) || (lastEditorSelection?.document === document ? lastEditorSelection : null)
+        if (!saved) return
+        lastEditorSelection = saved
+        start = Math.min(saved.anchor, saved.head)
+        end = Math.max(saved.anchor, saved.head)
+        if (start === end) return
+    }
+    emit('ai-request', { nodeId: props.nodeId, kind: 'markdown', scope, document, start, end })
+}
+
+function handleAiClick(event: MouseEvent, scope: 'document' | 'selection') {
+    if (event.detail === 0) requestAi(scope)
 }
 
 function measureRemoteSelection(anchor: number, head: number) {

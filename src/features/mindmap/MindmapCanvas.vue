@@ -102,6 +102,7 @@ const emit = defineEmits<{
   (event: 'relation-kind-change', kind: MindmapRelationKind): void
   (event: 'select', ids: MindmapNodeId[]): void
   (event: 'open-node', id: MindmapNodeId): void
+  (event: 'ai-generate', ids: MindmapNodeId[]): void
   (event: 'add-root', payload: { seedPosition: MindmapPoint }): void
   (event: 'add-child', payload: { parentId: MindmapNodeId; seedPosition: MindmapPoint }): void
   (event: 'create-relation', payload: MindmapCreateRelationPayload): void
@@ -988,6 +989,7 @@ function nodeContextMenuItems(): ContextMenuItem[] {
   ]
   if (!props.readOnly) {
     items.push(
+      { id: 'ai-generate', label: t('canvas.panels.aiGenerate') },
       { id: 'node-add-child', label: t('mindmap.contextMenu.addChild') },
       { id: 'node-create-link', label: t('mindmap.contextMenu.createLink'), separatorBefore: true },
       { id: 'selection-delete', label: t('mindmap.contextMenu.deleteSelected'), danger: true, separatorBefore: true, shortcut: 'Del / Backspace' },
@@ -1018,6 +1020,10 @@ function handleContextMenuSelect(action: string): void {
   const target = contextMenu.target
   closeContextMenu()
   if (!target || props.isEditorOpen) return
+  if (action === 'ai-generate' && target.kind === 'node' && !props.readOnly) {
+    emit('ai-generate', selectedIds.value.includes(target.nodeId) ? [...selectedIds.value] : [target.nodeId])
+    return
+  }
   if (action === 'selection-delete') {
     deleteSelectedNodes()
     return
