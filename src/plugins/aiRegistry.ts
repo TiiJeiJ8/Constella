@@ -11,6 +11,7 @@ export interface NodeAiAdapter {
     formats: readonly ('text' | 'markdown')[]
     actions: readonly ('whole' | 'selection')[]
     extract(document: string, range?: AiTextRange): AiExtraction
+    createBody?: (body: string) => { kind: string; data: string }
 }
 
 export interface BuiltinAiAdapterEntry {

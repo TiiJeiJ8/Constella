@@ -52,6 +52,22 @@ interface UseYjsNodesOptions {
     additionalTrackedMaps?: () => Y.Map<any>[]
 }
 
+export function createYjsNode(node: CanvasNode): Y.Map<any> {
+    const record = new Y.Map<any>()
+    for (const key of ['x', 'y', 'width', 'height', 'fill', 'stroke'] as const) record.set(key, node[key])
+    const content = new Y.Map<any>()
+    content.set('kind', node.content.kind)
+    if (node.content.displayMode) content.set('displayMode', node.content.displayMode)
+    if (node.content.metadata) content.set('metadata', node.content.metadata)
+    record.set('content', content)
+    record.set('contentText', new Y.Text(node.content.data || ''))
+    record.set('shape', node.shape ?? 'rect')
+    for (const key of ['rotation', 'scaleX', 'scaleY', 'zIndex'] as const) {
+        if (node[key] !== undefined) record.set(key, node[key])
+    }
+    return record
+}
+
 export function useYjsNodes(options: UseYjsNodesOptions) {
     const { getDoc, onNodesChange, additionalTrackedMaps } = options
 
@@ -64,6 +80,7 @@ export function useYjsNodes(options: UseYjsNodesOptions) {
     let doc: Y.Doc | null = null
     let nodesMap: Y.Map<Y.Map<any>> | null = null
     let undoManager: Y.UndoManager | null = null
+    let historyGeneration: unknown = 0
     let observer: ((events: Y.YEvent<any>[]) => void) | null = null
     let syncRafId: number | null = null
     let isSyncScheduled = false
@@ -206,6 +223,14 @@ export function useYjsNodes(options: UseYjsNodesOptions) {
         canRedo.value = undoManager.redoStack.length > 0
     }
 
+    function checkHistoryGeneration(transaction: Y.Transaction) {
+        const generation = doc?.getMap('collaboration').get('generation') ?? 0
+        if (generation !== historyGeneration || transaction.origin === 'generation-conflict-reset') {
+            historyGeneration = generation
+            undoManager?.clear()
+        }
+    }
+
     function setupUndoManager() {
         const trackedMaps = createTrackedMaps()
         if (trackedMaps.length === 0) return
@@ -297,35 +322,23 @@ export function useYjsNodes(options: UseYjsNodesOptions) {
         isInitialized.value = true
 
         setupUndoManager()
+        historyGeneration = doc.getMap('collaboration').get('generation') ?? 0
+        doc.on('afterTransaction', checkHistoryGeneration)
         observeYjs()
         syncFromYjs()
     }
 
     function createNode(node: CanvasNode) {
         if (!nodesMap) return
+        nodesMap.set(node.id, createYjsNode(node))
+    }
 
-        const yNode = new Y.Map()
-        yNode.set('x', node.x)
-        yNode.set('y', node.y)
-        yNode.set('width', node.width)
-        yNode.set('height', node.height)
-        yNode.set('fill', node.fill)
-        yNode.set('stroke', node.stroke)
-        const content = new Y.Map<any>()
-        content.set('kind', node.content.kind)
-        if (node.content.displayMode) content.set('displayMode', node.content.displayMode)
-        if (node.content.metadata) content.set('metadata', node.content.metadata)
-        yNode.set('content', content)
-        const text = new Y.Text()
-        if (node.content.data) text.insert(0, node.content.data)
-        yNode.set('contentText', text)
-        yNode.set('shape', node.shape ?? 'rect')
-        if (node.rotation !== undefined) yNode.set('rotation', node.rotation)
-        if (node.scaleX !== undefined) yNode.set('scaleX', node.scaleX)
-        if (node.scaleY !== undefined) yNode.set('scaleY', node.scaleY)
-        if (node.zIndex !== undefined) yNode.set('zIndex', node.zIndex)
-
-        nodesMap.set(node.id, yNode)
+    function transactIsolated(action: () => void, origin: unknown): void {
+        if (!doc || !undoManager) throw Error('document-unavailable')
+        undoManager.trackedOrigins.add(origin)
+        undoManager.stopCapturing()
+        try { doc.transact(action, origin) }
+        finally { undoManager.stopCapturing() }
     }
 
     function updateNodePosition(nodeId: string, x: number, y: number) {
@@ -457,6 +470,7 @@ export function useYjsNodes(options: UseYjsNodesOptions) {
     }
 
     function destroy() {
+        doc?.off('afterTransaction', checkHistoryGeneration)
         if (nodesMap && observer) {
             nodesMap.unobserveDeep(observer)
         }
@@ -491,6 +505,7 @@ export function useYjsNodes(options: UseYjsNodesOptions) {
         syncTick,
         initialize,
         createNode,
+        transactIsolated,
         updateNodePosition,
         updateNode,
         updateNodeContent,

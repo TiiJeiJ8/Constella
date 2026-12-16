@@ -14,6 +14,7 @@
         @update:show="showToast = $event"
     />
     <ToastManager ref="toastManagerRef" />
+    <AiTaskNotices @open="openAiRoomTask" />
     <UpdateNotice
         :model-value="Boolean(updateNotice)"
         :update="updateNotice || emptyUpdateNotice"
@@ -46,13 +47,22 @@ import {
     shouldShowAutomaticUpdateNotice
 } from './utils/releaseUpdates'
 import { consumeLazyModuleRetryView, requestLazyModuleReload } from './utils/lazyModuleRetry'
+import AiTaskNotices from './features/ai/AiTaskNotices.vue'
 
 const currentView = ref('home')
 const currentRoomId = ref('')
+function openAiRoomTask(roomId, taskId) {
+    handleNavigate('canvas', { roomId })
+    nextTick(() => window.dispatchEvent(new CustomEvent('constella-open-ai-task', { detail: { roomId, taskId } })))
+}
 const supportedViews = ['home', 'login', 'rooms', 'recent', 'favorites', 'canvas', 'about']
 const workspaceViews = new Set(['rooms', 'recent', 'favorites'])
 const isWorkspaceView = view => workspaceViews.has(view)
-const activeViewKey = computed(() => isWorkspaceView(currentView.value) ? 'room-workspace' : currentView.value)
+const activeViewKey = computed(() => {
+    if (isWorkspaceView(currentView.value)) return 'room-workspace'
+    if (currentView.value === 'canvas') return `canvas:${currentRoomId.value}`
+    return currentView.value
+})
 // Resolve the remembered target before the first child view mounts.
 try {
     const savedServerUrl = localStorage.getItem('serverUrl')

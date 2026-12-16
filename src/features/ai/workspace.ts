@@ -7,6 +7,8 @@ import {
 } from '../../plugins/aiRegistry'
 import { createDraftStream, type DraftSnapshot } from './draftStream'
 import { consumeChatStream } from './chatStream'
+import { checkMarkdownFormat } from './markdownFormat'
+import type { AiAdoptionOperation, AiSourceReference } from './adoption'
 import { builtinAiTemplates, createAiTemplateLibrary, type AiTemplateLibrary } from './templates'
 import {
     prepareGeneration,
@@ -77,6 +79,13 @@ export interface AiWorkspaceTask {
     focusNodeId?: string
     locked: boolean
     confirmationPending: boolean
+    reviewedBody?: string
+    adoption?: AiAdoptionOperation
+}
+export interface AiWorkspaceAdoption {
+    prepare(input: { body: string; kind: DraftFormat; sources: AiSourceReference[]; parentId: string | null }): AiAdoptionOperation
+    commit(operation: AiAdoptionOperation): Promise<void>
+    cancel(): void
 }
 export interface AiWorkspaceLockedState {
     roomId: string
@@ -96,6 +105,7 @@ export interface AiWorkspaceOptions {
     templateLibrary?: AiTemplateLibrary
     modelSource?: AiWorkspaceModelSource
     onDiscard?: (taskId: string) => void
+    adoption?: AiWorkspaceAdoption
 }
 function makeSimulation(): AiChatTransport {
     const encoder = new TextEncoder()
@@ -154,6 +164,7 @@ export function createAiWorkspace(options: AiWorkspaceOptions) {
         isCurrent: model => simulationModels.some(item => item.model === model.model && item.version === model.version)
     }
     let previewVersion = 0
+    const graphRevision = ref(0)
     const getTask = (id: string) => tasks.value.find((task) => task.id === id)
     const activeTask = () => getTask(activeTaskId.value || '') || null
 
@@ -197,6 +208,7 @@ export function createAiWorkspace(options: AiWorkspaceOptions) {
         if (
             !task ||
             task.phase === 'running' ||
+            task.adoption ||
             confirming.has(taskId) ||
             task.locked ||
             !options.canGenerate()
@@ -296,6 +308,7 @@ export function createAiWorkspace(options: AiWorkspaceOptions) {
         if (
             !task ||
             task.locked ||
+            task.adoption ||
             !preview ||
             preview.version !== version ||
             task.phase !== 'ready' ||
@@ -375,6 +388,8 @@ export function createAiWorkspace(options: AiWorkspaceOptions) {
             running.set(task.id, { controller, stream, token })
             task.phase = 'running'
             task.draft = null
+            task.reviewedBody = undefined
+            task.adoption = undefined
             task.sourceChangedAfterSend = false
             task.generatedCount++
             const result = await consumeChatStream(
@@ -384,13 +399,12 @@ export function createAiWorkspace(options: AiWorkspaceOptions) {
                 (snapshot) => {
                     if (
                         running.get(task.id)?.token === token &&
-                        getTask(taskId) === task &&
-                        !task.locked
+                        getTask(taskId) === task
                     )
                         task.draft = snapshot
                 }
             )
-            if (running.get(task.id)?.token !== token || getTask(taskId) !== task || task.locked)
+            if (running.get(task.id)?.token !== token || getTask(taskId) !== task)
                 return
             task.draft = result
             task.phase =
@@ -443,6 +457,7 @@ export function createAiWorkspace(options: AiWorkspaceOptions) {
             !task.locked &&
             task.phase !== 'running' &&
             !confirming.has(task.id) &&
+            !task.adoption &&
             options.canGenerate()
         )
     }
@@ -505,6 +520,7 @@ export function createAiWorkspace(options: AiWorkspaceOptions) {
         }
     }
     function stopAndLock(): void {
+        options.adoption?.cancel()
         for (const task of tasks.value) {
             task.locked = true
             stop(task.id)
@@ -514,13 +530,22 @@ export function createAiWorkspace(options: AiWorkspaceOptions) {
             task.error = 'permission-unavailable'
         }
     }
+    function suspendAccess(): void {
+        options.adoption?.cancel()
+        for (const task of tasks.value) {
+            task.locked = true
+            if (task.confirmationPending) stop(task.id)
+            revisions.set(task.id, (revisions.get(task.id) || 0) + 1)
+            task.preview = null
+        }
+    }
     function unlock(): void {
         if (!options.canGenerate()) return
         for (const task of tasks.value)
             if (task.locked) {
                 task.locked = false
                 task.error = ''
-                task.phase = task.draft ? 'stopped' : 'ready'
+                task.phase = running.has(task.id) ? 'running' : task.draft?.status === 'complete' || task.draft?.status === 'unsupported-markdown' ? 'complete' : task.draft ? 'stopped' : 'ready'
             }
         checkSources()
     }
@@ -622,6 +647,7 @@ export function createAiWorkspace(options: AiWorkspaceOptions) {
         invalidate(task)
     }
     function checkSources(): void {
+        graphRevision.value++
         for (const task of tasks.value) {
             if (task.locked) continue
             const sent = sentPreviews.get(task.id)
@@ -653,6 +679,79 @@ export function createAiWorkspace(options: AiWorkspaceOptions) {
             }
         }
     }
+    function adoptionSources(taskId: string): AiSourceReference[] {
+        return sentPreviews.get(taskId)?.collection.materials.map(source => ({ nodeId: source.nodeId, scope: source.scope, viaSummary: false })) || []
+    }
+    function parentCandidates(taskId: string): string[] {
+        void graphRevision.value
+        const graph = options.readGraph()
+        return adoptionSources(taskId).filter(source => graph.nodes.some(node => node.id === source.nodeId && adapterCache.has(node.kind))).map(source => source.nodeId)
+    }
+    function sourceAvailable(nodeId: string): boolean {
+        void graphRevision.value
+        return options.readGraph().nodes.some(node => node.id === nodeId)
+    }
+    function suggestedParent(taskId: string): string | null {
+        const collection = sentPreviews.get(taskId)?.collection
+        if (!collection?.materials.length) return null
+        const sources = collection.materials
+        if (sources.length === 1) return parentCandidates(taskId).includes(sources[0]!.nodeId) ? sources[0]!.nodeId : null
+        const relations = collection.relations
+        if (relations.length !== sources.length - 1 || relations.some(edge => edge.kind !== 'parent-child')) return null
+        const incoming = new Map(sources.map(source => [source.ref, 0])), outgoing = new Map<number, number>()
+        for (const relation of relations) {
+            if (outgoing.has(relation.from) || (incoming.get(relation.to) || 0) > 0) return null
+            outgoing.set(relation.from, relation.to)
+            incoming.set(relation.to, 1)
+        }
+        const starts = sources.filter(source => incoming.get(source.ref) === 0)
+        if (starts.length !== 1) return null
+        const visited = new Set<number>()
+        let current = starts[0]!.ref
+        while (!visited.has(current)) {
+            visited.add(current)
+            const next = outgoing.get(current)
+            if (next === undefined) break
+            current = next
+        }
+        const tail = sources.find(source => source.ref === current)?.nodeId
+        return visited.size === sources.length && tail && parentCandidates(taskId).includes(tail) ? tail : null
+    }
+    function updateReviewedBody(taskId: string, body: string): void {
+        const task = getTask(taskId)
+        if (editable(task) && task.draft?.canCopyBody) task.reviewedBody = body
+    }
+    async function adopt(taskId: string, selection: { parentId: string | null; asText?: boolean; acceptIncomplete?: boolean }): Promise<void> {
+        const task = getTask(taskId)
+        if (!task || task.locked || !options.canGenerate() || !options.adoption || !task.draft || task.phase === 'running') return
+        try {
+            if (!task.adoption) {
+                const draft = task.draft
+                const revision = revisions.get(taskId)
+                if (!task.draft.eligibleForAdoption && !(selection.asText && task.draft.canPreviewAsText)) throw Error('draft-not-adoptable')
+                if (task.draft.status === 'incomplete' && !selection.acceptIncomplete) throw Error('accept-incomplete-required')
+                const body = task.reviewedBody ?? task.draft.displayText
+                const kind = selection.asText ? 'text' : task.format
+                if (!body.trim()) throw Error('empty-body')
+                if (kind === 'markdown' && checkMarkdownFormat(body)) throw Error('unsupported-markdown')
+                if (selection.parentId && !parentCandidates(taskId).includes(selection.parentId)) throw Error('parent-unavailable')
+                const output = await loadAdapter(kind)
+                if (task.locked || getTask(taskId) !== task || !options.canGenerate() || task.draft !== draft || revisions.get(taskId) !== revision || (task.reviewedBody ?? task.draft.displayText) !== body || confirming.has(taskId)) return
+                if (!('adapter' in output) || !output.adapter.createBody) throw Error('output-unavailable')
+                const content = output.adapter.createBody(body)
+                if (content.kind !== kind || content.data !== body) throw Error('output-unavailable')
+                if (!task.adoption) task.adoption = options.adoption.prepare({ body, kind, sources: adoptionSources(taskId), parentId: selection.parentId })
+            }
+            await options.adoption.commit(task.adoption)
+            if (getTask(taskId) !== task || task.locked || !options.canGenerate()) return
+            if (task.adoption.status === 'confirmed' || task.adoption.status === 'detached') discard(taskId)
+            else task.error = task.adoption.error
+        } catch (error) { task.error = error instanceof Error ? error.message : String(error) }
+    }
+    function resetUnwrittenAdoption(taskId: string): void {
+        const task = getTask(taskId)
+        if (task && !task.locked && task.adoption && !task.adoption.written && task.adoption.status !== 'checking') { task.adoption = undefined; task.error = '' }
+    }
 
     return {
         tasks: readonly(tasks),
@@ -662,6 +761,7 @@ export function createAiWorkspace(options: AiWorkspaceOptions) {
         builtinTemplates: builtinAiTemplates,
         get models() { return modelSource.models() },
         simulation: !options.modelSource,
+        supportsAdoption: Boolean(options.adoption),
         activeTask,
         getTask,
         createTask,
@@ -676,7 +776,15 @@ export function createAiWorkspace(options: AiWorkspaceOptions) {
         markSourceChanged,
         checkSources,
         checkModels,
+        adoptionSources,
+        sourceAvailable,
+        parentCandidates,
+        suggestedParent,
+        updateReviewedBody,
+        adopt,
+        resetUnwrittenAdoption,
         stopAndLock,
+        suspendAccess,
         unlock,
         exportLockedState,
         restoreLockedState,
@@ -688,6 +796,7 @@ export function createAiWorkspace(options: AiWorkspaceOptions) {
         savePersonalTemplate,
         deletePersonalTemplate,
         dispose() {
+            options.adoption?.cancel()
             for (const task of [...tasks.value]) removeTask(task.id)
             activeTaskId.value = null
             generations.clear()

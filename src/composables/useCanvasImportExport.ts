@@ -6,6 +6,8 @@ import { apiService, type RoomSnapshotItem, type RoomSnapshotState, type RoomSna
 import type { ArrowType, MindmapRelationKind } from '@/composables/useYjsEdges'
 import { resolveMindmapRelation } from '@/features/mindmap/relationRules'
 import { getErrorMessage } from '@/utils/errorHandler'
+import { readAiProvenance } from '@/features/ai/adoption'
+import { createAiId } from '@/features/ai/id'
 
 interface PointLike {
     x: number
@@ -48,6 +50,7 @@ interface EdgeLike {
     labelPosition?: number
     zIndex?: number
     relationKind?: MindmapRelationKind
+    aiAdoption?: { operationId: string; sourceId: string; targetId: string }
 }
 
 interface UseCanvasImportExportOptions {
@@ -293,7 +296,8 @@ export function useCanvasImportExport(options: UseCanvasImportExportOptions) {
                         label: edge.label,
                         labelPosition: edge.labelPosition,
                         zIndex: edge.zIndex,
-                        relationKind: edge.relationKind || resolveMindmapRelation(edge).relationKind
+                        relationKind: edge.relationKind || resolveMindmapRelation(edge).relationKind,
+                        aiAdoption: edge.aiAdoption
                     }))
                 }
 
@@ -351,10 +355,12 @@ export function useCanvasImportExport(options: UseCanvasImportExportOptions) {
             }
 
             const idMap = new Map<string, string>()
+            const missingSourceIds = new Map<string, string>()
             let minX = Infinity
             let minY = Infinity
 
             nodes.forEach((node: NodeLike) => {
+                idMap.set(node.id, createAiId())
                 minX = Math.min(minX, node.x)
                 minY = Math.min(minY, node.y)
             })
@@ -368,8 +374,23 @@ export function useCanvasImportExport(options: UseCanvasImportExportOptions) {
             const offsetY = viewportCenter.y - minY
 
             nodes.forEach((node: NodeLike) => {
-                const newId = `node-${Date.now()}-${Math.random().toString(36).slice(2, 11)}`
-                idMap.set(node.id, newId)
+                const newId = idMap.get(node.id)!
+                const provenance = readAiProvenance(node.content?.metadata?.ai)
+                let content = node.content || { kind: 'blank' }
+                if (provenance) {
+                    const sources = provenance.sources.map(source => {
+                        let sourceId = idMap.get(source.nodeId) || missingSourceIds.get(source.nodeId)
+                        if (!sourceId) {
+                            sourceId = createAiId()
+                            missingSourceIds.set(source.nodeId, sourceId)
+                        }
+                        return { ...source, nodeId: sourceId }
+                    })
+                    content = {
+                        ...content,
+                        metadata: { ...content.metadata, ai: { ...provenance, sources } }
+                    }
+                }
 
                 yjsNodes.createNode({
                     id: newId,
@@ -377,7 +398,7 @@ export function useCanvasImportExport(options: UseCanvasImportExportOptions) {
                     y: node.y + offsetY,
                     width: node.width || 200,
                     height: node.height || 120,
-                    content: node.content || { kind: 'blank' },
+                    content,
                     shape: node.shape || 'rect',
                     fill: node.fill || '#667eea',
                     stroke: node.stroke || '#5568d3',
@@ -407,7 +428,12 @@ export function useCanvasImportExport(options: UseCanvasImportExportOptions) {
                         label: edge.label,
                         labelPosition: edge.labelPosition,
                         zIndex: edge.zIndex,
-                        relationKind: edge.relationKind || resolveMindmapRelation(edge).relationKind
+                        relationKind: edge.relationKind || resolveMindmapRelation(edge).relationKind,
+                        aiAdoption: edge.aiAdoption && typeof edge.aiAdoption.operationId === 'string' ? {
+                            operationId: edge.aiAdoption.operationId,
+                            sourceId: idMap.get(edge.aiAdoption.sourceId) || edge.aiAdoption.sourceId,
+                            targetId: idMap.get(edge.aiAdoption.targetId) || edge.aiAdoption.targetId
+                        } : undefined
                     })
                 }
             })

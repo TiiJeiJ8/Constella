@@ -390,6 +390,7 @@
       "pasteFailed": "无法粘贴所选对象，请检查剪贴板内容或权限",
       "snapshotCreated": "快照创建成功",
       "snapshotRestored": "快照恢复成功",
+      "aiParentRemoved": "父节点已删除，挂接失效。已创建的结果和来源保留。",
       "uploadSuccess": "上传成功",
       "uploadFailed": "上传失败",
       "deleteFailed": "删除失败",

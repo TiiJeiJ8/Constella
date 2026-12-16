@@ -124,6 +124,37 @@ test('templates update only the instruction and rebuild both local previews with
     workspace.dispose()
 })
 
+test('editing the reviewed body while its output adapter loads cancels the old adoption', async () => {
+    let releaseAdapter
+    let holdAdapter = false
+    const prepared = []
+    const { workspace } = fixture({
+        loadAdapter: async () => {
+            if (holdAdapter) await new Promise(resolve => { releaseAdapter = resolve })
+            return { adapter: textAdapter }
+        },
+        adoption: {
+            prepare(input) { prepared.push(input); return { status: 'pending', error: '' } },
+            async commit() {}, cancel() {}
+        }
+    })
+    try {
+        const id = await workspace.createTask([{ nodeId: 'a' }], 'canvas', { format: 'text' })
+        await workspace.confirm(id, workspace.getTask(id).preview.version)
+        workspace.updateReviewedBody(id, 'First reviewed version')
+        holdAdapter = true
+        const pending = workspace.adopt(id, { parentId: null })
+        workspace.updateReviewedBody(id, 'Latest reviewed version')
+        releaseAdapter()
+        await pending
+        assert.equal(prepared.length, 0)
+        holdAdapter = false
+        await workspace.adopt(id, { parentId: null })
+        assert.equal(prepared.length, 1)
+        assert.equal(prepared[0].body, 'Latest reviewed version')
+    } finally { workspace.dispose() }
+})
+
 test('the shipped local simulation streams a complete readable draft without an injected transport', async () => {
     const { workspace } = fixture({ transport: undefined })
     const id = await workspace.createTask([{ nodeId: 'a' }], 'canvas', { format: 'text' })

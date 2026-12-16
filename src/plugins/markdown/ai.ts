@@ -210,6 +210,7 @@ const adapter: NodeAiAdapter = {
     kind: 'markdown',
     formats: ['markdown'],
     actions: ['whole', 'selection'],
+    createBody: body => ({ kind: 'markdown', data: body }),
     extract
 }
 

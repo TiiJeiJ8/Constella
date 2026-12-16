@@ -176,6 +176,7 @@
                                     <input type="number" :value="selectedNodes[0].content?.metadata?.fontSize || 14" :disabled="!canEditCanvas" min="10" max="48" @input="$emit('node-content-metadata-change', selectedNodes[0].id, 'fontSize', Number($event.target.value))" />
                                 </div>
                             </div>
+                            <AiSourceDetails :value="selectedNodes[0].content?.metadata?.ai" :nodes="allNodes" @locate="$emit('node-select', $event)" />
                         </template>
 
                         <div v-else class="multi-select-info">
@@ -382,6 +383,7 @@ import { getPluginsMeta, pluginCatalogVersion } from '@/plugins'
 import AssetsPanel from './AssetsPanel.vue'
 import HistoryPanel from './HistoryPanel.vue'
 import MindmapSettingsPanel from './MindmapSettingsPanel.vue'
+import AiSourceDetails from '@/features/ai/AiSourceDetails.vue'
 
 const { t, te, locale } = useI18n()
 

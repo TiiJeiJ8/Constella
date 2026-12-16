@@ -12,6 +12,9 @@
 
 | 入口 | 验证内容 |
 | --- | --- |
+| `npm run test:ai` | 取材、协议、身份、供应商、草稿、采纳一致性与后台任务的公共模块回归 |
+| `npm run test:ai-adoption` | 两套 Electron/profile、真实隔离后端和本地 HTTP/SSE 的正式采纳、来源、撤销、权限、快照及原插件共存 |
+| `npm run test:ai-client-web` / `npm run test:ai-client-desktop` | 正式设置与生成入口、模型和预览、停止、分端凭据与身份隔离 |
 | `npm run test:editor-replace-all` | 完整 Electron 中的 Markdown 单次替换再全部替换 |
 | `npm run test:hyperlink-save` | 超链接空值/非法反馈、规范化保存及独立 Yjs 观察端最终收敛 |
 | `npm run test:dual-client-canvas` | 两个独立 Electron/profile、真实隔离后端的 Canvas/Graph 双向创建同步 |

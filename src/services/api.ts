@@ -565,11 +565,12 @@ class ApiService {
     /**
      * 获取房间 Relay Token（用于 Yjs WebSocket 连接）
      */
-    async getRoomRelayToken(roomId: string): Promise<ApiResponse> {
+    async getRoomRelayToken(roomId: string, options: { signal?: AbortSignal } = {}): Promise<ApiResponse> {
         try {
             const response = await fetch(`${this.baseUrl}/api/v1/rooms/${roomId}/relay-token`, {
                 method: 'POST',
-                headers: this.getAuthHeaders()
+                headers: this.getAuthHeaders(),
+                signal: options.signal
             })
 
             const result = await response.json()
@@ -597,7 +598,7 @@ class ApiService {
         }
     }
 
-    async getRoomCollaborationState(roomId: string): Promise<ApiResponse<{
+    async getRoomCollaborationState(roomId: string, options: { signal?: AbortSignal } = {}): Promise<ApiResponse<{
         generation: number
         protocolVersion: number
         authorization: { can_view: boolean; can_edit: boolean; role: string | null }
@@ -605,7 +606,8 @@ class ApiService {
         try {
             const response = await this.fetchWithAuth(`${this.baseUrl}/api/v1/rooms/${encodeURIComponent(roomId)}/collaboration-state`, {
                 method: 'GET',
-                headers: { Authorization: `Bearer ${getAccessToken()}` }
+                headers: { Authorization: `Bearer ${getAccessToken()}` },
+                signal: options.signal
             })
             const result = await response.json()
             if (!response.ok) return { success: false, code: response.status, message: result.message || 'Failed to get collaboration state' }

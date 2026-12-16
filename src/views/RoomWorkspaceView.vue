@@ -79,8 +79,8 @@ import { consumeLazySettingsRetry } from '@/utils/lazyModuleRetry'
 
 const { t, locale } = useI18n()
 const aiExitImpact = computed(() => locale.value === 'zh-CN'
-    ? '本客户端所有房间的 AI 生成都会停止，未采纳的草稿会丢失。已保存的 AI 配置、个人模板和画布节点会保留。'
-    : 'AI generation in all rooms on this client will stop and unadopted drafts will be lost. Saved AI settings, personal templates and canvas nodes will remain.')
+    ? '本客户端所有房间的 AI 生成都会停止，未采纳的草稿和待核对进度会丢失。待核对的结果可能已写入画布。已保存的 AI 配置、个人模板和画布节点会保留。'
+    : 'AI generation in all rooms on this client will stop. Unadopted drafts and verification progress will be lost. Results awaiting verification may already exist on the canvas. Saved AI settings, personal templates and canvas nodes will remain.')
 
 const props = defineProps({
     subview: {

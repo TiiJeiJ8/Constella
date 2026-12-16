@@ -45,6 +45,7 @@ interface UseYjsReturn {
     provider: Ref<WebsocketProvider | null>
     isConnected: Ref<boolean>
     isSynced: Ref<boolean>
+    handshakeGeneration: Ref<number | null>
     /** Local edits made while offline or read-only are retained but never silently uploaded. */
     hasPendingLocalChanges: Ref<boolean>
     writeEnabled: Ref<boolean>
@@ -62,6 +63,7 @@ export function useYjs(options: UseYjsOptions): UseYjsReturn {
     const provider = ref<WebsocketProvider | null>(null)
     const isConnected = ref(false)
     const isSynced = ref(false)
+    const handshakeGeneration = ref<number | null>(null)
     const hasPendingLocalChanges = ref(false)
     const writeEnabled = ref(true)
     let localPersistence: IndexeddbPersistence | null = null
@@ -250,6 +252,7 @@ export function useYjs(options: UseYjsOptions): UseYjsReturn {
                 persistLocalStatus()
             }
             const serverGeneration = stateResponse.data.generation || 0
+            handshakeGeneration.value = serverGeneration
             {
                 const collaboration = doc.getMap<number>('collaboration')
                 const localGeneration = collaboration.get('generation') || 0
@@ -417,6 +420,7 @@ export function useYjs(options: UseYjsOptions): UseYjsReturn {
         provider,
         isConnected,
         isSynced,
+        handshakeGeneration,
         hasPendingLocalChanges,
         writeEnabled,
         setWriteEnabled,

@@ -245,7 +245,7 @@ async function checkParent() {
         appPreferences: ref({ defaultFormat: 'markdown' }), mindmapSeeds: ref(new Map()), isDark: ref(false),
         yjs: { doc: { transact: action => action() } },
         yjsNodes: { createNode: node => nodes.value.push(node) }, yjsEdges: { createEdge() {} },
-        aiWorkspace, aiObservedDoc: null, clearAiSession,
+        aiWorkspace, aiObservedDoc: null, clearAiSession, injectedAiTransport: true, openAiRoomTask() {},
         aiViewDisposed: false, aiAccessEpoch: 0, aiAccessController: null,
         handleMindmapSelect() {}, t: key => key, DEFAULT_CANVAS_EDGE_COLOR: '#000000',
         handleSettingsUpdated() {}, readCanvasAppPreferences: () => ({ defaultFormat: 'markdown' }),

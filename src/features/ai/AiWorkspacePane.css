@@ -24,6 +24,29 @@
     background: var(--bg-secondary);
     font: inherit;
 }
+.ai-adoption {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    margin-top: 14px;
+    padding-top: 14px;
+    border-top: 1px solid var(--border-color);
+}
+.ai-workspace-pane .ai-reviewed-body {
+    min-height: 160px;
+}
+.ai-check-label {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+.ai-workspace-pane .ai-check-label input {
+    width: auto;
+}
+.ai-adoption-sources {
+    padding-left: 20px;
+    margin: 0;
+}
 .ai-workspace-pane button {
     padding: 5px 9px;
     cursor: pointer;

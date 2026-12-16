@@ -390,6 +390,7 @@
       "pasteFailed": "Cannot paste the selection. Check clipboard content or permission.",
       "snapshotCreated": "Snapshot created",
       "snapshotRestored": "Snapshot restored",
+      "aiParentRemoved": "The parent was deleted. The result and its sources are kept without the attachment.",
       "uploadSuccess": "Upload successful",
       "uploadFailed": "Upload failed",
       "deleteFailed": "Delete failed",

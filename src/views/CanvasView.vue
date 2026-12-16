@@ -225,7 +225,7 @@
             @close="handleCloseEditor"
         >
             <template #ai>
-                <AiWorkspacePane v-if="editorAiVisible" :workspace="aiWorkspace" compact :can-generate="canUseAi" :selected-node-ids="selectedNodeIdList" @expand="expandAiWorkspace" @close="closeEditorAi" @edit-source="editAiSource" @open-settings="openAiSettings" />
+                <AiWorkspacePane v-if="editorAiVisible" :workspace="aiWorkspace" compact :can-generate="canUseAi" :selected-node-ids="selectedNodeIdList" @expand="expandAiWorkspace" @close="closeEditorAi" @edit-source="editAiSource" @open-settings="openAiSettings" @locate-result="locateAiSource" />
             </template>
         </LazyNodeEditor>
 
@@ -245,7 +245,7 @@
             @close="handleCloseEditor"
         >
             <template #ai>
-                <AiWorkspacePane v-if="editorAiVisible" :workspace="aiWorkspace" compact :can-generate="canUseAi" :selected-node-ids="selectedNodeIdList" @expand="expandAiWorkspace" @close="closeEditorAi" @edit-source="editAiSource" @open-settings="openAiSettings" />
+                <AiWorkspacePane v-if="editorAiVisible" :workspace="aiWorkspace" compact :can-generate="canUseAi" :selected-node-ids="selectedNodeIdList" @expand="expandAiWorkspace" @close="closeEditorAi" @edit-source="editAiSource" @open-settings="openAiSettings" @locate-result="locateAiSource" />
             </template>
         </LazyNodeEditor>
 
@@ -336,7 +336,7 @@
             @mindmap-settings-reset="resetMindmapSettings"
         >
             <template #ai>
-                <AiWorkspacePane v-if="!editorAiVisible" :workspace="aiWorkspace" :can-generate="canUseAi" :selected-node-ids="selectedNodeIdList" :expanded="aiExpanded" :can-return-to-editor="editorAiSuspended && !!editingNode" @expand="expandAiWorkspace" @collapse="aiExpanded = false" @return-to-editor="returnToAiEditor" @close="activePanel = 'properties'" @edit-source="editAiSource" @open-settings="openAiSettings" />
+                <AiWorkspacePane v-if="!editorAiVisible" :workspace="aiWorkspace" :can-generate="canUseAi" :selected-node-ids="selectedNodeIdList" :expanded="aiExpanded" :can-return-to-editor="editorAiSuspended && !!editingNode" @expand="expandAiWorkspace" @collapse="aiExpanded = false" @return-to-editor="returnToAiEditor" @close="activePanel = 'properties'" @edit-source="editAiSource" @open-settings="openAiSettings" @locate-result="locateAiSource" />
             </template>
         </RightPanel>
 
@@ -373,7 +373,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, defineAsyncComponent, inject, nextTick, onMounted, onUnmounted, ref, watch, type Slot } from 'vue'
+import { computed, defineAsyncComponent, inject, nextTick, onBeforeUnmount, onMounted, onUnmounted, ref, watch, type Slot } from 'vue'
 import * as Y from 'yjs'
 import { useI18n } from 'vue-i18n'
 import { pluginCatalogVersion, pluginRegistry } from '@/plugins'
@@ -413,10 +413,12 @@ import type { MindmapGraphLink, MindmapGraphNode, MindmapTool } from '@/features
 import AiWorkspacePane from '@/features/ai/AiWorkspacePane.vue'
 import { createAiWorkspace, type AiChatTransport, type AiGraphSnapshot, type AiSelection } from '@/features/ai/workspace'
 import { getAiSessionTemplates } from '@/features/ai/templates'
-import { aiProvidersReady, aiRuntimeTemplates, aiRuntimeModelSource, aiRuntimeTransport, ensureAiRuntime, getAiProviderStore } from '@/features/ai/runtime'
+import { aiProvidersReady, ensureAiRuntime, getAiProviderStore } from '@/features/ai/runtime'
 import { currentAiIdentity, aiIdentityStatus } from '@/features/ai/identity'
-import { aiRoomSessions } from '@/features/ai/roomSessions'
-import { apiService } from '@/services/api'
+import { createAiAdoption } from '@/features/ai/adoption'
+import { readServerAiResult } from '@/features/ai/readback'
+import { maintainAiGraph } from '@/features/ai/provenance'
+import { aiRoomTasks } from '@/features/ai/roomTasksRuntime'
 
 const props = defineProps({
     roomId: {
@@ -759,13 +761,9 @@ const aiExpanded = ref(false)
 const aiSessionValid = ref(true)
 const injectedAiTransport = inject<AiChatTransport | undefined>('ai-chat-transport', undefined)
 const aiIdentityScope = ref(currentAiIdentity.value?.scope || '')
-const aiVerifiedRoomAccess = ref<{ sessionId: string; memberRecordId: string; canEdit: boolean } | null>(null)
-let aiRoomMemberRecordId = ''
-let aiAccessEpoch = 0
-let aiAccessController: AbortController | null = null
 let aiViewDisposed = false
 const editorAiVisible = computed(() => editorAiOpen.value && !!editingNodeId.value && !editorAiSuspended.value)
-const canUseAi = computed(() => aiSessionValid.value && isRoomReady.value && canEditCanvas.value && !localConflict.value && (Boolean(injectedAiTransport) || (aiIdentityStatus.value === 'ready' && aiProvidersReady.value && currentAiIdentity.value?.scope === aiIdentityScope.value && aiVerifiedRoomAccess.value?.sessionId === currentAiIdentity.value?.sessionId && aiVerifiedRoomAccess.value?.canEdit)))
+const canUseAi = computed(() => aiSessionValid.value && isRoomReady.value && canEditCanvas.value && !localConflict.value && (Boolean(injectedAiTransport) || (aiIdentityStatus.value === 'ready' && aiProvidersReady.value && aiRoomTasks.canUse(props.roomId))))
 let selectingAiSource: { taskId: string; nodeId: string } | null = null
 function aiSessionScope(): string | null {
     const userId = getUserId()
@@ -796,35 +794,56 @@ function readAiGraph(): AiGraphSnapshot {
         })
     }
 }
-const aiWorkspace = createAiWorkspace({
+const detachedAiResults = new Set<string>()
+function notifyDetachedAiResult(nodeId: string): void {
+    if (detachedAiResults.has(nodeId)) return
+    detachedAiResults.add(nodeId)
+    toast.warning(t('canvas.toast.aiParentRemoved'))
+}
+const aiAdoption = createAiAdoption({
+    context: () => ({ doc: yjs.doc, generation: yjs.handshakeGeneration?.value ?? -1, writable: canUseAi.value && yjs.isSynced.value && yjs.writeEnabled.value, identity: currentAiIdentity.value?.scope || '' }),
+    checkAccess: async () => await verifyAiRoomAccess() && await refreshRoomPermissions() === true && canUseAi.value,
+    transact: action => yjsNodes.transactIsolated(action, 'ai-adoption'),
+    readback: (generation, signal) => readServerAiResult(props.roomId, generation, signal)
+})
+const aiWorkspace = injectedAiTransport ? createAiWorkspace({
     roomId: props.roomId,
-    onDiscard: taskId => aiRoomSessions.discardTask({ scope: aiIdentityScope.value, roomId: props.roomId }, taskId),
     readGraph: readAiGraph,
     canGenerate: () => canUseAi.value && (!injectedAiTransport || originalAiScope === aiSessionScope()),
     checkAccess: async () => {
         const verified = await refreshRoomPermissions()
-        if (!injectedAiTransport && verified === true && !(await verifyAiRoomAccess())) return false
         return verified === true && canUseAi.value && (!injectedAiTransport || originalAiScope === aiSessionScope())
     },
-    templateLibrary: injectedAiTransport ? getAiSessionTemplates(originalAiScope) : aiRuntimeTemplates,
-    transport: injectedAiTransport || aiRuntimeTransport,
-    ...(injectedAiTransport ? {} : { modelSource: aiRuntimeModelSource })
+    templateLibrary: getAiSessionTemplates(originalAiScope),
+    transport: injectedAiTransport
+}) : aiRoomTasks.attach(props.roomId, {
+    readGraph: readAiGraph,
+    canGenerate: () => aiSessionValid.value && isRoomReady.value && canEditCanvas.value && !localConflict.value && yjs.isSynced.value && yjs.writeEnabled.value && aiIdentityStatus.value === 'ready' && aiProvidersReady.value,
+    checkAccess: async () => await refreshRoomPermissions() === true && canUseAi.value,
+    adoption: {
+        prepare: input => {
+            const parent = input.parentId ? canvasNodes.value.find(node => node.id === input.parentId) : undefined
+            const preferred = parent ? { x: parent.x + parent.width + 80, y: parent.y } : getCanvasWorldCenter(canvasAreaSize.value, { x: stagePosition.value.x, y: stagePosition.value.y, scale: stageScale.value })
+            const position = getMindmapCanvasPosition(preferred)
+            return aiAdoption.prepare({ ...input, identity: currentAiIdentity.value?.scope || '', position })
+        },
+        commit: async operation => {
+            await aiAdoption.commit(operation)
+            if (operation.status === 'detached') notifyDetachedAiResult(operation.nodeId)
+        },
+        cancel: () => aiAdoption.cancel()
+    }
 })
 watch(currentAiIdentity, identity => {
     if (injectedAiTransport) return
-    aiAccessEpoch++
-    aiAccessController?.abort()
-    aiVerifiedRoomAccess.value = null
     if (!identity) return
     if (aiIdentityScope.value && aiIdentityScope.value !== identity.scope) clearAiSession()
     aiIdentityScope.value = identity.scope
-    aiRoomSessions.reconcileIdentity(identity.scope)
     aiSessionValid.value = true
     if (isRoomReady.value) void verifyAiRoomAccess()
 }, { flush: 'sync', immediate: true })
 watch(aiIdentityStatus, status => {
     if (injectedAiTransport) return
-    if (status === 'expired') preserveExpiredAiSession()
     if (status !== 'ready') aiWorkspace.stopAndLock()
 }, { flush: 'sync' })
 watch(isRoomReady, ready => {
@@ -832,59 +851,14 @@ watch(isRoomReady, ready => {
 }, { flush: 'sync' })
 watch(() => roomCapabilities.value.can_edit, canEdit => {
     if (injectedAiTransport) return
-    if (!canEdit && aiVerifiedRoomAccess.value) aiVerifiedRoomAccess.value = { ...aiVerifiedRoomAccess.value, canEdit: false }
-    else if (canEdit && isRoomReady.value && currentAiIdentity.value) void verifyAiRoomAccess()
+    if (!canEdit && isRoomReady.value) aiWorkspace.stopAndLock()
+    if (isRoomReady.value && currentAiIdentity.value) void verifyAiRoomAccess()
 }, { flush: 'sync' })
 watch(() => getAiProviderStore()?.revision.value, () => aiWorkspace.checkModels(), { flush: 'sync' })
 if (!injectedAiTransport) void ensureAiRuntime()
-function preserveExpiredAiSession(): void {
-    if (injectedAiTransport || !aiIdentityScope.value || !aiRoomMemberRecordId) return
-    aiRoomSessions.stashExpired({ scope: aiIdentityScope.value, roomId: props.roomId, memberRecordId: aiRoomMemberRecordId }, aiWorkspace.exportLockedState())
-}
 async function verifyAiRoomAccess(): Promise<boolean> {
-    const identity = currentAiIdentity.value
-    if (!identity || !isRoomReady.value || aiViewDisposed) return false
-    const epoch = ++aiAccessEpoch
-    aiAccessController?.abort()
-    const controller = new AbortController()
-    aiAccessController = controller
-    const timeout = window.setTimeout(() => controller.abort(), 10000)
-    try {
-        const response = await apiService.getRoomMembers(props.roomId, { signal: controller.signal })
-        if (aiViewDisposed || epoch !== aiAccessEpoch || controller.signal.aborted || aiIdentityStatus.value !== 'ready' || currentAiIdentity.value?.sessionId !== identity.sessionId) return false
-        if (!response.success) {
-            aiVerifiedRoomAccess.value = null
-            if ([403, 404].includes(Number(response.code))) {
-                aiRoomSessions.clearRoom(props.roomId)
-                clearAiSession()
-            }
-            return false
-        }
-        const members = response.data?.members
-        const member = Array.isArray(members) ? members.find(item => item?.user_id === identity.userId && typeof item.id === 'string') : null
-        const capabilities = response.data?.capabilities
-        if (!member?.id || capabilities?.can_view !== true || !roomCapabilities.value.can_view) {
-            aiRoomSessions.clearRoom(props.roomId)
-            aiVerifiedRoomAccess.value = null
-            clearAiSession()
-            return false
-        }
-        if (aiRoomMemberRecordId && aiRoomMemberRecordId !== member.id) {
-            aiRoomSessions.clearRoom(props.roomId)
-            aiWorkspace.dispose()
-        }
-        const canEdit = capabilities.can_edit === true && canEditCanvas.value
-        const recovery = aiRoomSessions.take({ scope: identity.scope, roomId: props.roomId, memberRecordId: member.id, canView: true, canEdit })
-        if (recovery) aiWorkspace.restoreLockedState(recovery.state)
-        aiRoomMemberRecordId = member.id
-        aiSessionValid.value = true
-        aiVerifiedRoomAccess.value = { sessionId: identity.sessionId, memberRecordId: member.id, canEdit }
-        if (canUseAi.value) aiWorkspace.unlock()
-        return canUseAi.value
-    } finally {
-        window.clearTimeout(timeout)
-        if (aiAccessController === controller) aiAccessController = null
-    }
+    if (aiViewDisposed) return false
+    return aiRoomTasks.verify(props.roomId)
 }
 function openAiSettings(): void {
     if (editingNodeId.value) editorAiSuspended.value = true
@@ -929,6 +903,12 @@ function returnToAiEditor(): void {
     editorAiSuspended.value = false
 }
 function closeEditorAi(): void { editorAiOpen.value = false }
+function openAiRoomTask(event: Event): void {
+    const detail = (event as CustomEvent).detail
+    if (detail?.roomId !== props.roomId) return
+    aiWorkspace.selectTask(detail.taskId)
+    showAiPanel()
+}
 function editAiSource(nodeId: string): void {
     const task = aiWorkspace.activeTask()
     if (!task || task.locked || !canUseAi.value) return
@@ -938,9 +918,13 @@ function editAiSource(nodeId: string): void {
         editorAiSuspended.value = false
     }
 }
+function locateAiSource(nodeId: string): void {
+    if (!isRoomReady.value || !roomCapabilities.value.can_view || !canvasNodes.value.some(node => node.id === nodeId)) return
+    handleNodeSelectFromPanel(nodeId)
+    handleJumpToNode(nodeId)
+}
 function clearAiSession(): void {
     aiSessionValid.value = false
-    aiRoomMemberRecordId = ''
     aiWorkspace.dispose()
     editorAiOpen.value = false
     editorAiSuspended.value = false
@@ -957,13 +941,27 @@ function bindAiDocument(): void {
 bindAiDocument()
 watch([() => yjsNodes.syncTick?.value, () => yjsEdges.syncTick?.value, isRoomReady], bindAiDocument, { flush: 'sync' })
 watch([canUseAi, () => roomCapabilities.value.can_view], ([canGenerate, canView]) => {
+    if (!injectedAiTransport) {
+        if (canGenerate) aiWorkspace.unlock()
+        else if (isRoomReady.value && roomCapabilities.value.can_view && !roomCapabilities.value.can_edit) aiWorkspace.stopAndLock()
+        return
+    }
     if (!canView && aiIdentityStatus.value !== 'expired') {
-        aiRoomSessions.clearRoom(props.roomId)
         aiWorkspace.dispose()
     }
     else if (!canGenerate) aiWorkspace.stopAndLock()
     else aiWorkspace.unlock()
 }, { flush: 'sync' })
+let releaseAiMaintenance: (() => void) | undefined
+watch([() => yjs.doc, () => yjs.isSynced.value, canEditCanvas], () => {
+    releaseAiMaintenance?.()
+    releaseAiMaintenance = maintainAiGraph(yjs.doc, () => yjs.isSynced.value && canEditCanvas.value, notifyDetachedAiResult)
+}, { immediate: true, flush: 'sync' })
+onBeforeUnmount(() => {
+    if (!injectedAiTransport) aiRoomTasks.detach(props.roomId)
+    aiAdoption.cancel()
+    releaseAiMaintenance?.()
+})
 
 watch(workspaceMode, mode => {
     clearWorkspaceHoverPreview({ forgetPointer: true })
@@ -1850,8 +1848,10 @@ watch(canvasAreaRef, observeCanvasArea, { flush: 'post' })
 let cancelEditorWarmup: (() => void) | undefined
 let cancelStartupReveal: (() => void) | undefined
 onMounted(() => {
+    if (!injectedAiTransport && aiRoomTasks.requestedRoom.value === props.roomId) { showAiPanel(); aiRoomTasks.acknowledgeOpen() }
     window.addEventListener('settings-updated', handleSettingsUpdated)
     window.addEventListener('auth-cleared', clearAiSession)
+    window.addEventListener('constella-open-ai-task', openAiRoomTask)
     appPreferences.value = readCanvasAppPreferences()
     const warm = () => { cancelEditorWarmup = scheduleMarkdownEditorWarmup({ delayMs: 250, timeoutMs: 1400 }) }
     if (window.__CONSTELLA_STARTUP__) cancelStartupReveal = window.__CONSTELLA_STARTUP__.whenRevealed(warm)
@@ -1873,11 +1873,10 @@ onMounted(() => {
 
 onUnmounted(() => {
     aiViewDisposed = true
-    aiAccessEpoch++
-    aiAccessController?.abort()
     aiObservedDoc?.off('update', aiWorkspace.checkSources)
-    aiWorkspace.dispose()
+    if (injectedAiTransport) aiWorkspace.dispose()
     window.removeEventListener('auth-cleared', clearAiSession)
+    window.removeEventListener('constella-open-ai-task', openAiRoomTask)
     cancelStartupReveal?.()
     cancelEditorWarmup?.()
     window.removeEventListener('settings-updated', handleSettingsUpdated)

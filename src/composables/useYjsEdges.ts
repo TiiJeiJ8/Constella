@@ -37,6 +37,7 @@ export interface CanvasEdge {
     labelPosition?: number     // 标签位置 (0-1)
     zIndex?: number            // 层级
     relationKind?: MindmapRelationKind // MindMap 关系语义；旧边按实际存储的箭头推导
+    aiAdoption?: { operationId: string; sourceId: string; targetId: string }
 }
 
 /**
@@ -151,7 +152,8 @@ export function useYjsEdges(options: UseYjsEdgesOptions) {
                     zIndex: yEdge.get('zIndex') ?? 0,
                     relationKind: yEdge.get('relationKind') === 'parent-child' || yEdge.get('relationKind') === 'bidirectional'
                         ? yEdge.get('relationKind')
-                        : undefined
+                        : undefined,
+                    aiAdoption: yEdge.get('aiAdoption')
                 }
 
                 newEdges.push({
@@ -207,6 +209,7 @@ export function useYjsEdges(options: UseYjsEdgesOptions) {
             yEdge.set('labelPosition', edge.labelPosition ?? 0.5)
             yEdge.set('zIndex', edge.zIndex ?? 0)
             yEdge.set('relationKind', edge.relationKind || inferMindmapRelationKindFromArrows(startArrow, endArrow))
+            if (edge.aiAdoption) yEdge.set('aiAdoption', { ...edge.aiAdoption })
 
             edgesMap!.set(edgeId, yEdge)
         })

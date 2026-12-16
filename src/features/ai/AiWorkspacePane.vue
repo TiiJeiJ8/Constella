@@ -678,6 +678,43 @@
                     <p v-if="clipboardStatus" class="ai-hint" role="status">
                         {{ clipboardStatus }}
                     </p>
+                    <div v-if="workspace.supportsAdoption && active.draft" class="ai-adoption">
+                        <template v-if="active.adoption">
+                            <p class="ai-warning" role="status">{{ adoptionStatus }}</p>
+                            <div class="ai-button-row">
+                                <button type="button" :disabled="active.adoption.status === 'checking'" @click="adoptResult">{{ copy('核对已有结果', 'Verify existing result') }}</button>
+                                <button v-if="!active.adoption.written && active.adoption.status !== 'checking'" type="button" @click="workspace.resetUnwrittenAdoption(active.id)">{{ copy('重新选择位置', 'Choose placement again') }}</button>
+                                <button v-if="active.adoption.written" type="button" @click="emit('locate-result', active.adoption.nodeId)">{{ copy('定位结果', 'Locate result') }}</button>
+                            </div>
+                        </template>
+                        <template v-else-if="active.draft.eligibleForAdoption || (paneUi.showTextPreview && active.draft.canPreviewAsText)">
+                            <label class="ai-field-label" :for="'ai-reviewed-' + active.id">{{ copy('审阅并编辑正文', 'Review and edit body') }}</label>
+                            <textarea :id="'ai-reviewed-' + active.id" class="ai-reviewed-body" :value="active.reviewedBody ?? active.draft.displayText" @input="workspace.updateReviewedBody(active.id, inputValue($event))" />
+                            <label v-if="active.draft.status === 'incomplete'" class="ai-check-label"><input v-model="paneUi.acceptIncomplete" type="checkbox" />{{ copy('已审阅并接受这份未完成的正文', 'I reviewed and accept this incomplete body') }}</label>
+                            <p class="ai-hint">{{ copy('创建后，正文和以下来源记录将向房间成员共享。', 'Creating a node shares its body and the following source references with room members.') }}</p>
+                            <ol class="ai-adoption-sources">
+                                <li v-for="(source, index) in workspace.adoptionSources(active.id)" :key="source.nodeId">
+                                    {{ copy('材料 ', 'Material ') + (index + 1) }} · {{ source.scope === 'selection' ? copy('选段', 'Selection') : copy('整篇', 'Whole source') }}
+                                    <span v-if="!workspace.sourceAvailable(source.nodeId)"> · {{ copy('已不可用，请审阅正文中的引用', 'Unavailable. Review references in the body.') }}</span>
+                                </li>
+                            </ol>
+                            <label class="ai-field-label" :for="'ai-placement-' + active.id">{{ copy('新建方式', 'Placement') }}</label>
+                            <select :id="'ai-placement-' + active.id" :value="paneUi.asChild ? 'child' : 'standalone'" @change="changePlacement">
+                                <option value="standalone">{{ copy('独立节点', 'Standalone node') }}</option>
+                                <option value="child" :disabled="!parentCandidates.length">{{ copy('作为子节点', 'Child node') }}</option>
+                            </select>
+                            <template v-if="paneUi.asChild">
+                                <label class="ai-field-label" :for="'ai-parent-' + active.id">{{ copy('父节点', 'Parent node') }}</label>
+                                <select :id="'ai-parent-' + active.id" v-model="paneUi.parentId">
+                                    <option value="">{{ copy('请选择参与生成的来源', 'Choose a generation source') }}</option>
+                                    <option v-for="parentId in parentCandidates" :key="parentId" :value="parentId">{{ sourceLabel(parentId) }}</option>
+                                </select>
+                                <p v-if="paneUi.parentId && !parentCandidates.includes(paneUi.parentId)" class="ai-warning">{{ copy('父节点已不可用，请重新选择。', 'The parent is unavailable. Choose again.') }}</p>
+                                <p v-else-if="paneUi.parentId" class="ai-hint">{{ sourceLabel(paneUi.parentId) }} → {{ copy('新结果', 'New result') }}</p>
+                            </template>
+                            <button class="ai-primary-button" type="button" :disabled="!mayAdopt" @click="adoptResult">{{ paneUi.asChild ? copy('创建子节点', 'Create child node') : copy('创建节点', 'Create node') }}</button>
+                        </template>
+                    </div>
                 </section>
             </template>
         </div>
@@ -694,6 +731,9 @@ interface AiPaneUiState {
     templateError: string
     showTextPreview: boolean
     generatedCount: number
+    asChild: boolean
+    parentId: string
+    acceptIncomplete: boolean
 }
 const aiPaneSessionStates = new WeakMap<object, Map<string, AiPaneUiState>>()
 </script>
@@ -729,6 +769,7 @@ const emit = defineEmits<{
     close: []
     'edit-source': [nodeId: string]
     'open-settings': []
+    'locate-result': [nodeId: string]
 }>()
 const { locale } = useI18n()
 const isChinese = computed(() => locale.value === 'zh-CN')
@@ -743,6 +784,7 @@ const locked = computed(
         contentLocked.value ||
         active.value?.phase === 'running' ||
         active.value?.confirmationPending === true
+        || Boolean(active.value?.adoption)
 )
 const anotherTaskRunning = computed(() =>
     tasks.value.some(
@@ -807,7 +849,10 @@ function getPaneState(
             templateInstruction: '',
             templateError: '',
             showTextPreview: false,
-            generatedCount: workspace.getTask(taskId || '')?.generatedCount || 0
+            generatedCount: workspace.getTask(taskId || '')?.generatedCount || 0,
+            asChild: false,
+            parentId: '',
+            acceptIncomplete: false
         })
         states.set(key, state)
     }
@@ -930,7 +975,7 @@ async function copyResult(kind: 'body' | 'raw'): Promise<void> {
     const draft = active.value?.draft
     if (!draft || (kind === 'body' ? !draft.canCopyBody : !draft.canCopyRaw)) return
     try {
-        await navigator.clipboard.writeText(kind === 'body' ? draft.displayText : draft.rawText)
+        await navigator.clipboard.writeText(kind === 'body' ? active.value?.reviewedBody ?? draft.displayText : draft.rawText)
         clipboardStatus.value = copy('已复制', 'Copied')
     } catch {
         clipboardStatus.value = copy(
@@ -939,8 +984,38 @@ async function copyResult(kind: 'body' | 'raw'): Promise<void> {
         )
     }
 }
+const parentCandidates = computed(() => active.value ? props.workspace.parentCandidates(active.value.id) : [])
+const mayAdopt = computed(() => !contentLocked.value && Boolean((active.value?.reviewedBody ?? active.value?.draft?.displayText)?.trim())
+    && (!paneUi.value.asChild || parentCandidates.value.includes(paneUi.value.parentId))
+    && (active.value?.draft?.status !== 'incomplete' || paneUi.value.acceptIncomplete))
+const adoptionStatus = computed(() => {
+    const status = active.value?.adoption?.status
+    if (status === 'checking') return copy('正在核对服务端结果…', 'Verifying the result on the server…')
+    if (status === 'generation-changed') return copy('房间已恢复到其他文档版本，请对照现有结果并明确放弃此任务。', 'The room document generation changed. Compare the existing result and explicitly discard this task.')
+    if (status === 'incomplete') return copy('写入不完整，草稿已保留。请核对已有节点和连线。', 'The write is incomplete. The draft is retained. Review the existing node and relation.')
+    if (status === 'changed') return copy('结果已被编辑、删除或撤销，草稿已保留供对照。', 'The result was edited, deleted or undone. The draft is retained for comparison.')
+    if (status === 'failed') return copy('尚未创建结果。处理提示后可重新选择位置。', 'No result was created. Resolve the issue and choose placement again.')
+    return copy('结果可能已写入，草稿保留至同代服务端核对成功。', 'The result may already exist. The draft is kept until verification against the same server generation succeeds.')
+})
+function sourceLabel(nodeId: string): string {
+    const index = active.value ? props.workspace.adoptionSources(active.value.id).findIndex(source => source.nodeId === nodeId) : -1
+    return copy('材料 ', 'Material ') + (index + 1)
+}
+function changePlacement(event: Event): void {
+    paneUi.value.asChild = inputValue(event) === 'child'
+    if (paneUi.value.asChild && !paneUi.value.parentId && active.value) paneUi.value.parentId = props.workspace.suggestedParent(active.value.id) || ''
+}
+function adoptResult(): void {
+    if (!active.value || contentLocked.value) return
+    void props.workspace.adopt(active.value.id, { parentId: paneUi.value.asChild ? paneUi.value.parentId : null,
+        asText: paneUi.value.showTextPreview && active.value.draft?.canPreviewAsText, acceptIncomplete: paneUi.value.acceptIncomplete })
+}
 function friendlyError(message: string): string {
     const translations: Record<string, [string, string]> = {
+        'parent-unavailable': ['父节点已不可用，请重新选择或独立新建。', 'The parent is unavailable. Choose again or create a standalone node.'],
+        'unsupported-markdown': ['正文超出基础 Markdown 范围，请修改正文或主动使用字面 Text 预览。', 'The body exceeds basic Markdown. Edit it or explicitly use the literal Text preview.'],
+        'empty-body': ['正文为空，请先填写正文。', 'Enter a nonempty body.'],
+        'readback-timeout': ['服务端核对超时，请保留任务并核对已有结果。', 'Server verification timed out. Keep this task and verify the existing result.'],
         'model-unavailable': ['请选择可用的已启用模型；可在设置中添加连接、补填 Key 或更换默认模型。', 'Select an available enabled model. Add a connection, supply a key or change the default model in settings.'],
         'model-changed': ['模型、连接或凭据已变化，请更新预览并重新确认。', 'The model, connection or credentials changed. Refresh the preview and confirm again.'],
         'source-changed': [
@@ -1082,6 +1157,9 @@ watch(
         if (state.generatedCount === task.generatedCount) return
         clipboardStatus.value = ''
         state.showTextPreview = false
+        state.asChild = false
+        state.parentId = ''
+        state.acceptIncomplete = false
         state.details['raw-message'] = false
         state.generatedCount = task.generatedCount
     },
