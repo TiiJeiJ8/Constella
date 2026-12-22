@@ -9,6 +9,9 @@ const decoding = require('lib0/decoding');
 
 async function main() {
     const root = path.resolve(__dirname, '..');
+    const fixturePath = process.argv[2] === '--room-fixture' ? process.argv[3] : null;
+    assert(process.argv[2] !== '--room-fixture' || fixturePath, 'Provide a room fixture path');
+    const roomFixture = fixturePath ? JSON.parse(fs.readFileSync(fixturePath, 'utf8')) : null;
     const scratch = temporaryDirectory('ai-adoption-integration');
     const evidence = path.join(root, '.cache/ai-adoption', String(Date.now()));
     fs.mkdirSync(evidence, { recursive: true });
@@ -306,6 +309,88 @@ async function main() {
         const left = await client('left', owner),
             right = await client('right', editor);
         await left.call('configureModel', upstreamUrl);
+        if (roomFixture) {
+            const fixtureRoom = await createRoom(roomFixture.roomName);
+            await left.call('navigate', fixtureRoom.id);
+            await left.call('importJson', roomFixture);
+            const imported = await left.call('graph');
+            assert.equal(imported.nodes.length, roomFixture.nodes.length);
+            assert.equal(imported.edges.length, roomFixture.edges.length);
+            const sources = roomFixture.nodes.filter((node) => /^ai-demo-0[1-5]-/.test(node.id));
+            assert.equal(sources.length, 5);
+            const sourceIds = sources.map((source) => {
+                const node = imported.nodes.find((item) => item.contentText === source.content.data);
+                assert(node, 'The imported source must preserve its body');
+                return node.id;
+            });
+            const instruction = '请根据所选材料整理一份试点实施方案，包含目标、范围、优先级、风险和待办。区分早期讨论与已确认决定，将未批准的预算、未确定的日期标为待确认，不要补造信息。';
+            stream.body = '## 试点实施方案\n\n目标、范围与优先级依据所选材料核对。\n\n预算与具体日期待确认。\n\n风险与待办由人工审阅补充。';
+            const task = await left.call('beginTask', sourceIds, 'markdown', instruction);
+            assert.deepEqual(new Set(task.sources), new Set(sourceIds));
+            const input = JSON.parse(JSON.parse(task.body).messages.find((message) => message.role === 'user').content);
+            assert.equal(input.task, instruction);
+            assert.equal(input.materials.length, 5);
+            assert.equal(input.relations.length, 5);
+            await left.call('confirm');
+            await left.call('waitComplete');
+            assert.equal(requests.length, 1);
+            assert.equal(requests[0].body, task.body);
+            const reviewedBody = stream.body + '\n\n人工审阅记录：预算及日期仍待确认。';
+            await left.call('review', reviewedBody, sourceIds[0]);
+            await left.call('adopt');
+            await until(
+                async () => (await left.call('state', fixtureRoom.id)).tasks.some(item => item.id === task.id && item.adoption?.status === 'confirmed'),
+                'fixture adoption confirmed by the server',
+            );
+            const adopted = await left.call('graph');
+            const result = adopted.nodes.find((node) => node.contentText === reviewedBody);
+            assert(result);
+            assert.equal(adopted.nodes.length, imported.nodes.length + 1);
+            assert.equal(adopted.edges.length, imported.edges.length + 1);
+            assert(adopted.edges.some((edge) => edge.sourceId === sourceIds[0] && edge.targetId === result.id));
+            assert.deepEqual(result.content.metadata.ai.sources.map((source) => source.nodeId), task.sources);
+            const sourceDetails = await left.call('showSources', result.id);
+            assert(!sourceDetails.includes('已不可用'));
+            assert.equal(await left.c.eval('document.querySelectorAll(".ai-source-details li").length'), 5);
+            await left.call('undo');
+            assert.equal((await left.call('graph')).nodes.length, imported.nodes.length);
+            assert.equal((await left.call('graph')).edges.length, imported.edges.length);
+            await left.call('redo');
+            assert.equal((await left.call('graph')).nodes.filter((node) => node.id === result.id).length, 1);
+            assert.equal((await left.call('graph')).edges.length, imported.edges.length + 1);
+            scenarios.push({
+                scenario: 'user-room-fixture-settings-reopen-preview-review-child-sources-undo-redo',
+                passed: true,
+                selectedSources: 5,
+                selectedRelations: 5,
+                previewEqualsHttpBody: true,
+                orderedSourcesPreserved: true,
+            });
+            stream.hold = true;
+            const background = await left.call('beginTask', sourceIds, 'markdown', instruction);
+            await left.call('confirm');
+            assert.equal(requests.length, 2);
+            assert.equal(requests[1].body, background.body);
+            await left.call('navigate', beta.id);
+            assert.equal(responses.length, 1);
+            responses.shift()();
+            await until(
+                async () => (await left.call('state', fixtureRoom.id)).notices.some((notice) => notice.taskId === background.id),
+                'fixture generation completes after leaving the room',
+            );
+            await left.call('requestNotice', background.id);
+            await left.call('ready', fixtureRoom.id);
+            const completed = (await left.call('state', fixtureRoom.id)).tasks.find((item) => item.id === background.id);
+            assert.equal(completed.phase, 'complete');
+            assert.equal(completed.body, stream.body);
+            assert.equal((await left.call('graph')).nodes.length, imported.nodes.length + 1);
+            assert.deepEqual((await left.call('state', fixtureRoom.id)).errors, []);
+            scenarios.push({ scenario: 'user-room-fixture-background-generation-notice-and-return', passed: true });
+            const report = { passed: true, scenarios, fixture: path.resolve(fixturePath), realBackend: true, productionApp: true, generations: requests.length, syntheticModel: true, paidRequests: 0 };
+            fs.writeFileSync(path.join(evidence, 'result.json'), JSON.stringify(report, null, 2));
+            console.log(JSON.stringify({ evidence, ...report }, null, 2));
+            return;
+        }
         const membershipTraffic = { requests: 0, receivedBytes: 0, completed: 0, maxDurationMs: 0 };
         for (const item of clients) {
             const pending = new Map();
@@ -358,7 +443,7 @@ async function main() {
         await left.call('review', 'Reviewed shared result', 'first');
         await left.call('adopt');
         await until(
-            async () => (await left.call('state', alpha.id)).tasks.length === 0,
+            async () => (await left.call('state', alpha.id)).tasks.some(item => item.id === task.id && item.adoption?.status === 'confirmed'),
             'same-generation server readback confirms adoption',
         );
         await until(
@@ -424,11 +509,11 @@ async function main() {
         await left.call('adopt');
         await until(
             async () =>
-                (await left.call('state', alpha.id)).tasks[0]?.adoption?.status === 'pending',
+                (await left.call('state', alpha.id)).tasks.at(-1)?.adoption?.status === 'pending',
             '8 second readback timeout retains draft',
             15000,
         );
-        const pending = (await left.call('state', alpha.id)).tasks[0].adoption;
+        const pending = (await left.call('state', alpha.id)).tasks.at(-1).adoption;
         assert.equal(pending.error, 'readback-timeout');
         await left.c.call('Fetch.disable');
         await left.call('navigate', beta.id);
@@ -442,7 +527,7 @@ async function main() {
         await left.call('showAi');
         await left.call('verifyExisting');
         await until(
-            async () => (await left.call('state', alpha.id)).tasks.length === 0,
+            async () => (await left.call('state', alpha.id)).tasks.some(item => item.adoption?.nodeId === pending.nodeId && item.adoption?.status === 'confirmed'),
             'return and verify fixed IDs',
         );
         assert.equal(
@@ -491,7 +576,7 @@ async function main() {
         await left.call('review', 'Concurrent parent deletion result', 'second');
         await left.call('adopt');
         await until(
-            async () => (await left.call('state', alpha.id)).tasks.length === 0,
+            async () => (await left.call('state', alpha.id)).tasks.at(-1)?.adoption?.status === 'confirmed',
             'complete adoption before concurrent deletion merges',
         );
         await right.call('reconnect');
@@ -561,7 +646,7 @@ async function main() {
             owner.access_token,
         );
         await until(
-            async () => (await right.call('state', alpha.id)).tasks[0]?.locked,
+            async () => (await right.call('state', alpha.id)).tasks.at(-1)?.locked,
             'background polling detects readonly',
             9000,
         );
@@ -572,7 +657,7 @@ async function main() {
         assert.equal(alphaLeftRequest.closed, false);
         alphaRightFinish();
         assert.equal(
-            (await right.call('state', alpha.id)).tasks[0].body,
+            (await right.call('state', alpha.id)).tasks.at(-1).body,
             'Stage three generated result',
         );
         await left.call('navigate', beta.id);
@@ -590,7 +675,7 @@ async function main() {
         assert(!noticeText.includes('generated result'));
         await left.call('requestNotice', alphaLeft.id);
         await left.call('ready', alpha.id);
-        assert.equal((await left.call('state', alpha.id)).tasks[0].id, alphaLeft.id);
+        assert.equal((await left.call('state', alpha.id)).tasks.at(-1).id, alphaLeft.id);
         betaRightFinish();
         await right.call('waitComplete');
         await api(
@@ -632,7 +717,7 @@ async function main() {
             await left.call('adopt');
             await until(
                 async () =>
-                    !(await left.call('state', alpha.id)).tasks.some((task) => task.id === taskId),
+                    (await left.call('state', alpha.id)).tasks.some((task) => task.id === taskId && task.adoption?.status === 'confirmed'),
                 'server confirms specific adoption',
             );
         }
@@ -873,8 +958,8 @@ async function main() {
         await left.call('verifyExisting');
         await until(
             async () =>
-                !(await left.call('state', alpha.id)).tasks.some(
-                    (task) => task.id === observerTask.id,
+                (await left.call('state', alpha.id)).tasks.some(
+                    (task) => task.id === observerTask.id && task.adoption?.status === 'confirmed',
                 ),
             'observer exception verify succeeds',
         );
@@ -927,6 +1012,34 @@ async function main() {
             passed: true,
             externalResourceLoads: 0,
         });
+        const firstChat = await generate('First chat reviewed answer');
+        const chatRequestsBefore = requests.length;
+        stream.body = 'Second chat answer';
+        const secondChat = await left.call('followup', 'Continue using the reviewed first answer');
+        assert.equal(requests.length, chatRequestsBefore + 1);
+        const followupRequest = JSON.parse(requests.at(-1).body);
+        assert.deepEqual(followupRequest.messages.map(message => message.role), ['system', 'user', 'assistant', 'user']);
+        assert.equal(JSON.parse(followupRequest.messages[2].content).body, 'First chat reviewed answer');
+        const chatGraph = await left.call('graph');
+        await left.call('review', 'First answer independently edited', null, firstChat.id);
+        await left.call('adopt', firstChat.id);
+        await until(async () => (await left.call('state', alpha.id)).tasks.some(task => task.id === firstChat.id && task.adoption?.status === 'confirmed'), 'older answer creates its own result');
+        await left.call('review', 'Second answer independently edited', 'first', secondChat);
+        await left.call('adopt', secondChat);
+        await until(async () => (await left.call('state', alpha.id)).tasks.some(task => task.id === secondChat && task.adoption?.status === 'confirmed'), 'newer answer creates its own child result');
+        const chatResults = await left.call('graph');
+        assert.equal(chatResults.nodes.length, chatGraph.nodes.length + 2);
+        assert.equal(chatResults.edges.length, chatGraph.edges.length + 1);
+        assert(chatResults.nodes.some(node => node.contentText === 'First answer independently edited'));
+        const secondCreated = chatResults.nodes.find(node => node.contentText === 'Second answer independently edited');
+        assert(secondCreated);
+        assert(chatResults.edges.some(edge => edge.sourceId === 'first' && edge.targetId === secondCreated.id));
+        await left.call('undo');
+        assert.equal((await left.call('graph')).nodes.length, chatGraph.nodes.length + 1);
+        await left.call('redo');
+        assert.equal((await left.call('graph')).nodes.length, chatGraph.nodes.length + 2);
+        await left.c.shot(path.join(evidence, 'feedback-chat-two-answer-adoption.png'));
+        scenarios.push({ scenario: 'true-followup-two-answer-independent-edit-adoption-and-undo-redo', passed: true, turns: 2, olderAnswerStandalone: true, newerAnswerChild: true, bothConversationsRetained: true });
         for (const item of seeds) item.close();
         const snapshotState = await left.call('exportJson');
         const snapshot = await api(

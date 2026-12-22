@@ -89,7 +89,12 @@ test('the configured desktop connection lists models and streams the reviewed bo
         assert.equal(models.ok, true)
         assert.equal(models.data.data[0].id, 'same-model')
         assert.equal(JSON.stringify(models).includes(secret), false)
-        const body = JSON.stringify({ model: 'same-model', stream: true, messages: [{ role: 'user', content: 'synthetic' }], max_tokens: 20 })
+        const messages = [{ role: 'system', content: 'Synthetic chat' }]
+        for (let turn = 0; turn < 5; turn++) {
+            messages.push({ role: 'user', content: 'Question ' + turn }, { role: 'assistant', content: 'Answer ' + turn })
+        }
+        messages.push({ role: 'user', content: 'Continue after switching models' })
+        const body = JSON.stringify({ model: 'second-model', stream: true, messages, max_tokens: 20 })
         await client.startChat({ ...reference, requestId: 'chat-one', body })
         const received = []
         for (let count = 0; count < 100; count++) {

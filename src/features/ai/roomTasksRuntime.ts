@@ -3,8 +3,10 @@ import { apiService } from '../../services/api'
 import { currentAiIdentity, aiIdentityStatus } from './identity'
 import { aiRuntimeModelSource, aiRuntimeTemplates, aiRuntimeTransport } from './runtime'
 import { createAiRoomTasks } from './roomTasks'
+import { assistantEnabled } from './preferences'
 
 export const aiRoomTasks = createAiRoomTasks({
+    enabled: () => assistantEnabled.value,
     workspace: {
         modelSource: aiRuntimeModelSource,
         templateLibrary: aiRuntimeTemplates,
@@ -40,6 +42,9 @@ export const aiRoomTasks = createAiRoomTasks({
         return { state: capabilities.can_edit ? 'editable' : 'readonly', memberRecordId: member.id }
     },
 })
+watch(assistantEnabled, enabled => {
+    if (!enabled) aiRoomTasks.stopAll()
+}, { flush: 'sync' })
 watch(
     [currentAiIdentity, aiIdentityStatus],
     ([identity, status]) => {

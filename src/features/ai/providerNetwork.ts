@@ -75,6 +75,7 @@ export function safeAiError(error: unknown): AiDesktopError {
         'timeout',
         'unauthorized',
         'upstream-error',
+        'reasoning-effort-rejected',
         'redirect-refused',
         'stream-required',
         'response-too-large',
@@ -166,8 +167,20 @@ export function createWebAiBridge(fetcher: typeof fetch = globalThis.fetch): AiD
             }
             if (!response.ok) {
                 await response.body?.cancel().catch(() => undefined)
+                let selectedReasoning = false
+                if (body !== undefined && (response.status === 400 || response.status === 422)) {
+                    try {
+                        selectedReasoning = Boolean(
+                            (JSON.parse(body) as Record<string, unknown>).reasoning_effort,
+                        )
+                    } catch {
+                        selectedReasoning = false
+                    }
+                }
                 throw new AiProviderError(
-                    response.status === 401 || response.status === 403
+                    selectedReasoning
+                        ? 'reasoning-effort-rejected'
+                        : response.status === 401 || response.status === 403
                         ? 'unauthorized'
                         : 'upstream-error',
                     response.status

@@ -323,7 +323,9 @@ export function useCanvasRoom(options: UseCanvasRoomOptions) {
     const yjsChat = useYjsChat({
         getDoc: () => yjs.doc,
         userId: getUserId() || 'current',
-        userName: getUserName(t)
+        userName: getUserName(t),
+        isLive: () => yjs.provider.value?.synced === true,
+        onNewMessage: (message) => bubbleContainerRef.value?.addBubble?.(message)
     })
 
     const remoteCursors = computed(() => awareness.otherUsers.value)
@@ -520,13 +522,6 @@ export function useCanvasRoom(options: UseCanvasRoomOptions) {
             yjsChat.sendMessage(content)
         }
     }
-
-    watch(() => yjsChat.messages.value.length, (newLength, oldLength) => {
-        if (newLength > oldLength) {
-            const latestMessage = yjsChat.messages.value[newLength - 1]
-            bubbleContainerRef.value?.addBubble?.(latestMessage)
-        }
-    })
 
     watch(isChatPanelOpen, isOpen => {
         if (isOpen) {

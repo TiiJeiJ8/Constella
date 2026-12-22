@@ -13,6 +13,7 @@
                         <h1 class="title">{{ t('about.title') }}</h1>
                         <p class="subtitle">{{ t('about.subtitle') }}</p>
                         <p class="version">{{ t('about.version') }}: {{ appVersion }}</p>
+                        <p class="release-name">{{ t('about.releaseName') }}: Cetus</p>
                     </div>
 
                     <div class="description-section">
@@ -52,6 +53,10 @@
                                             <circle cx="18.5" cy="17.5" r="2.2" />
                                             <path d="m10.9 7.5-4.3 8M13.1 7.5l4.3 8M7.8 17.5h8.4" />
                                         </template>
+                                        <template v-else-if="feature.iconKey === 'assistant'">
+                                            <path d="M12 3.5 13.8 9l5.7 1.8-5.7 1.8L12 18l-1.8-5.4-5.7-1.8L10.2 9 12 3.5Z" />
+                                            <path d="m19 16 .8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8L19 16Z" />
+                                        </template>
                                         <template v-else>
                                             <path d="M9 4.5v3a2 2 0 1 1-4 0v-3h-1v7h3a2 2 0 1 1 0 4H4v4h7v-3a2 2 0 1 1 4 0v3h5v-7h-3a2 2 0 1 1 0-4h3v-7h-7v3a2 2 0 1 1-4 0v-3H9Z" />
                                         </template>
@@ -71,6 +76,7 @@
                             <p class="tech-item">{{ t('about.tech.desktop') }}</p>
                             <p class="tech-item">{{ t('about.tech.backend') }}</p>
                             <p class="tech-item">{{ t('about.tech.realtime') }}</p>
+                            <p class="tech-item">{{ t('about.tech.ai') }}</p>
                         </div>
                     </div>
 

@@ -56,6 +56,7 @@ function loadPanel(relativePath) {
         if (request === 'vue-i18n') return { useI18n: () => ({ t: key => key, te: () => false, locale: ref('en-US') }) }
         if (request === '@/plugins') return { getPluginsMeta: () => [], pluginCatalogVersion: ref(0) }
         if (request.endsWith('MindmapSettingsPanel.vue')) return { __esModule: true, default: loadPanel('components/canvas/MindmapSettingsPanel.vue') }
+        if (request.endsWith('SurfaceTransition.vue')) return { __esModule: true, default: { setup: (_props, { slots }) => () => slots.default?.() } }
         if (request.endsWith('.vue')) return { __esModule: true, default: { render: () => null } }
         return nativeRequire(request)
     }
@@ -81,7 +82,7 @@ const renderer = createRenderer({
         if (index !== -1) node.parent.children.splice(index, 1)
         node.parent = null
     },
-    createElement: tag => ({ tag, props: {}, children: [] }),
+    createElement: tag => ({ tag, props: {}, style: {}, children: [] }),
     createText: text => ({ text, children: [] }),
     createComment: text => ({ text, children: [] }),
     setText(node, text) { node.text = text },

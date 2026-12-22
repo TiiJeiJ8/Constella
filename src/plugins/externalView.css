@@ -5,7 +5,7 @@
     height: 100%;
 }
 
-.external-plugin-frame[data-plugin-view="renderer"] {
+.external-plugin-frame[data-plugin-view='renderer'] {
     pointer-events: none;
 }
 

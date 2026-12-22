@@ -1,63 +1,121 @@
 <div align="center">
 
-<img src="public/icon/favicon.png" alt="Constella Logo" width="100" height="100" />
+<picture>
+  <source media="(max-width: 600px)" srcset="IMG/cetus-mobile.jpg" />
+  <img width="100%" src="IMG/cetus.jpg" alt="Constella · 湖畔手记的协作画布和关系图谱" />
+</picture>
 
-# Constella
+**Constella 是一款开源协作画布，和同伴一起写笔记、连线、梳理想法。**
 
-**面向结构化知识与团队共创的实时协作画布和 Graph 图谱**
+[下载桌面版](https://github.com/TiiJeiJ8/Constella/releases) · [用户指南](docs/USER_GUIDE.md) · [智能助手](#智能助手) · [源码开发](#快速开始) · [English](README-en.md)
 
-Vue 3 · TypeScript · Vite · Electron · Yjs
-
-[![GitHub Stars](https://img.shields.io/github/stars/TiiJeiJ8/constella?style=flat-square&logo=github)](https://github.com/TiiJeiJ8/constella/stargazers)
-[![GitHub Forks](https://img.shields.io/github/forks/TiiJeiJ8/constella?style=flat-square&logo=github)](https://github.com/TiiJeiJ8/constella/forks)
-[![GitHub Downloads](https://img.shields.io/github/downloads/TiiJeiJ8/constella/total?style=flat-square&logo=github)](https://github.com/TiiJeiJ8/constella/releases)
-[![GitHub Issues](https://img.shields.io/github/issues/TiiJeiJ8/constella?style=flat-square&logo=github)](https://github.com/TiiJeiJ8/constella/issues)
-[![License](https://img.shields.io/github/license/TiiJeiJ8/constella?style=flat-square)](./LICENSE)
-
-[下载桌面版](https://github.com/TiiJeiJ8/Constella/releases) · [核心功能](#核心功能) · [快速开始](#快速开始) · [界面展示](#界面展示) · [插件生态](#插件生态) · [参与贡献](#参与贡献)
-
-[后端工程](https://github.com/TiiJeiJ8/Constella_CORE) · [问题反馈](https://github.com/TiiJeiJ8/constella/issues) · [EN README](README-en.md)
-
-![Constella 画布演示](IMG/canvas_demo.jpg)
-![在 Graph 中浏览同一房间的节点关系](IMG/graph_demo.jpg)
+[![Downloads](https://img.shields.io/github/downloads/TiiJeiJ8/Constella/total?style=flat&label=downloads&labelColor=293351&color=637ed9)](https://github.com/TiiJeiJ8/Constella/releases)
+[![Stars](https://img.shields.io/github/stars/TiiJeiJ8/Constella?style=flat&label=stars&labelColor=293351&color=9075ce)](https://github.com/TiiJeiJ8/Constella/stargazers)
+[![License](https://img.shields.io/github/license/TiiJeiJ8/Constella?style=flat&label=license&labelColor=293351&color=368e93)](./LICENSE)
 
 </div>
 
-## 项目介绍
+## 同一间房，两种视图
 
-Constella 是一款开源实时协作知识画布。你可以在 Canvas 中摆放笔记、文档和图片，用连线表达它们的关系，再切换到 Graph 探索关联。两种视图共用同一份房间内容，每个人都可以按自己的方式浏览。
+周六清晨，大家约在北码头采风。有人在**画布**上排好路线，把「声音地图」连到「湖风与鸟鸣」。有人打开**图谱**，沿着连线找出沿途要做的事。两边共用同一组笔记，每个人都能按自己的习惯浏览。
 
-> [!IMPORTANT]
-> 本仓库是 Constella 的前端工程（Web + Electron），后端请使用 [Constella_CORE](https://github.com/TiiJeiJ8/Constella_CORE)。
->
-> 当前项目仍在持续迭代，欢迎通过 Issue 和 PR 参与改进。
+<p align="center">
+  <a href="IMG/canvas_preview.jpg"><img width="49%" alt="缩小画布后悬停查看声音地图" src="IMG/canvas_preview.jpg" /></a>
+  <a href="IMG/graph_preview.jpg"><img width="49%" alt="在图谱中预览湖畔手记和相邻节点" src="IMG/graph_preview.jpg" /></a>
+</p>
+
+悬停就能读到卡片摘要。画布中的彩色光标指向同伴正在操作的位置，图谱里的标记显示对方正在看的节点。 [查看画布原图](IMG/canvas_demo.jpg) · [查看图谱原图](IMG/graph_demo.jpg)
+
+## 智能助手
+
+选中六张卡片，打开右下角的助手，问一句「把这几张卡片整理成一则清晨采风计划，最后列三件值得带回来的东西。」
+
+[![引用六张卡片生成清晨采风计划，审阅后可创建子节点](IMG/ai-workflow.jpg)](IMG/ai_assistant.jpg)
+
+看完回答，改好措辞，再点**创建子节点**，选择「湖畔手记」作为父节点并确认。草稿只在自己的客户端里，采纳后，房间里的同伴就能一起编辑计划、查看来源。
+
+*演示使用本地模拟服务生成回复。* [查看完整界面](IMG/ai_assistant.jpg) · [配置 AI 供应商](docs/USER_GUIDE.md#ai)
 
 ## 下载与安装
 
-从 [GitHub Releases](https://github.com/TiiJeiJ8/Constella/releases) 下载 Windows x64 安装版（`-setup.exe`）或免安装版（解压 ZIP 后运行 `Constella.exe`）。两者都带有本地服务，无需另装 Node.js。也可通过浏览器连接自建的 Web 站点。
+1. 从 [GitHub Releases](https://github.com/TiiJeiJ8/Constella/releases) 下载 Windows x64 安装包（`-setup.exe`），或解压 ZIP 并运行 `Constella.exe`。两者都自带本地服务。
+2. 在首页选择本机服务，或输入团队的服务地址。首次使用该服务时先注册，再登录。
+3. 创建房间或加入同伴的房间。按 <kbd>N</kbd> 新建节点，按 <kbd>E</kbd> 连接两张卡片。也可以通过浏览器打开团队部署的 Web 站点。
 
-如果该版本提供 `SHA256SUMS`，可以在下载目录打开 PowerShell，运行 `Get-FileHash .\下载的文件名 -Algorithm SHA256`（替换为实际文件名），与同一发行页中对应文件的校验值比对。校验值用于检查文件完整性，不等同于代码签名。
+使用智能助手时，将客户端和服务端升级到 1.5.0，在「设置 → AI 供应商」填入自己的连接和 API Key，启用文字模型并点星标。客户端把指令、引用的文字和关系、同一对话的前文直发给所选供应商。测试和日常生成都可能计费。可在同一页关闭助手，停止生成并隐藏入口。
 
-以下功能和构建说明对应本分支，已发布版本的功能请以对应发行说明为准。
+<details>
+<summary><strong>核对下载文件的 SHA-256</strong></summary>
+
+把 `SHA256SUMS` 和安装包或 ZIP 下载到同一目录。在该目录打开 PowerShell，替换下面的文件名，核对输出和同批清单中对应文件的哈希值。清单用于检查文件完整性。
+
+```powershell
+Get-FileHash -LiteralPath .\Constella_1.5.0_x64.zip -Algorithm SHA256
+```
+
+</details>
 
 ## 核心功能
 
-| 功能              | 说明                                                       |
-| ----------------- | ---------------------------------------------------------- |
-| 无限画布          | 组织节点，用直线、曲线或圆角折线连接内容，连线尽量绕开节点 |
-| Graph 图谱        | 搜索节点、高亮关系、调整本机布局，不改变其他人的视图 |
-| 悬浮预览          | 在低缩放画布或任意缩放的图谱中悬停阅读节点摘要 |
-| 实时协作          | 基于 Yjs 同步编辑；画布显示同视图成员的光标，图谱标记对方悬停的节点 |
-| 文档与资源        | 导入和编辑文本与 Markdown、拖入图片、导出 PDF |
-| 历史与恢复        | 创建与恢复房间快照，断线重连后同步协作内容 |
-| 插件化节点        | 支持 Text、Markdown、Image、Hyperlink 等节点及节点插件导入 |
-| 房间权限          | 区分成员角色，明确协作边界                                 |
-| 国际化与主题      | 支持中英文切换、亮色与暗色主题                             |
-| 数据持久化        | localStorage / IndexedDB；桌面内嵌后端使用 SQLite / LevelDB |
+| 在房间里 | 可以做什么 |
+| --- | --- |
+| 整理资料 | 拖入图片，导入文本和 Markdown，在编辑器中写作并导出 PDF。 |
+| 连接想法 | 用直线、曲线或圆角折线连接卡片，写上关系标签，在图谱中搜索和追踪关联。 |
+| 和同伴共创 | 按角色管理权限，通过 Yjs 同步编辑，用聊天讨论细节。断线后可继续编辑已缓存的房间，重连时同步。 |
+| 保留进度 | 创建和恢复快照。客户端用 IndexedDB 缓存协作文档，内嵌服务使用 SQLite 和 LevelDB。 |
+| 扩展工作区 | 切换中英文和浅色、深色主题，安装自定义节点插件。 |
+
+## 界面展示
+
+<details>
+<summary><strong>Markdown 编辑器 · 提纲、引用与插图</strong></summary>
+
+![编辑回程笔记，在正文里插入湖边的插图](IMG/editorwindow.jpg)
+
+</details>
+
+<details>
+<summary><strong>首页 · 浅色与深色主题</strong></summary>
+
+<p align="center">
+  <a href="IMG/light_theme.jpg"><img width="49%" alt="浅色首页" src="IMG/light_theme.jpg" /></a>
+  <a href="IMG/dark_theme.jpg"><img width="49%" alt="深色首页" src="IMG/dark_theme.jpg" /></a>
+</p>
+
+</details>
+
+<details>
+<summary><strong>协作 · 登录、加入与创建房间</strong></summary>
+
+<a href="IMG/roompage.jpg"><img width="100%" alt="浏览房间和成员" src="IMG/roompage.jpg" /></a>
+
+<p align="center">
+  <a href="IMG/login.jpg"><img width="49%" alt="登录" src="IMG/login.jpg" /></a>
+  <a href="IMG/createroom.jpg"><img width="49%" alt="创建房间" src="IMG/createroom.jpg" /></a>
+</p>
+
+</details>
+
+<details>
+<summary><strong>智能助手 · 启用模型与设为默认</strong></summary>
+
+![本地演示模型设置](IMG/ai_providers.jpg)
+
+</details>
+
+<details>
+<summary><strong>插件 · 房间面板与设置</strong></summary>
+
+<p align="center">
+  <a href="IMG/plugin_panel.jpg"><img width="49%" alt="房间插件面板" src="IMG/plugin_panel.jpg" /></a>
+  <a href="IMG/plugin_panel_setting_panel.jpg"><img width="49%" alt="插件设置" src="IMG/plugin_panel_setting_panel.jpg" /></a>
+</p>
+
+</details>
 
 ## 快速开始
 
-### 环境准备
+本仓库包含基于 Vue 3、TypeScript 和 Vite 的 Web 客户端与 Electron 桌面端。
 
 - 从源码开发推荐 Node.js **22.20.0** 和 npm
 - 后端服务：[Constella_CORE](https://github.com/TiiJeiJ8/Constella_CORE)
@@ -92,6 +150,9 @@ npm run dev
 
 ## 构建与部署
 
+<details>
+<summary><strong>Windows 桌面版 · 版本同步、打包与验收</strong></summary>
+
 ### 构建桌面发行版
 
 **1. 发布新版本时更新版本号（本地复现构建可跳过）**
@@ -122,6 +183,11 @@ Windows x64 构建需相邻的 `../server` 仓库、两边锁定的依赖、Node
 
 `npm run test:product-packages` 复核默认制品。两套构建完成后，在无现有 Constella 安装、快捷方式或运行进程的隔离 Windows 测试账户执行 `npm run test:electron:release`。`npm run test:electron:history -- 1.4.3 [旧安装器路径]` 使用真实历史包测试原地升级，省略路径时从官方 Releases 下载；同样支持 `1.4.4`。这些验收会实际安装、启动、卸载应用，业务数据使用临时 profile。
 
+</details>
+
+<details>
+<summary><strong>Web 部署 · 静态资源、协作地址与服务密钥</strong></summary>
+
 ### Web 部署
 
 运行 `npm run build` 后，可将 `dist/` 中的前端产物作为静态站点部署至 Nginx、Caddy 或其他静态托管平台。
@@ -142,6 +208,8 @@ VITE_WS_URL=localhost:3000
 | --------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
 | 打包分发版（Electron 应用） | 无需手动配置；首次启动时，后端自动生成随机密钥并保存到本地配置目录                                                             |
 | 自建部署                    | 通过 `JWT_SECRET` 环境变量或配置文件指定密钥，详见[后端文档](https://github.com/TiiJeiJ8/Constella_CORE/blob/master/README.md) |
+
+</details>
 
 ## 插件生态
 
@@ -173,57 +241,10 @@ Constella 同时支持内置节点插件与可安装运行时插件。
 - [插件安装包格式](docs/PLUGIN_PACKAGE_FORMAT.md)
 - [插件开发架构 4.0](docs/PLUGIN_DEVELOPMENT_ARCHITECTURE_4.0.md)
 
-## 界面展示
-
-展开下方条目查看对应界面。
-
-<details>
-<summary><strong>主题切换 · 深色与浅色模式</strong></summary>
-
-### 深色模式
-
-![Constella 深色模式](IMG/dark_theme.jpg)
-
-### 浅色模式
-
-![Constella 浅色模式](IMG/light_theme.jpg)
-
-</details>
-
-<details>
-<summary><strong>房间管理 · 房间页与创建房间</strong></summary>
-
-### 房间页
-
-![Constella 房间页](IMG/roompage.jpg)
-
-### 创建房间
-
-![Constella 创建房间](IMG/createroom.jpg)
-
-</details>
-
-<details>
-<summary><strong>画布编辑 · 编辑器演示</strong></summary>
-
-![Constella 编辑器演示](IMG/editorwindow.jpg)
-
-</details>
-
-<details>
-<summary><strong>插件管理 · 插件面板与设置</strong></summary>
-
-### 插件面板
-
-![Constella 插件面板](IMG/plugin_panel.jpg)
-
-### 插件设置
-
-![Constella 插件设置面板](IMG/plugin_panel_setting_panel.jpg)
-
-</details>
-
 ## 项目结构
+
+<details>
+<summary><strong>展开目录结构</strong></summary>
 
 ```text
 src/
@@ -240,13 +261,11 @@ public/             # 公共资源
 docs/               # 使用与开发文档
 ```
 
+</details>
+
 ## 参与贡献
 
-欢迎通过以下方式参与 Constella：
-
-- **反馈问题**：提交 Issue，报告问题或提出建议。
-- **改进项目**：提交 PR，完善功能、文档或测试。
-- **支持项目**：通过 Star / Fork 支持项目长期迭代。
+遇到问题或有新想法，欢迎[提交 Issue](https://github.com/TiiJeiJ8/Constella/issues)。也欢迎通过 Pull Request 改进代码、测试和文档。
 
 <a href="https://github.com/TiiJeiJ8/constella/graphs/contributors" target="_blank" rel="noopener">
   <img

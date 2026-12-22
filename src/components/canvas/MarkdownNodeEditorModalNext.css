@@ -31,14 +31,32 @@
 }
 
 .md-next-ai-button {
-    border: 1px solid var(--md-editor-control-border);
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 32px;
+    border: 0;
     border-radius: 6px;
-    padding: 6px 10px;
+    padding: 0 8px 0 4px;
     color: var(--md-editor-text);
-    background: var(--md-editor-control-bg);
+    background: transparent;
     font: inherit;
     font-size: 12px;
+    white-space: nowrap;
+    transition:
+        color 120ms ease,
+        background-color 120ms ease;
     cursor: pointer;
+}
+.md-next-ai-button .md-next-ai-face {
+    width: 21px;
+    height: 21px;
+    flex: none;
+    color: var(--md-editor-accent);
+    border-radius: 50%;
+    background: color-mix(in srgb, var(--md-editor-accent) 14%, var(--md-editor-panel));
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--md-editor-accent) 18%, transparent);
+    pointer-events: none;
 }
 
 .md-next-ai-button:hover:not(:disabled) {
@@ -163,22 +181,35 @@
 .md-next-actions {
     display: flex;
     align-items: center;
-    gap: 8px;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 3px;
+    padding: 1px 0;
+}
+@media (max-width: 720px) {
+    .md-next-ai-ask > span:not(.assistant-face) {
+        display: none;
+    }
+    .md-next-ai-ask {
+        padding-inline: 4px;
+    }
+    .md-next-header {
+        flex-wrap: wrap;
+    }
 }
 
 .md-next-action-group {
     display: inline-flex;
     align-items: center;
-    gap: 4px;
-    padding: 3px;
-    border: 1px solid var(--md-editor-border);
-    border-radius: 8px;
-    background: color-mix(in srgb, var(--md-editor-shell) 78%, var(--md-editor-panel));
+    gap: 2px;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
 }
 
 .md-next-action-group.history {
-    margin-left: 4px;
-    margin-right: 4px;
+    margin-inline: 3px;
 }
 
 .md-next-file-input {
@@ -188,7 +219,7 @@
 .md-next-icon-btn,
 .md-next-search button {
     height: 32px;
-    border: 1px solid transparent;
+    border: 0;
     border-radius: 6px;
     background: transparent;
     color: var(--md-editor-muted);
@@ -221,7 +252,6 @@
 }
 
 .md-next-icon-btn.active {
-    border-color: color-mix(in srgb, var(--md-editor-accent) 42%, transparent);
     background: color-mix(in srgb, var(--md-editor-accent) 16%, transparent);
     color: var(--md-editor-accent);
 }
@@ -234,7 +264,6 @@
 
 .md-next-icon-btn:not(:disabled):hover,
 .md-next-search button:not(:disabled):hover {
-    border-color: color-mix(in srgb, var(--md-editor-accent) 32%, transparent);
     background: var(--md-editor-control-hover);
     color: var(--md-editor-accent);
     transform: translateY(-1px);

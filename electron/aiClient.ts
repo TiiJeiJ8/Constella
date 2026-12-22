@@ -311,9 +311,9 @@ export function createDesktopAiClient(options: DesktopAiClientOptions): DesktopA
         if (typeof input.body !== 'string' || Buffer.byteLength(input.body) > 4 * 1024 * 1024) throw failure('invalid-request')
         let parsed: Record<string, unknown>
         try { parsed = JSON.parse(input.body) } catch { throw failure('invalid-request') }
-        const allowed = ['model', 'stream', 'messages', 'max_tokens', 'max_completion_tokens', 'temperature', 'response_format', 'stream_options', 'top_p']
+        const allowed = ['model', 'stream', 'messages', 'max_tokens', 'max_completion_tokens', 'temperature', 'reasoning_effort', 'response_format', 'stream_options', 'top_p']
         if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed) || Object.keys(parsed).some(key => !allowed.includes(key)) ||
-            parsed.stream !== true || !identifier(parsed.model, 1024) || !Array.isArray(parsed.messages) || parsed.messages.length < 1 || parsed.messages.length > 10) throw failure('invalid-request')
+            parsed.stream !== true || !identifier(parsed.model, 1024) || !Array.isArray(parsed.messages) || parsed.messages.length < 1) throw failure('invalid-request')
         for (const message of parsed.messages) {
             if (!message || typeof message !== 'object' || !['system', 'user', 'assistant'].includes(message.role) || typeof message.content !== 'string' ||
                 Object.keys(message).some(key => !['role', 'content'].includes(key))) throw failure('invalid-request')
@@ -327,6 +327,8 @@ export function createDesktopAiClient(options: DesktopAiClientOptions): DesktopA
                     body: input.body, redirect: 'manual', signal: operation.controller.signal
                 })
                 const error = responseError(response)
+                if (error && parsed.reasoning_effort && (response.status === 400 || response.status === 422))
+                    error.code = 'reasoning-effort-rejected'
                 if (error) { await response.body?.cancel(); operation.error = error; return }
                 if (!response.headers.get('content-type')?.toLowerCase().split(';')[0]?.trim().endsWith('text/event-stream') || !response.body) {
                     await response.body?.cancel()

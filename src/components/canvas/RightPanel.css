@@ -14,7 +14,7 @@
     border: 1px solid var(--border-color);
     border-radius: 16px;
     box-shadow: var(--shadow-lg);
-    transition: all 0.4s cubic-bezier(0.4, 0, 0.2, 1);
+    transition: none;
 }
 .right-panel.collapsed {
     width: 48px;
@@ -47,7 +47,10 @@
     justify-content: center;
     color: var(--text-primary);
     box-shadow: var(--shadow-sm);
-    transition: all 0.3s ease;
+    transition:
+        transform 180ms ease,
+        box-shadow 180ms ease,
+        background 180ms ease;
     cursor: pointer;
 }
 .collapse-btn-standalone:hover {
@@ -60,7 +63,7 @@
     flex-direction: column;
     min-height: 0;
     overflow: hidden;
-    transition: opacity 0.3s ease;
+    transition: opacity 0.14s ease;
 }
 /* ==================== 页签导航 ==================== */
 .panel-tabs {
@@ -179,13 +182,16 @@ html[data-theme='dark'] .collapse-btn-inline:hover {
 .panel-content-enter-active,
 .panel-content-leave-active {
     transition:
-        opacity 0.18s ease,
-        transform 0.18s ease;
+        opacity 0.12s ease,
+        transform 0.12s ease;
+}
+.panel-content-leave-active {
+    transition-duration: 80ms;
 }
 .panel-content-enter-from,
 .panel-content-leave-to {
     opacity: 0;
-    transform: translateY(4px);
+    transform: translateY(2px);
 }
 @media (prefers-reduced-motion: reduce) {
     .panel-content-enter-active,
@@ -851,5 +857,39 @@ html[data-theme='dark'] .right-panel :deep(.node-kind-search:focus-within) {
     }
     .right-panel.collapsed {
         width: 48px;
+    }
+}
+
+.property-panel-trigger {
+    position: absolute;
+    right: 20px;
+    top: 100px;
+    z-index: 80;
+}
+@media (max-width: 900px) {
+    .property-panel-trigger {
+        position: fixed;
+        top: auto;
+        bottom: 22px;
+        right: calc(50% + 50px);
+        width: 40px;
+        height: 42px;
+    }
+    .right-panel:not(.collapsed) {
+        right: 12px;
+        top: 88px;
+        bottom: 82px;
+        width: min(360px, calc(100vw - 24px));
+    }
+}
+@media (max-width: 600px) {
+    .property-panel-trigger {
+        right: 148px;
+    }
+}
+@media (max-width: 370px) {
+    .property-panel-trigger {
+        right: 138px;
+        width: 36px;
     }
 }

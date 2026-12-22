@@ -1,7 +1,7 @@
 {
   "name": "web",
   "private": true,
-  "version": "v1.4.4",
+  "version": "v1.5.0",
   "description": "Constella - A visual workflow and node-based editing application",
   "author": "Constella Team",
   "type": "module",
@@ -55,7 +55,7 @@
     "test:plugin-compatibility": "node scripts/validate-plugin-compatibility.cjs",
     "test:plugin-isolation": "node --experimental-strip-types --test scripts/plugin-view-protocol.test.mjs scripts/utility/plugin-resources.test.mjs && node scripts/validate-plugin-registration.cjs",
     "test:plugin-desktop": "node scripts/plugin-isolation-integration/run.cjs",
-    "test:ai": "node --test scripts/ai-materials.test.mjs scripts/ai-request.test.mjs scripts/ai-draft-stream.test.mjs scripts/ai-workspace.test.mjs scripts/ai-templates.test.mjs scripts/ai-identity.test.mjs scripts/ai-room-session.test.mjs scripts/ai-runtime.test.mjs scripts/ai-providers.test.mjs scripts/ai-desktop-client.test.cjs scripts/ai-adoption.test.mjs scripts/ai-room-tasks.test.mjs",
+    "test:ai": "node --test scripts/ai-materials.test.mjs scripts/ai-request.test.mjs scripts/ai-draft-stream.test.mjs scripts/ai-workspace.test.mjs scripts/ai-feedback-domain.test.mjs scripts/ai-templates.test.mjs scripts/ai-identity.test.mjs scripts/ai-room-session.test.mjs scripts/ai-runtime.test.mjs scripts/ai-providers.test.mjs scripts/ai-desktop-client.test.cjs scripts/ai-adoption.test.mjs scripts/ai-room-tasks.test.mjs",
     "test:ai-editor": "node scripts/ai-editor-integration.cjs",
     "test:ai-workspace": "node scripts/ai-workspace-integration.cjs",
     "test:ai-adoption": "node scripts/ai-adoption-integration.cjs",
@@ -64,6 +64,7 @@
     "test:ai-client-web": "node scripts/ai-provider-web-integration.cjs",
     "test:canvas-geometry": "node scripts/validate-canvas-geometry.cjs",
     "test:edge-routing": "node scripts/validate-edge-routing.cjs",
+    "test:edge-labels": "node scripts/validate-edge-labels.cjs",
     "test:cursor-interpolation": "node scripts/validate-cursor-interpolation.cjs",
     "test:collaboration-presence": "node scripts/validate-collaboration-presence.cjs",
     "test:collaboration-visuals": "npm run test:edge-routing && npm run test:cursor-interpolation && npm run test:collaboration-presence",
@@ -141,7 +142,10 @@
       "createStartMenuShortcut": false,
       "runAfterFinish": true,
       "deleteAppDataOnUninstall": false,
-      "installerLanguages": ["en_US", "zh_CN"],
+      "installerLanguages": [
+        "en_US",
+        "zh_CN"
+      ],
       "include": "scripts/utility/installer.nsh"
     },
     "afterPack": "scripts/verify-package.cjs",

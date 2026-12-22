@@ -64,6 +64,7 @@ const { getNodeShapeGeometry, getNodeContentBounds } = loadTypeScript('src/utils
 const { getSelectionObjects, remapSelectionEdges } = loadTypeScript('src/utils/canvasClipboard.ts')
 const { getAdaptiveGridSteps, createAdaptiveGridLines } = loadTypeScript('src/utils/adaptiveCanvasGrid.ts')
 const { resolveCanvasNodePaint } = loadTypeScript('src/utils/canvasNodePaint.ts')
+const { getUnoccludedTransformerAnchors } = loadTypeScript('src/components/canvas/transformerAnchors.ts')
 const { buildNodeOcclusionIndex, createNodeOcclusionMask } = loadTypeScript('src/utils/nodeOcclusionMask.ts')
 const buildNodeOcclusionMaskForProps = loadSfcFunction(
     'src/components/canvas/NodeContentOverlay.vue', 'buildNodeOcclusionMaskForProps'
@@ -88,6 +89,20 @@ assert.deepEqual(resolveCanvasNodePaint({ fill: '#ffffff', stroke: '#e0e0e0', co
 const renderedImage = { rectConfig: { fill: '#ffffff', stroke: '#e0e0e0' }, content: { kind: 'image' } }
 assert.deepEqual(resolveCanvasNodePaint(renderedImage, { background: '#24272b', border: '#3e4248' }), { fill: '#24272b', stroke: '#3e4248' }, 'Actual RenderNode paint in rectConfig must follow the dark theme')
 assert.deepEqual(resolveCanvasNodePaint(renderedImage, { background: '#f3f5f8', border: '#e0e0e0' }), { fill: '#f3f5f8', stroke: '#e0e0e0' }, 'The same stored image must follow a theme switch without changing the document')
+const transformerHandles = [
+    { name: 'top-left', x: 0, y: 0, width: 10, height: 10 },
+    { name: 'bottom-right', x: 90, y: 90, width: 10, height: 10 }
+]
+assert.deepEqual(
+    getUnoccludedTransformerAnchors(transformerHandles, [{ x: 94, y: 94, width: 40, height: 24 }]),
+    ['top-left'],
+    'A multi-selection resize handle overlapping an unselected card must be hidden'
+)
+assert.deepEqual(
+    getUnoccludedTransformerAnchors(transformerHandles, [{ x: 100, y: 100, width: 40, height: 24 }]),
+    ['top-left', 'bottom-right'],
+    'Non-overlapping group handles must remain available'
+)
 assert.deepEqual(renderedImage.rectConfig, { fill: '#ffffff', stroke: '#e0e0e0' }, 'Theme resolution must not mutate collaborative node styles')
 assert.deepEqual(resolveCanvasNodePaint({ rectConfig: { fill: '#7a4b55', stroke: '#d97588' }, content: { kind: 'markdown' } }, { background: '#24272b', border: '#3e4248' }), { fill: '#7a4b55', stroke: '#d97588' }, 'Regular RenderNode styling must be preserved')
 
@@ -96,7 +111,7 @@ assert.match(canvasViewSource,
     /const overlayOcclusionIndex = computed\(\(\) =>\s*buildNodeOcclusionIndex\(sortOverlayOcclusionNodes\(canvasNodes\.value\)\)\s*\)/,
     'The occlusion index must depend on the stable full node collection, not the camera-culled overlay list')
 assert.match(canvasViewSource,
-    /\.filter\(node => isNodeInOverlayViewport\(node, overlayViewportRect\.value\)\)/,
+    /\.filter\(\(?node\)? => isNodeInOverlayViewport\(node, overlayViewportRect\.value\)\)/,
     'HTML overlays must retain their independent viewport culling')
 assert.doesNotMatch(canvasViewSource,
     /buildNodeOcclusionIndex\(visibleOverlayNodes\.value\)/,

@@ -20,6 +20,8 @@ const record = (value: unknown): Record<string, unknown> =>
         : {}
 const positive = (value: unknown): number | undefined =>
     typeof value === 'number' && Number.isSafeInteger(value) && value > 0 ? value : undefined
+const label = (value: unknown): string | undefined =>
+    typeof value === 'string' ? value.trim().slice(0, 256) || undefined : undefined
 
 export function parseAiCatalogPage(
     data: unknown,
@@ -46,11 +48,11 @@ export function parseAiCatalogPage(
             : formats.includes('json_object')
               ? ('json' as const)
               : ('prompt' as const)
-        const contextLimit = positive(limits.context_window)
+        const contextLimit = positive(limits.context_window) ?? positive(limits.context_length)
         const maxOutputTokens = positive(limits.max_output_tokens)
         return {
             id,
-            name: typeof item.name === 'string' && item.name.trim() ? item.name.slice(0, 256) : id,
+            name: label(item.magpie_label) ?? label(item.name) ?? label(item.display_name) ?? id,
             structuredOutput,
             capabilityBasis: structuredOutput === 'prompt' ? 'unknown' : 'catalog-declaration',
             ...(contextLimit ? { contextLimit } : {}),
@@ -97,6 +99,8 @@ export function parseAiCatalogPage(
         return { models, next: { after }, ...(typeof total === 'number' ? { total } : {}) }
     }
     if (typeof total === 'number' && received + models.length !== total)
+        throw Error('upstream-error')
+    if (!received && !models.length && total !== 0 && response.has_more !== false)
         throw Error('upstream-error')
     return { models, ...(typeof total === 'number' ? { total } : {}) }
 }

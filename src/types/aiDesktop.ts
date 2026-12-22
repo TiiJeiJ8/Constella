@@ -18,6 +18,7 @@ export type AiDesktopErrorCode =
     | 'timeout'
     | 'unauthorized'
     | 'upstream-error'
+    | 'reasoning-effort-rejected'
     | 'redirect-refused'
     | 'stream-required'
     | 'response-too-large'

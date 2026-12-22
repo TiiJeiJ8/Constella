@@ -22,9 +22,9 @@
                 </div>
 
                 <div class="room-meta-row">
-                    <div class="sync-status" :class="{ syncing: isSyncing }">
+                    <div class="sync-status" :class="connectionStatus" role="status">
                         <span class="status-dot"></span>
-                        <span class="status-text">{{ isSyncing ? t('canvas.statusBar.syncing') : t('canvas.statusBar.synced') }}</span>
+                        <span class="status-text">{{ t(`canvas.statusBar.${connectionStatus}`) }}</span>
                     </div>
                 </div>
             </div>
@@ -83,7 +83,7 @@
                     </div>
                 </Transition>
 
-                <button ref="menuToggleRef" class="circular-btn menu-toggle" :class="{ active: isMenuExpanded }" :title="menuToggleTitle" @click="toggleMenu">
+                <button ref="menuToggleRef" class="circular-btn menu-toggle" :class="{ active: isMenuExpanded }" :title="menuToggleTitle" :aria-expanded="isMenuExpanded" @click="toggleMenu">
                     <svg class="btn-icon" viewBox="0 0 24 24" aria-hidden="true">
                         <path d="M5 6h14M5 12h14M5 18h14" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.9" />
                     </svg>
@@ -173,6 +173,7 @@ const props = defineProps({
     roomName: { type: String, default: 'Untitled Room' },
     roomRole: { type: String, default: '' },
     isSyncing: { type: Boolean, default: false },
+    isOffline: { type: Boolean, default: false },
     onlineCount: { type: Number, default: 1 },
     currentUsers: { type: Array, default: () => [] },
     showPresence: { type: Boolean, default: true },
@@ -193,6 +194,10 @@ const isExportMenuOpen = ref(false)
 const fileInputRef = ref(null)
 const isDarkTheme = ref(false)
 
+const connectionStatus = computed(() => {
+    if (props.isOffline) return 'offline'
+    return props.isSyncing ? 'syncing' : 'synced'
+})
 const isZh = computed(() => locale.value === ZH)
 const languageToggleTitle = computed(() => (isZh.value ? 'Switch to English' : '\u5207\u6362\u5230\u4e2d\u6587'))
 const themeToggleTitle = computed(() => (isZh.value ? '\u5207\u6362\u6df1\u6d45\u8272\u4e3b\u9898' : 'Toggle theme'))
@@ -577,6 +582,9 @@ html[data-theme='dark'] .role-viewer {
     background: var(--status-success);
     transition: all 0.3s ease;
 }
+.sync-status.offline .status-dot {
+    background: var(--status-error);
+}
 .sync-status.syncing .status-dot {
     background: var(--accent-primary);
     animation: pulse-dot 1.5s ease-in-out infinite;
@@ -627,40 +635,24 @@ html[data-theme='dark'] .role-viewer {
     transform: rotate(90deg);
 }
 .menu-toggle .btn-icon {
-    transition: transform 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+    transition: transform 140ms ease-out;
 }
 .slide-fade-enter-active,
 .slide-fade-leave-active {
-    transition: all 0.35s cubic-bezier(0.4, 0, 0.2, 1);
+    transition:
+        opacity 140ms ease-out,
+        transform 140ms ease-out;
 }
-.slide-fade-enter-from {
-    transform: translateX(16px);
-    opacity: 0;
-}
+.slide-fade-enter-from,
 .slide-fade-leave-to {
-    transform: translateX(16px);
+    transform: translateX(8px);
     opacity: 0;
 }
-.slide-fade-enter-active .menu-item {
-    animation: slideIn 0.35s cubic-bezier(0.4, 0, 0.2, 1) forwards;
-}
-.slide-fade-enter-active .menu-item:nth-child(1) {
-    animation-delay: 0.03s;
-}
-.slide-fade-enter-active .menu-item:nth-child(2) {
-    animation-delay: 0.06s;
-}
-.slide-fade-enter-active .menu-item:nth-child(3) {
-    animation-delay: 0.09s;
-}
-@keyframes slideIn {
-    from {
-        transform: translateX(24px);
-        opacity: 0;
-    }
-    to {
-        transform: translateX(0);
-        opacity: 1;
+@media (prefers-reduced-motion: reduce) {
+    .menu-toggle .btn-icon,
+    .slide-fade-enter-active,
+    .slide-fade-leave-active {
+        transition: none;
     }
 }
 .export-dropdown {
@@ -762,7 +754,7 @@ html[data-theme='dark'] .role-viewer {
     .role-badge {
         padding: 2px 6px;
     }
-    .sync-status {
+    .sync-status:not(.offline) {
         display: none;
     }
     .menu-group,

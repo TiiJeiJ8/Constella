@@ -6,10 +6,10 @@
 #desktop-window-chrome {
     display: contents;
     color: var(--text-primary, #2c3e50);
-    font-family: "Segoe UI", system-ui, sans-serif;
+    font-family: 'Segoe UI', system-ui, sans-serif;
 }
 
-html[data-theme="dark"] #desktop-window-chrome {
+html[data-theme='dark'] #desktop-window-chrome {
     color: var(--text-primary, #e4e7ed);
 }
 
@@ -54,21 +54,43 @@ html:has(#constella-startup:not([hidden])) #desktop-window-chrome .title-bar {
     background: transparent;
     appearance: none;
     cursor: default;
-    transition: background-color 0.2s ease;
+    transition:
+        background-color 120ms ease,
+        color 120ms ease;
     -webkit-app-region: no-drag;
 }
 
 #desktop-window-chrome .window-btn svg {
-    width: 14px;
-    height: 14px;
+    width: 20px;
+    height: 20px;
     pointer-events: none;
+}
+
+/* TDesign's corner marks use more of the viewBox than the minus and cross. */
+#desktop-window-chrome .maximize-btn svg {
+    width: 16px;
+    height: 16px;
+}
+
+#desktop-window-chrome .maximize-btn path {
+    stroke-width: 2;
+}
+
+#desktop-window-chrome .window-btn:active {
+    background: var(--border-color, #dcdfe6);
+}
+
+@media (prefers-reduced-motion: reduce) {
+    #desktop-window-chrome .window-btn {
+        transition: none;
+    }
 }
 
 #desktop-window-chrome .window-btn:hover {
     background: var(--bg-tertiary, #ebeef5);
 }
 
-:where(html[data-theme="dark"]) #desktop-window-chrome .window-btn:hover {
+:where(html[data-theme='dark']) #desktop-window-chrome .window-btn:hover {
     background: var(--bg-tertiary, #2d2d2d);
 }
 
@@ -83,10 +105,10 @@ html:has(#constella-startup:not([hidden])) #desktop-window-chrome .title-bar {
 }
 
 #desktop-window-chrome .restore-glyph,
-#desktop-window-chrome[data-maximized="true"] .maximize-glyph {
+#desktop-window-chrome[data-maximized='true'] .maximize-glyph {
     display: none;
 }
 
-#desktop-window-chrome[data-maximized="true"] .restore-glyph {
+#desktop-window-chrome[data-maximized='true'] .restore-glyph {
     display: block;
 }

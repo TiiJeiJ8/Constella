@@ -3,6 +3,7 @@ import { checkMarkdownFormat } from './markdownFormat'
 export type DraftFormat = 'text' | 'markdown'
 export type DraftStatus = 'streaming' | 'complete' | 'incomplete' | 'format-error' | 'unsupported-markdown' | 'unknown' | 'failed' | 'refused'
 export type DraftEndCause = 'done' | 'disconnect' | 'timeout' | 'service-error' | 'stopped' | 'request-error'
+export const OUTPUT_LIMIT_REASON = '回复达到输出上限'
 
 export interface DraftSnapshot {
     status: DraftStatus
@@ -16,6 +17,7 @@ export interface DraftSnapshot {
     canPreviewAsText: boolean
     eligibleForAdoption: boolean
     transportIncomplete: boolean
+    errorCode?: string
 }
 
 export interface DraftStream {
@@ -114,18 +116,25 @@ function createBodyDecoder() {
     return { push, snapshot: () => ({ body, complete: state === 'complete', invalid: state === 'invalid' }) }
 }
 
-export function createDraftStream(format: DraftFormat): DraftStream {
+export function createDraftStream(format: DraftFormat, { allowPlainText = false } = {}): DraftStream {
     const decoder = createBodyDecoder()
     let rawText = ''
     let finishReason: string | null = null
     let protocolUnknown = false
     let finalSnapshot: DraftSnapshot | null = null
 
+    function readBody() {
+        const decoded = decoder.snapshot()
+        // Some chat models answer directly. Keep malformed or truncated envelopes on the strict path.
+        const plain = allowPlainText && decoded.invalid && !/^\s*(?:[\[{]|```(?:json\b|\s*[{\[]))/i.test(rawText)
+        return { ...decoded, plain, body: plain ? rawText : decoded.body }
+    }
+
     function snapshot(): DraftSnapshot {
         if (finalSnapshot) return { ...finalSnapshot }
-        const decoded = decoder.snapshot()
+        const decoded = readBody()
         return {
-            status: 'streaming', displayText: decoded.invalid ? '' : decoded.body, rawText, reason: null,
+            status: 'streaming', displayText: decoded.invalid && !decoded.plain ? '' : decoded.body, rawText, reason: null,
             objectComplete: decoded.complete, formatIssue: null, canCopyBody: false, canCopyRaw: false,
             canPreviewAsText: false, eligibleForAdoption: false, transportIncomplete: false
         }
@@ -162,24 +171,24 @@ export function createDraftStream(format: DraftFormat): DraftStream {
                 finalSnapshot = { ...snapshot(), status: 'refused', displayText: '', reason: '回复被内容过滤器拦截' }
                 return snapshot()
             }
-            const decoded = decoder.snapshot()
+            const decoded = readBody()
             const interrupted = finishReason === 'length' || (!finishReason && cause !== 'done')
             const hasBody = decoded.body.trim().length > 0
-            const formatError = decoded.invalid || (decoded.complete && !hasBody) || (!interrupted && !decoded.complete)
+            const formatError = !decoded.plain && (decoded.invalid || (decoded.complete && !hasBody) || (!interrupted && !decoded.complete))
             const valid = !formatError && hasBody
             const formatIssue = valid && format === 'markdown' ? checkMarkdownFormat(decoded.body) : null
             const status = formatError ? 'format-error' : interrupted ? 'incomplete' : formatIssue ? 'unsupported-markdown' : 'complete'
             const error = cause === 'request-error' || (cause === 'service-error' && rawText.length === 0 && !finishReason)
             const interruptionReasons: Record<DraftEndCause, string> = {
-                done: '回复达到输出上限', disconnect: '连接中断', timeout: '请求超时',
+                done: OUTPUT_LIMIT_REASON, disconnect: '连接中断', timeout: '请求超时',
                 'service-error': '上游服务暂时不可用', stopped: '已停止生成', 'request-error': '请求失败'
             }
             finalSnapshot = {
                 ...snapshot(), status: error ? 'failed' : status,
                 displayText: valid && !error ? decoded.body : '',
-                reason: error ? '请求失败' : formatError ? '回复格式不符，无法创建节点' : interrupted ? finishReason === 'length' ? '回复达到输出上限' : interruptionReasons[cause] : formatIssue,
+                reason: error ? '请求失败' : finishReason === 'length' ? OUTPUT_LIMIT_REASON : formatError ? '回复格式不符，无法创建节点' : interrupted ? interruptionReasons[cause] : formatIssue,
                 objectComplete: decoded.complete, formatIssue, canCopyBody: valid && !error, canCopyRaw: formatError && !error && rawText.trim().length > 0,
-                canPreviewAsText: Boolean(formatIssue && decoded.complete && !formatError && !error),
+                canPreviewAsText: Boolean(formatIssue && (decoded.complete || (decoded.plain && !interrupted)) && !formatError && !error),
                 eligibleForAdoption: valid && !formatIssue && !error,
                 transportIncomplete: cause !== 'done' && (cause === 'disconnect' || cause === 'timeout' || cause === 'service-error' || cause === 'stopped' || finishReason === 'stop')
             }

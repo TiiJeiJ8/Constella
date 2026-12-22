@@ -34,6 +34,7 @@
 <script setup lang="ts">
 import { Group as VGroup, Path as VPath, Rect as VRect, Text as VText } from 'vue-konva'
 import { computed } from 'vue'
+import { Text as KonvaText } from 'konva/lib/shapes/Text'
 // @ts-ignore
 import type { RenderEdge, ArrowType } from '@/composables/useYjsEdges'
 import type { EdgeRouteGeometry } from '@/utils/edgeRouting'
@@ -154,23 +155,38 @@ const labelGroupConfig = computed(() => ({
     y: props.routeGeometry.labelPoint.y
 }))
 
+const labelLayout = computed(() => {
+    const config = {
+        text: props.edge.label || '',
+        fontSize: 12,
+        fontFamily: 'Arial'
+    }
+    // Use the same layout engine as the rendered text; character counts do
+    // not account for CJK, variable-width Latin text, emoji or line breaks.
+    const text = new KonvaText(config)
+    const width = text.width()
+    const height = text.height()
+    text.destroy()
+    return { config, width, height }
+})
+
 const labelTextConfig = computed(() => ({
-    text: props.edge.label || '',
-    fontSize: 12,
+    ...labelLayout.value.config,
     fill: '#ffffff',
     align: 'center' as const,
     verticalAlign: 'middle' as const,
-    offsetX: (props.edge.label?.length || 0) * 3,
-    offsetY: 8
+    offsetX: labelLayout.value.width / 2,
+    offsetY: labelLayout.value.height / 2
 }))
 
 const labelBgConfig = computed(() => {
-    const textWidth = (props.edge.label?.length || 0) * 7 + 12
+    const width = labelLayout.value.width + 12
+    const height = labelLayout.value.height + 8
     return {
-        x: -textWidth / 2,
-        y: -10,
-        width: textWidth,
-        height: 20,
+        x: -width / 2,
+        y: -height / 2,
+        width,
+        height,
         fill: edgeColor.value,
         cornerRadius: 4,
         opacity: 0.9

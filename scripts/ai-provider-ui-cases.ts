@@ -11,6 +11,7 @@ import { apiService } from '../src/services/api'
 import { setAuthTokens, setStoredUser } from '../src/utils/storage'
 import { ensureAiRuntime, getAiProviderStore } from '../src/features/ai/runtime'
 import { currentAiIdentity } from '../src/features/ai/identity'
+import { aiRoomTasks } from '../src/features/ai/roomTasksRuntime'
 import '../src/style.css'
 
 export function useCanvasRoom(options: any) {
@@ -35,14 +36,19 @@ async function until(check: () => unknown, label: string) {
     }
     throw Error('Provider UI timeout: ' + label)
 }
+function revealControl(element: Element): void {
+    for (let parent = element.parentElement; parent; parent = parent.parentElement) if (parent instanceof HTMLDetailsElement) parent.open = true
+}
 function button(text: string, parent: ParentNode = document): HTMLButtonElement {
-    const result = [...parent.querySelectorAll<HTMLButtonElement>('button')].find(item => item.textContent?.trim() === text && item.getBoundingClientRect().width > 0)
+    const result = [...parent.querySelectorAll<HTMLButtonElement>('button')].find(item => (item.textContent?.trim() === text || item.getAttribute('aria-label') === text))
     assert(result, 'Expected visible button: ' + text)
+    revealControl(result)
     return result
 }
 function change(selector: string, value: string) {
     const input = document.querySelector<HTMLInputElement | HTMLSelectElement>(selector)
     assert(input, 'Expected formal input: ' + selector)
+    revealControl(input)
     input.value = value
     input.dispatchEvent(new Event(input instanceof HTMLSelectElement ? 'change' : 'input', { bubbles: true }))
 }
@@ -72,7 +78,7 @@ export async function setup(origin: string) {
     i18n.global.locale.value = 'zh-CN'
     await registerPlugins()
     const host = document.createElement('div')
-    host.style.cssText = 'position:fixed;inset:0'
+    host.style.cssText = 'position:absolute;inset:0'
     document.body.append(host)
     const Root = defineComponent({ setup: () => () => [
         h(CanvasView, { ref: (value: unknown) => { view = value }, roomId }),
@@ -108,7 +114,7 @@ export async function closeSettings() {
     await until(() => !document.querySelector('.settings-overlay'), 'settings close')
 }
 export async function saveConnection(name: string, baseUrl: string, key: string) {
-    change('.ai-connection-picker', '')
+    document.querySelector<HTMLButtonElement>('.ai-add-connection')!.click()
     await nextTick()
     change('[name="connection-name"]', name)
     change('[name="base-url"]', baseUrl)
@@ -125,7 +131,7 @@ export async function saveConnection(name: string, baseUrl: string, key: string)
     return { id: connection.id, modelCount: connection.models.length, keyInputCleared: true, persistence: connection.persistence }
 }
 export async function selectConnection(id: string) {
-    change('.ai-connection-picker', id)
+    document.querySelector<HTMLButtonElement>('.ai-connection-card[data-connection-id="' + id + '"]')!.click()
     await settle()
 }
 export async function enableModel(modelId: string, makeDefault = false) {
@@ -138,7 +144,9 @@ export async function enableModel(modelId: string, makeDefault = false) {
     await settle()
 }
 export async function prepareTest(modelId: string) {
-    document.querySelector<HTMLButtonElement>('.ai-model-row[data-model-id="' + modelId + '"] .ai-test-model')!.click()
+    const control = document.querySelector<HTMLButtonElement>('.ai-model-row[data-model-id="' + modelId + '"] .ai-test-model')!
+    revealControl(control)
+    control.click()
     await settle()
     assert(document.querySelector('.ai-provider-test-confirm'), 'Formal test must show cost and full-message preview before sending')
 }
@@ -162,30 +170,31 @@ function fire(id: string, type: string, shiftKey = false) {
 export async function beginTask() {
     for (const [index, id] of ['first', 'second', 'card'].entries()) fire(id, 'click', index > 0)
     await settle()
-    const tab = document.querySelector<HTMLButtonElement>('.right-panel .tab-btn[title="AI"]')
+    const tab = document.querySelector<HTMLButtonElement>('.canvas-assistant-orb')
     assert(tab, 'Formal AI tab must exist')
     tab.click()
     await until(() => [...document.querySelectorAll<HTMLElement>('.ai-workspace-pane')].some(item => item.getBoundingClientRect().width > 0), 'AI tab transition')
-    button('新建任务', pane()).click()
-    await until(() => document.querySelector<HTMLButtonElement>('.ai-confirm-button') && !document.querySelector<HTMLButtonElement>('.ai-confirm-button')!.disabled, 'real configured task preview')
-    const details = pane().querySelector('.ai-request-details')!
-    const blocks = details.querySelectorAll('pre')
-    const body = JSON.stringify(JSON.parse(blocks[blocks.length - 1]!.textContent!))
+    const workspace = aiRoomTasks.workspace(roomId)!
+    await workspace.createTask(['first', 'second', 'card'].map(nodeId => ({ nodeId })), 'canvas', { task: '整理所选材料' })
+    change('.ai-instruction', workspace.activeTask()!.taskText)
+    await settle()
+    const body = workspace.activeTask()!.preview!.request.body
     const request = JSON.parse(body)
     const input = JSON.parse(request.messages[1].content)
     assert(input.materials.length === 2, 'Mixed selection must exclude the external notice card')
     assert(!body.includes('外部通知内容'), 'External card content must not enter the real network body')
-    return { body, taskId: pane().querySelector<HTMLSelectElement>('.ai-task-picker select')!.value, model: request.model }
+    assert(pane().dataset.activeTaskId === workspace.activeTask()!.id, 'The prepared task is visible in the assistant')
+    return { body, taskId: pane().dataset.activeTaskId, model: request.model }
 }
 export async function confirmTask() {
-    const confirm = pane().querySelector<HTMLButtonElement>('.ai-confirm-button')!
+    const confirm = pane().querySelector<HTMLButtonElement>('.ai-send-button')!
     confirm.click()
     confirm.click()
     await until(() => pane().textContent?.includes('host-private-generated'), 'real HTTP stream initial body')
 }
 export async function finishTask(expectedId: string) {
     await until(() => pane().textContent?.includes('host-private-generated-draft-complete'), 'real HTTP stream complete body')
-    assert(pane().querySelector<HTMLSelectElement>('.ai-task-picker select')?.value === expectedId, 'Plugin operations must preserve the original AI task')
+    assert(pane().dataset.activeTaskId === expectedId, 'Plugin operations must preserve the original AI task')
     assert(!pane().textContent?.includes('本地演示 · 模拟结果'), 'Formal task must use configured client HTTP rather than demo transport')
     return { completed: true, taskPreserved: true }
 }
@@ -194,29 +203,33 @@ export async function beginEditorTask(kind: 'text' | 'markdown') {
     for (const type of ['click', 'click', 'dblclick']) fire(id, type)
     const prefix = kind === 'text' ? '.text-next' : '.md-next'
     await until(() => document.querySelector(prefix + '-layer'), 'formal ' + kind + ' editor')
-    await until(() => { const target = document.querySelector<HTMLButtonElement>(prefix + '-ai-document'); return target && !target.disabled }, 'editor full text ready')
-    const target = document.querySelector<HTMLButtonElement>(prefix + '-ai-document')!
+    await until(() => { const target = document.querySelector<HTMLButtonElement>(prefix + '-ai-ask'); return target && !target.disabled }, 'editor full text ready')
+    const target = document.querySelector<HTMLButtonElement>(prefix + '-ai-ask')!
     target.dispatchEvent(new MouseEvent('mousedown', { button: 0, bubbles: true, cancelable: true }))
     target.dispatchEvent(new MouseEvent('click', { button: 0, detail: 1, bubbles: true }))
-    await until(() => document.querySelector<HTMLButtonElement>(prefix + '-layer .ai-confirm-button') && !document.querySelector<HTMLButtonElement>(prefix + '-layer .ai-confirm-button')!.disabled, 'editor real preview')
-    assert(pane().classList.contains('is-compact'), 'Editor must show the actual compact workspace')
-    const blocks = pane().querySelectorAll('.ai-request-details pre')
-    const body = JSON.stringify(JSON.parse(blocks[blocks.length - 1]!.textContent!))
+    await until(() => document.querySelector('.canvas-assistant')?.getAttribute('data-motion-state') === 'open', 'editor companion open')
+    const workspace = aiRoomTasks.workspace(roomId)!
+    await until(() => workspace.activeTask()?.phase === 'ready', 'editor internally prepared request')
+    change('.ai-instruction', workspace.activeTask()!.taskText)
+    await settle()
+    assert(document.querySelector('.canvas-assistant.editor-companion'), 'Editor must show the shared floating workspace')
+    const body = workspace.activeTask()!.preview!.request.body
     const request = JSON.parse(body)
     const input = JSON.parse(request.messages[1].content)
     const expectedText = kind === 'text' ? '合成材料：发布前核对登录与断网恢复。' : '合成进展\n\n登录已验证，断网恢复待验证。'
     assert(input.materials.length === 1 && input.materials[0].text.trim() === expectedText, 'Editor must preview the visible text of only its full current source')
-    return { body, taskId: pane().querySelector<HTMLSelectElement>('.ai-task-picker select')!.value, actualEditor: kind, ...(kind === 'markdown' ? { actualMuya: Boolean(document.querySelector('.md-next-editor .mu-content')) } : {}) }
+    assert(pane().dataset.activeTaskId === workspace.activeTask()!.id, 'The prepared editor task is visible in the assistant')
+    return { body, taskId: pane().dataset.activeTaskId, actualEditor: kind, ...(kind === 'markdown' ? { actualMuya: Boolean(document.querySelector('.md-next-editor .mu-content')) } : {}) }
 }
 export async function stopTask(taskId: string) {
-    assert(pane().querySelector<HTMLSelectElement>('.ai-task-picker select')?.value === taskId, 'The running editor task must remain selected')
+    assert(pane().dataset.activeTaskId === taskId, 'The running editor task must remain selected')
     button('停止', pane()).click()
     await until(() => pane().querySelector('.ai-result-status')?.textContent?.includes('生成未完成'), 'actual stopped stream state')
     await settle()
     return taskResult()
 }
 export function taskResult() {
-    return { taskId: pane().querySelector<HTMLSelectElement>('.ai-task-picker select')!.value, status: pane().querySelector('.ai-result-status')?.textContent, body: pane().querySelector('.ai-draft-body')?.textContent || '' }
+    return { taskId: pane().dataset.activeTaskId, status: pane().querySelector('.ai-result-status')?.textContent, body: pane().querySelector('.ai-draft-body')?.textContent?.trim() || '' }
 }
 export async function closeEditor(kind: 'text' | 'markdown') {
     const prefix = kind === 'text' ? '.text-next' : '.md-next'

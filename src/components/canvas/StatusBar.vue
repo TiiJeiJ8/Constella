@@ -1,263 +1,327 @@
 <template>
     <div class="status-bar-wrapper">
-        <div class="status-bar" :class="{ 'visible': isVisible }" @mouseenter="show" @mouseleave="hide">
-            <!-- 左侧：统计信息 -->
-            <div class="status-section">
-                <span class="status-item">
-                    <span class="status-text">{{ t('canvas.statusBar.zoom') }}</span>
-                    <button class="zoom-control" type="button" :title="t('mindmap.zoomOut')" :aria-label="t('mindmap.zoomOut')" @click="$emit('zoom-out')">−</button>
-                    <span class="zoom-value">{{ zoom }}%</span>
-                    <button class="zoom-control" type="button" :title="t('mindmap.zoomIn')" :aria-label="t('mindmap.zoomIn')" @click="$emit('zoom-in')">+</button>
-                    <button class="zoom-fit" type="button" :title="t('mindmap.fit')" :aria-label="t('mindmap.fit')" @click="$emit('fit-view')">
-                        <svg viewBox="0 0 24 24" aria-hidden="true">
-                            <path d="M8 4.75H5.75v4.5M16 4.75h2.25v4.5M8 19.25H5.75v-4.5M16 19.25h2.25v-4.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
-                            <path d="M9 8.5h6v7H9z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" />
-                        </svg>
-                    </button>
-                </span>
-                <span class="status-divider">|</span>
-                <span class="status-item">
-                    <span class="status-text">{{ t('canvas.statusBar.position') }}: ({{ position.x }}, {{ position.y }})</span>
-                </span>
-                <span v-if="selectedCount > 0" class="status-divider">|</span>
-                <span v-if="selectedCount > 0" class="status-item">
-                    <span class="status-text">{{ t('canvas.statusBar.selected') }}: {{ selectedCount }}</span>
-                </span>
-            </div>
-
-            <!-- 中间：聊天功能 -->
-            <div class="status-section chat-section">
-                <ChatExpandButton :unreadCount="unreadCount" @click="$emit('toggleChat')" />
-                <ChatInputBar @send="$emit('sendMessage', $event)" />
-            </div>
-
-            <!-- 右侧：连接状态 -->
-            <div class="status-section">
-                <span class="status-item" :class="connectionStatus">
-                    <span class="status-dot"></span>
-                    <span class="status-text">{{ connectionText }}</span>
-                </span>
-            </div>
+        <div class="status-bar visible" :class="{ 'is-position-expanded': positionExpanded }">
+            <button
+                type="button"
+                class="zoom-control"
+                :aria-label="t('mindmap.zoomOut')"
+                @click="$emit('zoom-out')"
+            >
+                −
+            </button>
+            <span class="zoom-value">{{ zoom }}%</span>
+            <button
+                type="button"
+                class="zoom-control"
+                :aria-label="t('mindmap.zoomIn')"
+                @click="$emit('zoom-in')"
+            >
+                +
+            </button>
+            <button
+                type="button"
+                class="zoom-fit"
+                :title="t('mindmap.fit')"
+                :aria-label="t('mindmap.fit')"
+                @click="$emit('fit-view')"
+            >
+                <Fullscreen2Icon aria-hidden="true" />
+            </button>
+            <button
+                type="button"
+                class="position-toggle zoom-control"
+                :class="{ 'is-expanded': positionExpanded }"
+                :aria-label="positionLabel"
+                :aria-expanded="positionExpanded"
+                @click="positionExpanded = !positionExpanded"
+            >
+                <LocationIcon aria-hidden="true" />
+                <span class="position-tooltip" role="tooltip">{{ positionLabel }}</span>
+            </button>
+            <span v-if="positionExpanded" class="position-expanded-details" aria-live="polite">{{
+                positionLabel
+            }}</span>
+            <span v-if="selectedCount" class="selected-count"
+                >{{ selectedCount }} {{ t('canvas.statusBar.selected') }}</span
+            >
         </div>
-        <!-- 触发区域 -->
-        <div class="status-bar-trigger" @mouseenter="show"></div>
+        <button
+            type="button"
+            class="canvas-room-chat"
+            :aria-expanded="chatOpen"
+            :data-surface-open="chatOpen ? '' : undefined"
+            aria-controls="canvas-room-chat-panel"
+            @click="$emit('toggleChat')"
+        >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path
+                    d="M5 4.75h14A2.25 2.25 0 0 1 21.25 7v9A2.25 2.25 0 0 1 19 18.25H9l-5 3v-3.5A2.25 2.25 0 0 1 2.75 16V7A2.25 2.25 0 0 1 5 4.75Z"
+                />
+                <path d="M7 9h10M7 13h7" />
+            </svg>
+            <span>{{ t('canvas.chat.title') }}</span>
+            <span v-if="unreadCount" class="chat-unread">{{
+                unreadCount > 99 ? '99+' : unreadCount
+            }}</span>
+        </button>
     </div>
 </template>
 
 <script setup>
-import { ref, computed } from 'vue'
-import { useI18n } from 'vue-i18n'
-import ChatExpandButton from './ChatExpandButton.vue'
-import ChatInputBar from './ChatInputBar.vue'
-
-const { t } = useI18n()
-
-const isVisible = ref(false)
-let hideTimer = null
-
-function show() {
-    clearTimeout(hideTimer)
-    isVisible.value = true
-}
-
-function hide() {
-    hideTimer = setTimeout(() => {
-        isVisible.value = false
-    }, 300)
-}
-
+import { computed, ref } from 'vue';
+import { useI18n } from 'vue-i18n';
+import { Fullscreen2Icon, LocationIcon } from '@/components/icons';
+const { t } = useI18n();
+const positionExpanded = ref(false);
 const props = defineProps({
-    zoom: {
-        type: Number,
-        default: 100
-    },
-    position: {
-        type: Object,
-        default: () => ({ x: 0, y: 0 })
-    },
-    selectedCount: {
-        type: Number,
-        default: 0
-    },
-    isSyncing: {
-        type: Boolean,
-        default: false
-    },
-    isOffline: {
-        type: Boolean,
-        default: false
-    },
-    unreadCount: {
-        type: Number,
-        default: 0
-    }
-})
-
-defineEmits(['toggleChat', 'sendMessage', 'zoom-in', 'zoom-out', 'fit-view'])
-
-const connectionStatus = computed(() => {
-    if (props.isOffline) return 'offline'
-    if (props.isSyncing) return 'syncing'
-    return 'synced'
-})
-
-const connectionText = computed(() => {
-    if (props.isOffline) return t('canvas.statusBar.offline')
-    if (props.isSyncing) return t('canvas.statusBar.syncing')
-    return t('canvas.statusBar.synced')
-})
+    zoom: { type: Number, default: 100 },
+    position: { type: Object, default: () => ({ x: 0, y: 0 }) },
+    selectedCount: { type: Number, default: 0 },
+    unreadCount: { type: Number, default: 0 },
+    chatOpen: { type: Boolean, default: false },
+});
+defineEmits(['toggleChat', 'zoom-in', 'zoom-out', 'fit-view']);
+const positionLabel = computed(
+    () => `${t('canvas.statusBar.position')}: (${props.position.x}, ${props.position.y})`,
+);
 </script>
 
 <style scoped>
 .status-bar-wrapper {
     position: fixed;
-    bottom: 0;
-    left: 0;
-    right: 0;
+    inset: 0;
     z-index: 70;
     pointer-events: none;
 }
-
-.status-bar {
+.status-bar,
+.canvas-room-chat {
     position: absolute;
-    bottom: 16px;
-    left: 16px;
-    right: 16px;
-    height: 40px;
+    bottom: 22px;
     display: flex;
     align-items: center;
-    justify-content: space-between;
-    padding: 0 20px;
-    background: var(--canvas-statusbar-bg);
-    backdrop-filter: blur(20px);
+    gap: 5px;
+    box-sizing: border-box;
+    height: 42px;
     border: 1px solid var(--border-color);
-    border-radius: 12px;
-    font-size: 12px;
+    border-radius: 14px;
+    background: var(--canvas-statusbar-bg);
     color: var(--text-secondary);
+    backdrop-filter: blur(20px);
     box-shadow: var(--shadow-md);
-    transform: translateY(calc(100% + 32px));
-    opacity: 0;
-    transition: all 0.4s cubic-bezier(0.4, 0, 0.2, 1);
     pointer-events: auto;
+    font: inherit;
+    font-size: 12px;
 }
-
-.status-bar:focus-within {
-    transform: translateY(0);
-    opacity: 1;
+.status-bar {
+    left: 22px;
+    padding: 4px 8px;
 }
-
-.status-bar.visible {
-    transform: translateY(0);
-    opacity: 1;
+.status-bar button {
+    display: grid;
+    place-items: center;
+    width: 26px;
+    height: 28px;
+    box-sizing: border-box;
+    padding: 0;
+    border: 0;
+    border-radius: 7px;
+    background: transparent;
+    color: inherit;
+    cursor: pointer;
+    list-style: none;
 }
-
-/* 触发区域 */
-.status-bar-trigger {
+.status-bar button:hover {
+    background: var(--bg-secondary);
+    color: var(--text-primary);
+}
+.zoom-value {
+    min-width: 36px;
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+    color: var(--text-primary);
+}
+.zoom-fit svg {
+    width: 18px;
+    height: 18px;
+}
+.position-toggle {
+    position: relative;
+    flex: none;
+}
+.position-toggle > svg {
+    width: 14px;
+    height: 14px;
+}
+.position-toggle.is-expanded {
+    color: var(--color-primary);
+    background: var(--bg-secondary);
+}
+.position-tooltip {
     position: absolute;
-    bottom: 0;
-    left: 0;
-    right: 0;
-    height: 30px;
-    pointer-events: auto;
+    bottom: 38px;
+    left: 50%;
+    z-index: 2;
+    width: max-content;
+    max-width: min(260px, calc(100vw - 32px));
+    padding: 10px 12px;
+    border: 1px solid var(--border-color);
+    border-radius: 10px;
+    background: var(--bg-primary);
+    box-shadow: var(--shadow-md);
+    color: var(--text-primary);
+    line-height: 1.5;
+    white-space: nowrap;
+    opacity: 0;
+    pointer-events: none;
+    transform: translate(-50%, 4px);
+    transition:
+        opacity 140ms ease,
+        transform 140ms ease;
 }
-
-.status-section {
+.position-toggle:not(.is-expanded):hover .position-tooltip,
+.position-toggle:not(.is-expanded):focus-visible .position-tooltip {
+    opacity: 1;
+    transform: translate(-50%, 0);
+}
+.position-expanded-details {
     display: flex;
     align-items: center;
     gap: 12px;
-}
-
-.chat-section {
-    gap: 8px;
-}
-
-.status-item {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-}
-
-.zoom-control,
-.zoom-fit {
-    height: 25px;
-    min-width: 26px;
-    padding: 0 6px;
-    border: 1px solid var(--border-color);
-    border-radius: 6px;
-    background: var(--bg-secondary);
+    padding: 0 5px 0 10px;
+    border-left: 1px solid var(--border-color);
     color: var(--text-primary);
-    cursor: pointer;
+    white-space: nowrap;
+    animation: status-position-enter 150ms ease both;
 }
-.zoom-fit {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 28px;
-    padding: 0;
+.status-bar.is-position-expanded {
+    height: auto;
+    min-height: 42px;
+    flex-wrap: wrap;
 }
-.zoom-fit svg {
-    width: 16px;
-    height: 16px;
-    display: block;
-}
-
-.zoom-control:hover,
-.zoom-fit:hover {
-    border-color: var(--color-primary);
-    color: var(--color-primary);
-}
-
-.zoom-value {
-    min-width: 38px;
-    color: var(--text-primary);
-    font-weight: 600;
-    text-align: center;
-}
-
-.status-text {
-    font-weight: 500;
-}
-
-.status-divider {
-    color: var(--border-color);
-    user-select: none;
-}
-
-.status-dot {
-    width: 6px;
-    height: 6px;
-    border-radius: 50%;
-    background: var(--status-success);
-    transition: all 0.3s ease;
-}
-
-.status-item.syncing .status-dot {
-    background: var(--accent-primary);
-    animation: pulse-dot 1.5s ease-in-out infinite;
-}
-
-.status-item.offline .status-dot {
-    background: var(--status-error);
-}
-
-@keyframes pulse-dot {
-    0%,
-    100% {
+@keyframes status-position-enter {
+    from {
+        opacity: 0;
+        transform: translateX(-4px);
+    }
+    to {
         opacity: 1;
-    }
-    50% {
-        opacity: 0.5;
+        transform: translateX(0);
     }
 }
-
-@media (max-width: 768px) {
+.selected-count {
+    margin: 0 5px;
+    white-space: nowrap;
+}
+.canvas-room-chat {
+    left: 50%;
+    transform: translateX(-50%);
+    padding: 0 13px;
+    gap: 7px;
+    cursor: pointer;
+    transition:
+        border-color 150ms ease,
+        color 150ms ease;
+}
+.canvas-room-chat > svg {
+    width: 18px;
+    height: 18px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.6;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+.canvas-room-chat:hover {
+    border-color: var(--color-primary);
+    color: var(--text-primary);
+}
+.chat-unread {
+    display: grid;
+    place-items: center;
+    min-width: 17px;
+    height: 17px;
+    border-radius: 9px;
+    background: var(--color-primary);
+    color: #fff;
+    font-size: 10px;
+}
+.status-bar :focus-visible,
+.canvas-room-chat:focus-visible {
+    outline: 2px solid var(--color-primary);
+    outline-offset: 3px;
+}
+@media (max-width: 900px) {
     .status-bar {
-        padding: 0 12px;
+        left: 12px;
+    }
+    .selected-count {
+        display: none;
+    }
+    .canvas-room-chat {
+        padding: 0 10px;
+    }
+}
+@media (max-width: 600px) {
+    .status-bar {
+        padding: 4px;
+        gap: 3px;
+    }
+    .status-bar button {
+        width: 20px;
+    }
+    .zoom-value {
+        min-width: 30px;
+    }
+    .status-bar.is-position-expanded {
+        max-width: min(180px, calc(100vw - 204px));
+    }
+    .position-expanded-details {
+        flex: 1 1 100%;
+        min-width: 0;
+        padding: 5px 4px 1px;
+        border-top: 1px solid var(--border-color);
+        border-left: 0;
+        margin-top: 3px;
         font-size: 11px;
     }
-
-    .status-section:first-child .status-item:last-child {
+    .canvas-room-chat > span:not(.chat-unread) {
         display: none;
+    }
+    .canvas-room-chat {
+        left: auto;
+        right: 88px;
+        transform: none;
+        width: 42px;
+        justify-content: center;
+    }
+    .chat-unread {
+        position: absolute;
+        right: -5px;
+        top: -5px;
+    }
+}
+@media (max-width: 370px) {
+    .status-bar {
+        left: 8px;
+        padding-inline: 3px;
+        gap: 2px;
+    }
+    .status-bar button {
+        width: 18px;
+    }
+    .zoom-value {
+        min-width: 28px;
+    }
+    .status-bar.is-position-expanded {
+        max-width: calc(100vw - 186px);
+    }
+}
+@media (prefers-reduced-motion: reduce) {
+    .position-tooltip {
+        transition: none;
+    }
+    .position-expanded-details {
+        animation: none;
     }
 }
 </style>

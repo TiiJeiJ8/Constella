@@ -1,63 +1,121 @@
 <div align="center">
 
-<img src="public/icon/favicon.png" alt="Constella Logo" width="100" height="100" />
+<picture>
+  <source media="(max-width: 600px)" srcset="IMG/cetus-mobile.jpg" />
+  <img width="100%" src="IMG/cetus.jpg" alt="Constella · The same field notes in Canvas and Graph" />
+</picture>
 
-# Constella
+**Constella is an open-source canvas for writing and connecting notes together.**
 
-**A real-time collaborative canvas and Graph workspace for structured knowledge and team thinking**
+[Download](https://github.com/TiiJeiJ8/Constella/releases) · [User guide](docs/USER_GUIDE-en.md) · [AI assistant](#ai-assistant) · [Development](#quick-start) · [简体中文](README.md)
 
-Vue 3 · TypeScript · Vite · Electron · Yjs
-
-[![GitHub Stars](https://img.shields.io/github/stars/TiiJeiJ8/constella?style=flat-square&logo=github)](https://github.com/TiiJeiJ8/constella/stargazers)
-[![GitHub Forks](https://img.shields.io/github/forks/TiiJeiJ8/constella?style=flat-square&logo=github)](https://github.com/TiiJeiJ8/constella/forks)
-[![GitHub Downloads](https://img.shields.io/github/downloads/TiiJeiJ8/constella/total?style=flat-square&logo=github)](https://github.com/TiiJeiJ8/constella/releases)
-[![GitHub Issues](https://img.shields.io/github/issues/TiiJeiJ8/constella?style=flat-square&logo=github)](https://github.com/TiiJeiJ8/constella/issues)
-[![License](https://img.shields.io/github/license/TiiJeiJ8/constella?style=flat-square)](./LICENSE)
-
-[Download Desktop](https://github.com/TiiJeiJ8/Constella/releases) · [Core Features](#core-features) · [Quick Start](#quick-start) · [Screenshots](#screenshots) · [Plugin Ecosystem](#plugin-ecosystem) · [Contributing](#contributing)
-
-[Backend Repository](https://github.com/TiiJeiJ8/Constella_CORE) · [Report an Issue](https://github.com/TiiJeiJ8/constella/issues) · [CN README](README.md)
-
-![Constella canvas demo](IMG/canvas_demo.jpg)
-![Explore relationships in the same room in Graph](IMG/graph_demo.jpg)
+[![Downloads](https://img.shields.io/github/downloads/TiiJeiJ8/Constella/total?style=flat&label=downloads&labelColor=293351&color=637ed9)](https://github.com/TiiJeiJ8/Constella/releases)
+[![Stars](https://img.shields.io/github/stars/TiiJeiJ8/Constella?style=flat&label=stars&labelColor=293351&color=9075ce)](https://github.com/TiiJeiJ8/Constella/stargazers)
+[![License](https://img.shields.io/github/license/TiiJeiJ8/Constella?style=flat&label=license&labelColor=293351&color=368e93)](./LICENSE)
 
 </div>
 
-## Overview
+## One room, two views
 
-Constella is an open-source workspace for real-time collaboration. Arrange notes, documents and images on the Canvas, connect related ideas, then switch to Graph to explore those connections. Both views share the same room content, so everyone can explore it in their own way.
+A field trip starts at the north pier. One teammate arranges the route on the **Canvas** and connects “Sound map” to “Wind and birdsong”. Another follows those links in **Graph** to see what to record. Everyone edits the same notes and chooses their own view.
 
-> [!IMPORTANT]
-> This repository contains the Constella frontend (Web + Electron). For the backend, use [Constella_CORE](https://github.com/TiiJeiJ8/Constella_CORE).
->
-> The project is actively evolving. Contributions through Issues and PRs are welcome.
+<p align="center">
+  <a href="IMG/canvas_preview.jpg"><img width="49%" alt="Hover over the sound map on a zoomed-out canvas" src="IMG/canvas_preview.jpg" /></a>
+  <a href="IMG/graph_preview.jpg"><img width="49%" alt="Trace the neighbors of a field note in Graph" src="IMG/graph_preview.jpg" /></a>
+</p>
+
+Hover for a preview. A colored cursor shows where a teammate is working on the canvas. In Graph, a marker shows which node they are looking at. [Full canvas](IMG/canvas_demo.jpg) · [Full graph](IMG/graph_demo.jpg)
+
+## AI assistant
+
+Select six notes and open the assistant in the lower-right corner. Try asking, “Turn these notes into a plan for a morning field trip. Finish with three things worth bringing back.”
+
+[![Six references, a morning field plan and the option to create a child node](IMG/ai-workflow.jpg)](IMG/ai_assistant.jpg)
+
+Review and edit the draft. Choose **Create child**, select “Lakeside notes” as the parent and confirm with **Create child node**. The draft stays on your client. Once you create a node, teammates can edit the plan and follow its sources.
+
+*The demo uses a local mock provider.* [Full screenshot](IMG/ai_assistant.jpg) · [Set up a provider](docs/USER_GUIDE-en.md#ai)
 
 ## Download and Installation
 
-Choose the Windows x64 installer (`-setup.exe`) or extract the ZIP and run `Constella.exe` from [GitHub Releases](https://github.com/TiiJeiJ8/Constella/releases). Both include a local backend. No separate Node.js installation is needed. You can also access a self-hosted web deployment from your browser.
+1. Get the Windows x64 installer (`-setup.exe`) from [GitHub Releases](https://github.com/TiiJeiJ8/Constella/releases), or extract the ZIP and run `Constella.exe`. Both include a local server.
+2. Choose the local server on the home screen or enter your team’s server address. Register on that server the first time, then sign in.
+3. Create or join a room. Press <kbd>N</kbd> to create a node and <kbd>E</kbd> to connect two notes. You can also open your team’s Web deployment in a browser.
 
-If the release includes `SHA256SUMS`, open PowerShell in the download directory and run `Get-FileHash .\filename -Algorithm SHA256` with the actual filename. Compare the hash with the matching entry from the same release. Checksums verify file integrity; they are not code signatures.
+For the assistant, upgrade the client and server to 1.5.0. In **Settings → AI providers**, add your connection and API key, enable a text model and star it. The client sends instructions, referenced text and relationships, and earlier turns in the conversation directly to your provider. Tests and regular requests may incur charges. Turn off the assistant on the same page to stop generation and hide its controls.
 
-The features and build instructions below describe this branch. See the release notes for features available in a particular download.
+<details>
+<summary><strong>Verify the download with SHA-256</strong></summary>
+
+Download `SHA256SUMS` from the same release. In PowerShell, replace the example filename with your installer or ZIP and compare the output with its entry in the checksum file.
+
+```powershell
+Get-FileHash -LiteralPath .\Constella_1.5.0_x64.zip -Algorithm SHA256
+```
+
+</details>
 
 ## Core Features
 
-| Feature                 | Description                                                                                           |
-| ----------------------- | ----------------------------------------------------------------------------------------------------- |
-| Infinite Canvas         | Connect nodes with straight lines, curves or rounded orthogonal paths that try to avoid other nodes   |
-| Graph                   | Search nodes, highlight relationships and adjust the local layout without changing anyone else's view |
-| Hover previews          | Read node summaries at low zoom in Canvas or at any zoom in Graph                                     |
-| Real-time collaboration | Edit together with Yjs. See other Canvas users' cursors or the nodes other Graph users hover over     |
-| Documents and assets    | Import and edit text and Markdown, drop in images and export PDFs                                     |
-| History and recovery    | Create and restore room snapshots and sync edits after reconnecting                                   |
-| Plugin-based nodes      | Text, Markdown, Image, Hyperlink, and more, with support for importing node plugins                   |
-| Room permissions        | Defined member roles and collaboration boundaries                                                     |
-| Languages and themes    | Chinese and English, with light and dark themes                                                       |
-| Data persistence        | localStorage / IndexedDB; desktop backend uses SQLite / LevelDB                                       |
+| In a room | What you can do |
+| --- | --- |
+| Collect material | Drop in images, import text and Markdown files, write in the editor and export a PDF. |
+| Connect ideas | Label straight, curved or rounded elbow connections. Search Graph and follow related notes. |
+| Work together | Manage roles, co-edit with Yjs and discuss details in chat. Keep editing cached rooms offline and sync on reconnect. |
+| Save progress | Create and restore snapshots. The client caches collaborative documents in IndexedDB. The bundled service uses SQLite and LevelDB. |
+| Customize the workspace | Switch between English and Chinese, choose a light or dark theme and install custom node plugins. |
+
+## Screenshots
+
+<details>
+<summary><strong>Markdown editor · Outline, quotes and images</strong></summary>
+
+![Editing a field note with an illustration](IMG/editorwindow.jpg)
+
+</details>
+
+<details>
+<summary><strong>Home · Light and dark themes</strong></summary>
+
+<p align="center">
+  <a href="IMG/light_theme.jpg"><img width="49%" alt="Light theme" src="IMG/light_theme.jpg" /></a>
+  <a href="IMG/dark_theme.jpg"><img width="49%" alt="Dark theme" src="IMG/dark_theme.jpg" /></a>
+</p>
+
+</details>
+
+<details>
+<summary><strong>Collaboration · Sign in, join and create rooms</strong></summary>
+
+<a href="IMG/roompage.jpg"><img width="100%" alt="Room browser" src="IMG/roompage.jpg" /></a>
+
+<p align="center">
+  <a href="IMG/login.jpg"><img width="49%" alt="Sign in" src="IMG/login.jpg" /></a>
+  <a href="IMG/createroom.jpg"><img width="49%" alt="Create a room" src="IMG/createroom.jpg" /></a>
+</p>
+
+</details>
+
+<details>
+<summary><strong>AI assistant · Enable and star a model</strong></summary>
+
+![Local demo model settings](IMG/ai_providers.jpg)
+
+</details>
+
+<details>
+<summary><strong>Plugins · Room panel and settings</strong></summary>
+
+<p align="center">
+  <a href="IMG/plugin_panel.jpg"><img width="49%" alt="Room plugin panel" src="IMG/plugin_panel.jpg" /></a>
+  <a href="IMG/plugin_panel_setting_panel.jpg"><img width="49%" alt="Plugin settings" src="IMG/plugin_panel_setting_panel.jpg" /></a>
+</p>
+
+</details>
 
 ## Quick Start
 
-### Prerequisites
+This repository contains the Web and Electron clients, built with Vue 3, TypeScript and Vite.
 
 - Node.js **22.20.0** and npm recommended for development
 - Backend service: [Constella_CORE](https://github.com/TiiJeiJ8/Constella_CORE)
@@ -92,6 +150,9 @@ On first launch, enter your backend URL on the home page or choose a discovered 
 
 ## Build and Deployment
 
+<details>
+<summary><strong>Windows desktop · Versioning, packaging and tests</strong></summary>
+
 ### Build Desktop Releases
 
 **1. Update the version for a new release (skip for local rebuilds)**
@@ -122,6 +183,11 @@ After native, ASAR and shared payload checks, `release/release-<version>/` conta
 
 Run `npm run test:product-packages` to recheck the default artifacts. After both builds, run `npm run test:electron:release` in an isolated Windows account without existing Constella installs, shortcuts or processes. `npm run test:electron:history -- 1.4.3 [installer-path]` tests a real upgrade using a pinned previous installer (downloaded from Releases if omitted). Version `1.4.4` is also supported. These tests install, launch and uninstall the application with temporary profiles.
 
+</details>
+
+<details>
+<summary><strong>Web deployment · Static files, collaboration URL and server secret</strong></summary>
+
 ### Web Deployment
 
 Run `npm run build`, then deploy the frontend assets in `dist/` using Nginx, Caddy, or any static hosting platform.
@@ -142,6 +208,8 @@ VITE_WS_URL=localhost:3000
 | --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Packaged desktop release (Electron app) | No manual configuration is required. On first startup, the backend generates a random secret and saves it to the local configuration directory.                                             |
 | Self-hosted deployment                  | Set the secret through the `JWT_SECRET` environment variable or a configuration file. See the [backend documentation](https://github.com/TiiJeiJ8/Constella_CORE/blob/master/README-en.md). |
+
+</details>
 
 ## Plugin Ecosystem
 
@@ -166,60 +234,13 @@ Keep these three plugin categories separate so that each directory has a clear r
 
 ### Developer Documentation
 
-- [Plugin Package Format](docs/PLUGIN_PACKAGE_FORMAT.md)
-- [Plugin Development Architecture 4.0](docs/PLUGIN_DEVELOPMENT_ARCHITECTURE_4.0.md)
-
-## Screenshots
-
-Expand an item below to view the corresponding interface.
-
-<details>
-<summary><strong>Themes · Dark and Light Modes</strong></summary>
-
-### Dark Mode
-
-![Constella dark mode](IMG/dark_theme.jpg)
-
-### Light Mode
-
-![Constella light mode](IMG/light_theme.jpg)
-
-</details>
-
-<details>
-<summary><strong>Room Management · Room Page and Room Creation</strong></summary>
-
-### Room Page
-
-![Constella room page](IMG/roompage.jpg)
-
-### Create a Room
-
-![Constella room creation](IMG/createroom.jpg)
-
-</details>
-
-<details>
-<summary><strong>Canvas Editing · Editor Demo</strong></summary>
-
-![Constella editor demo](IMG/editorwindow.jpg)
-
-</details>
-
-<details>
-<summary><strong>Plugin Management · Plugin Panel and Settings</strong></summary>
-
-### Plugin Panel
-
-![Constella plugin panel](IMG/plugin_panel.jpg)
-
-### Plugin Settings
-
-![Constella plugin settings panel](IMG/plugin_panel_setting_panel.jpg)
-
-</details>
+- [Plugin Package Format](docs/PLUGIN_PACKAGE_FORMAT-en.md)
+- [Plugin Development Architecture 4.0](docs/PLUGIN_DEVELOPMENT_ARCHITECTURE_4.0-en.md)
 
 ## Project Structure
+
+<details>
+<summary><strong>View the source tree</strong></summary>
 
 ```text
 src/
@@ -236,13 +257,11 @@ public/             # Public assets
 docs/               # Usage and development documentation
 ```
 
+</details>
+
 ## Contributing
 
-You can contribute to Constella in the following ways:
-
-- **Share feedback:** Open an Issue to report a bug, start a discussion, or propose an improvement.
-- **Improve the project:** Submit a PR for features, fixes, documentation, or tests.
-- **Support development:** Star or Fork the project to support its continued development.
+[Open an issue](https://github.com/TiiJeiJ8/Constella/issues) to share a bug or an idea. Pull requests for code, tests and documentation are welcome.
 
 <a href="https://github.com/TiiJeiJ8/constella/graphs/contributors" target="_blank" rel="noopener">
   <img

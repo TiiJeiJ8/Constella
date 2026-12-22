@@ -1,6 +1,6 @@
 <template>
     <aside
-        v-if="notices.length"
+        v-if="assistantEnabled && notices.length"
         class="ai-task-notices"
         :aria-label="copy('AI 后台任务', 'AI background tasks')"
     >
@@ -27,6 +27,7 @@
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { aiRoomTasks } from './roomTasksRuntime'
+import { assistantEnabled } from './preferences'
 const emit = defineEmits<{ open: [roomId: string, taskId: string] }>()
 const { locale } = useI18n()
 const copy = (chinese: string, english: string) => (locale.value === 'zh-CN' ? chinese : english)

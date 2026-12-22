@@ -31,6 +31,7 @@ interface AiRoomTasksOptions {
         signal: AbortSignal,
     ) => Promise<AiRoomAccess>
     events?: EventTarget
+    enabled?: () => boolean
     intervals?: { generating: number; idle: number; timeout: number }
 }
 export function createAiRoomTasks(options: AiRoomTasksOptions) {
@@ -61,6 +62,7 @@ export function createAiRoomTasks(options: AiRoomTasksOptions) {
     let identityReady = false
     let lastScope = ''
     const allowed = (entry: Entry) =>
+        options.enabled?.() !== false &&
         identityReady &&
         identity?.scope === entry.scope &&
         identity?.sessionId === entry.sessionId &&
@@ -336,6 +338,10 @@ export function createAiRoomTasks(options: AiRoomTasksOptions) {
         verify,
         reconcile,
         clear,
+        stopAll() {
+            for (const entry of entries.values())
+                for (const task of entry.workspace.tasks.value) entry.workspace.stop(task.id)
+        },
         notices: readonly(notices),
         requestedRoom: readonly(requestedRoom),
         requestOpen(roomId: string, taskId: string) {

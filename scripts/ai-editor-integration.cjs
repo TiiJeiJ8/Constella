@@ -53,14 +53,15 @@ async function main() {
                 const prefix = kind === 'text' ? '.text-next' : '.md-next'
                 try {
                     await client.eval('aiEditorCases.preparePointerCase(' + JSON.stringify(kind) + ')')
-                    await client.click(prefix + '-ai-selection', { button: 'right' })
+                    await client.click(prefix + '-ai-ask', { button: 'right' })
                     assert.deepEqual(await client.eval('aiEditorCases.pointerSnapshot()'), [], 'A real right click must not request AI')
-                    await client.click(prefix + '-ai-selection')
+                    await client.click(prefix + '-ai-ask')
                     const selected = await client.eval('aiEditorCases.pointerSnapshot()')
                     assert.equal(selected.length, 1, 'A real pointer gesture must create one task')
                     assert.equal(selected[0].scope, 'selection')
                     assert.equal(selected[0].document.slice(selected[0].start, selected[0].end), 'beta', 'A real pointer gesture must preserve the source selection')
-                    await client.eval('document.querySelector(' + JSON.stringify(prefix + '-ai-document') + ').focus()')
+                    await client.eval('aiEditorCases.clearPointerSelection(' + JSON.stringify(kind) + ')')
+                    await client.eval('document.querySelector(' + JSON.stringify(prefix + '-ai-ask') + ').focus()')
                     await client.press('Enter')
                     const complete = await client.eval('aiEditorCases.pointerSnapshot()')
                     assert.equal(complete.length, 2, 'A real Enter gesture must create one additional task')

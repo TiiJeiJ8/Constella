@@ -51,18 +51,23 @@ function pane(): HTMLElement {
     assert(element, 'Expected visible AI workspace');
     return element;
 }
+function revealControl(element: Element): void {
+    for (let parent = element.parentElement; parent; parent = parent.parentElement) if (parent instanceof HTMLDetailsElement) parent.open = true
+}
 function button(text: string, parent: ParentNode = document): HTMLButtonElement {
     const element = [...parent.querySelectorAll<HTMLButtonElement>('button')].find(
-        (item) => item.textContent?.trim() === text && item.getBoundingClientRect().width > 0,
+        (item) => item.textContent?.trim() === text || item.getAttribute('aria-label') === text,
     );
     assert(element, 'Expected button: ' + text);
+    revealControl(element);
     return element;
 }
-function change(selector: string, value: string) {
-    const input = document.querySelector<
+function change(selector: string, value: string, parent: ParentNode = document) {
+    const input = parent.querySelector<
         HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement
     >(selector);
     assert(input, 'Expected input: ' + selector);
+    revealControl(input);
     input.value = value;
     input.dispatchEvent(
         new Event(input instanceof HTMLSelectElement ? 'change' : 'input', { bubbles: true }),
@@ -132,7 +137,7 @@ export async function configureModel(baseUrl: string) {
         () => document.querySelector('.ai-provider-settings [name="connection-name"]'),
         'formal settings',
     );
-    change('.ai-connection-picker', '');
+    document.querySelector<HTMLButtonElement>('.ai-add-connection')!.click();
     await nextTick();
     change('[name="connection-name"]', 'Stage three local upstream');
     change('[name="base-url"]', baseUrl);
@@ -151,34 +156,35 @@ export async function configureModel(baseUrl: string) {
     document.querySelector<HTMLButtonElement>('.ai-default-model')!.click();
     document.querySelector<HTMLButtonElement>('.settings-panel .close-btn')!.click();
     await until(() => !document.querySelector('.settings-overlay'), 'settings closed');
+    const connectionId = getAiProviderStore()!.selectedConnectionId.value;
+    window.dispatchEvent(new Event('constella-open-ai-settings'));
+    await until(() => document.querySelector('.ai-connection-card.selected'), 'settings reopened');
+    assert(
+        document.querySelector<HTMLElement>('.ai-connection-card.selected')!.dataset.connectionId === connectionId,
+        'Reopened settings must restore the saved provider connection',
+    );
+    assert(
+        document.querySelector<HTMLInputElement>('.ai-model-row input[type="checkbox"]')!.checked,
+        'Reopened provider must retain the enabled model',
+    );
+    document.querySelector<HTMLButtonElement>('.settings-panel .close-btn')!.click();
+    await until(() => !document.querySelector('.settings-overlay'), 'reopened settings closed');
     await settle();
 }
-export async function beginTask(nodeIds: string[], format = 'text') {
+export async function beginTask(nodeIds: string[], format: 'text' | 'markdown' = 'text', instruction?: string) {
     for (const [index, id] of nodeIds.entries()) fire(id, 'click', index > 0);
     await settle();
-    document.querySelector<HTMLButtonElement>('.right-panel .tab-btn[title="AI"]')!.click();
-    await until(() => document.querySelector('.ai-workspace-pane'), 'workspace opened');
-    button('新建任务', pane()).click();
-    await until(
-        () => document.querySelector<HTMLButtonElement>('.ai-confirm-button')?.disabled === false,
-        'preview ready',
-    );
+    if (document.querySelector('.canvas-assistant')?.getAttribute('aria-hidden') !== 'false') document.querySelector<HTMLButtonElement>('.canvas-assistant-orb')!.click();
+    await until(() => document.querySelector('.canvas-assistant')?.getAttribute('data-motion-state') === 'open', 'workspace opened');
     const workspace = aiRoomTasks.workspace(view().props.roomId)!;
-    if (workspace.activeTask()?.format !== format) {
-        const select = pane().querySelector<HTMLSelectElement>(
-            '.ai-field-grid .ai-field:first-child select',
-        );
-        assert(select, 'Expected output format selector');
-        select.value = format;
-        select.dispatchEvent(new Event('change', { bubbles: true }));
-        await until(
-            () =>
-                workspace.activeTask()?.format === format &&
-                workspace.activeTask()?.phase === 'ready' &&
-                workspace.activeTask()?.preview,
-            'format preview',
-        );
-    }
+    await workspace.createTask(nodeIds.map(nodeId => ({ nodeId })), 'canvas', { task: instruction || '整理所选材料', format });
+    await settle();
+    change('.ai-instruction', workspace.activeTask()!.taskText);
+    const options = pane().querySelector<HTMLButtonElement>('.ai-chat-options-trigger')!;
+    options.click();
+    await settle();
+    change('.ai-chat-options select', format);
+    options.click();
     await settle();
     const task = workspace.activeTask()!;
     return {
@@ -188,7 +194,7 @@ export async function beginTask(nodeIds: string[], format = 'text') {
     };
 }
 export async function confirm() {
-    const confirm = pane().querySelector<HTMLButtonElement>('.ai-confirm-button')!;
+    const confirm = pane().querySelector<HTMLButtonElement>('.ai-send-button')!;
     confirm.click();
     confirm.click();
     await until(() => pane().querySelector('.ai-draft-body'), 'stream body');
@@ -200,29 +206,46 @@ export async function waitComplete() {
     );
     await settle();
 }
-export async function review(body: string, parentId: string | null) {
-    change('.ai-reviewed-body', body);
+function answerTurn(taskId?: string): HTMLElement {
+    const turn = taskId ? pane().querySelector<HTMLElement>('.ai-chat-turn[data-task-id="' + CSS.escape(taskId) + '"]') : pane().querySelector<HTMLElement>('.ai-chat-turn:last-child');
+    assert(turn, 'Expected the specific chat answer');
+    return turn;
+}
+export async function review(body: string, parentId: string | null, taskId?: string) {
+    const turn = answerTurn(taskId);
+    if (!turn.querySelector('.ai-reviewed-body')) button('编辑', turn).click();
+    await settle();
+    change('.ai-reviewed-body', body, turn);
     await nextTick();
-    change('select[id^="ai-placement-"]', parentId ? 'child' : 'standalone');
-    await nextTick();
-    if (parentId) change('select[id^="ai-parent-"]', parentId);
+    button('完成编辑', turn).click();
+    await settle();
+    if (parentId) { if (!turn.querySelector('.ai-child-placement')) button('创建子节点', turn).click(); await settle(); change('select[id^="ai-parent-"]', parentId, turn); }
+    else if (turn.querySelector('.ai-child-placement')) { button('创建子节点', turn).click(); await settle(); }
     await settle();
     return {
         parentId:
-            pane().querySelector<HTMLSelectElement>('select[id^="ai-parent-"]')?.value || null,
+            turn.querySelector<HTMLSelectElement>('select[id^="ai-parent-"]')?.value || null,
     };
 }
-export async function adopt() {
+export async function adopt(taskId?: string) {
+    const turn = answerTurn(taskId);
+    const child = Boolean(turn.querySelector<HTMLSelectElement>('select[id^="ai-parent-"]')?.value);
     const create = button(
-        pane().querySelector<HTMLSelectElement>('select[id^="ai-placement-"]')?.value === 'child'
-            ? '创建子节点'
-            : '创建节点',
-        pane(),
+        child ? '创建子节点' : '创建节点',
+        child ? turn.querySelector('.ai-child-placement')! : turn,
     );
     assert(!create.disabled, 'Explicit adoption must be enabled');
     create.click();
     create.click();
     await settle();
+}
+export async function followup(text: string) {
+    const before = aiRoomTasks.workspace(view().props.roomId)!.activeTask()!.id;
+    change('.ai-instruction', text);
+    await settle();
+    button('发送 ↑', pane()).click();
+    await until(() => { const task = aiRoomTasks.workspace(view().props.roomId)!.activeTask(); return task && task.id !== before && task.phase === 'complete'; }, 'real follow-up completes');
+    return aiRoomTasks.workspace(view().props.roomId)!.activeTask()!.id;
 }
 export async function verifyExisting() {
     button('核对已有结果', pane()).click();
@@ -326,6 +349,8 @@ export async function exportJson() {
 export async function importJson(data: unknown) {
     await view().handleImport(data);
     await settle();
+    view().canvasStageRef.fitView();
+    await settle();
 }
 export async function recheck(roomId: string) {
     return aiRoomTasks.verify(roomId);
@@ -349,7 +374,7 @@ export async function expireAndReauthenticate(account: any, roomId: string, task
     return { lockedDuringExpiry: true, newLoginSession: true };
 }
 export async function showAi() {
-    document.querySelector<HTMLButtonElement>('.right-panel .tab-btn[title="AI"]')!.click();
+    document.querySelector<HTMLButtonElement>('.canvas-assistant-orb')!.click();
     await until(() => document.querySelector('.ai-workspace-pane'), 'AI pane');
     await settle();
 }
@@ -359,9 +384,7 @@ export function previewPlacement() {
     return {
         candidates: workspace.parentCandidates(task.id),
         suggested: workspace.suggestedParent(task.id),
-        enabled: ![...pane().querySelectorAll<HTMLButtonElement>('button')].find((item) =>
-            ['创建子节点', '创建节点'].includes(item.textContent?.trim() || ''),
-        )?.disabled,
+        enabled: Boolean(pane().querySelector<HTMLSelectElement>('.ai-chat-turn:last-child .ai-child-placement select')?.value) && !pane().querySelector<HTMLButtonElement>('.ai-chat-turn:last-child .ai-child-placement button')?.disabled,
     };
 }
 export async function copyBody() {
@@ -376,7 +399,7 @@ export async function copyBody() {
         },
     });
     try {
-        button('复制正文', pane()).click();
+        button('复制', pane().querySelector('.ai-chat-turn:last-child')!).click();
         await settle();
         return copied;
     } finally {

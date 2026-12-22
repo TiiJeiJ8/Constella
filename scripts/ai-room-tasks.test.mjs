@@ -96,6 +96,38 @@ function fixture(extra = {}) {
     return { manager, identity, access, binding, signals, releases, events };
 }
 
+test('turning off the assistant stops active and detached room streams while preserving their conversations', async () => {
+    let enabled = true
+    const { manager, binding, signals, releases } = fixture({ enabled: () => enabled })
+    try {
+        const first = manager.attach('first', binding)
+        await manager.verify('first')
+        const firstSend = first.sendMessage({ text: 'First room', selections: [{ nodeId: 'source' }] })
+        await until(() => signals.length === 1)
+        manager.detach('first')
+        const second = manager.attach('second', binding)
+        await manager.verify('second')
+        const secondSend = second.sendMessage({ text: 'Second room', selections: [{ nodeId: 'source' }] })
+        await until(() => signals.length === 2)
+        enabled = false
+        manager.stopAll()
+        assert.equal(signals.every(signal => signal.aborted), true)
+        assert.equal(manager.canUse('first'), false)
+        assert.equal(manager.canUse('second'), false)
+        assert.equal(first.tasks.value.length, 1)
+        assert.equal(second.tasks.value.length, 1)
+        assert.equal(first.activeTask().phase, 'stopped')
+        assert.equal(second.activeTask().phase, 'stopped')
+        assert.equal(await second.sendMessage({ text: 'Blocked', selections: [{ nodeId: 'source' }] }), null)
+        releases.splice(0).forEach(release => release())
+        await Promise.all([firstSend, secondSend])
+        enabled = true
+        await manager.verify('second')
+        assert.equal(manager.canUse('second'), true)
+        assert.equal(second.activeTask().draft.displayText, 'Partial')
+    } finally { releases.splice(0).forEach(release => release()); manager.dispose() }
+})
+
 test('a timed-out membership response locks access even when the reader returns an unknown response', async () => {
     let waiting = false;
     const item = fixture({

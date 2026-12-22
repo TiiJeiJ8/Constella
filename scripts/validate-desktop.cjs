@@ -166,7 +166,12 @@ async function main() {
         assert.equal(detail.state.nodes.length, 1); assert.ok(detail.state.nodes[0].content.data)
         assert.equal(detail.state.nodes[0].shape, 'ellipse', 'Snapshot lost native shape')
         await createNode(570); await until(() => observer.getMap('nodes').size === 2, 'second UI node')
-        await cdp.click('.right-panel .tab-btn[title="History"]')
+        async function openHistory() {
+            const trigger = '.property-panel-trigger[aria-expanded="false"]'
+            if (await cdp.exists(trigger)) await cdp.click(trigger)
+            await cdp.click('.right-panel .tab-btn[title="History"]')
+        }
+        await openHistory()
         await until(() => cdp.exists('.snapshot-item'), 'history snapshot list')
         await cdp.screenshot('02-snapshot-history')
         await cdp.click('.snapshot-actions-inline button:first-child'); await cdp.click('.dialog-overlay .confirm-btn')
@@ -180,7 +185,8 @@ async function main() {
         // Re-enter room to prove the list was loaded from REST rather than retained local state.
         await cdp.click('.canvas-topbar .exit-btn'); await until(() => cdp.exists('.room-card .card-body'), 'return to room list')
         await cdp.click('.room-card .card-body'); await until(() => cdp.exists('.konvajs-content'), 're-enter canvas')
-        await cdp.click('.right-panel .tab-btn[title="History"]'); await until(() => cdp.exists('.snapshot-item'), 'persisted snapshot list after room re-entry')
+        await openHistory()
+        await until(() => cdp.exists('.snapshot-item'), 'persisted snapshot list after room re-entry')
         result.snapshotListReloaded = true
         // Upload a real proportional transparent image through the authenticated
         // production API, then insert/open it with the packaged UI.
@@ -246,7 +252,11 @@ async function main() {
         result.imagePreviewViewerAndOriginalCache = true
         // Disconnect only renderer WebSockets. REST and the independent observer remain online.
         blockWs = true; for (const socket of [...sockets]) socket.destroy()
-        await until(() => cdp.evaluate(`document.body.innerText.toLowerCase().includes('offline')`), 'visible offline state')
+        const waitForStatus = status => until(() => cdp.evaluate(`(() => {
+            const indicator = document.querySelector('.canvas-topbar .sync-status')
+            return indicator?.checkVisibility() && indicator.innerText.trim() === ${JSON.stringify(status)}
+        })()`), `visible room status: ${status}`)
+        await waitForStatus('Offline')
         const before = observer.getMap('nodes').size
         await createNode(520)
         await delay(800)
@@ -259,13 +269,15 @@ async function main() {
         await until(() => cdp.exists('.konvajs-content'), 'offline cold reload entered remembered room', 60000)
         await until(() => cdp.evaluate(`document.querySelectorAll('.node-content-overlay').length === ${before + 1}`), 'IndexedDB nodes restored after reload')
         assert.equal(observer.getMap('nodes').size, before, 'Cold reload leaked unsynchronized data')
+        await waitForStatus('Offline')
         await cdp.screenshot('04-offline-cold-reload')
         result.indexedDbColdReloadWhileServerUnavailable = true
         blockHttp = false; blockWs = false
         await until(() => observer.getMap('nodes').size === before + 1, 'offline UI edit received after automatic reconnect', 60000)
+        await waitForStatus('Synced')
         await cdp.screenshot('04-reconnected')
         result.offlineOpenCanvasEditReconnectSecondClient = true
-        await cdp.click('.right-panel .tab-btn[title="History"]')
+        await openHistory()
         // The initial REST list request ran while HTTP was intentionally
         // unavailable. Wait for it to settle before deciding whether the
         // existing visible retry is needed; a pending request has no alert yet.

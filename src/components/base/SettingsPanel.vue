@@ -279,6 +279,7 @@
                                     <p class="about-tech-item">{{ t('about.tech.desktop') }}</p>
                                     <p class="about-tech-item">{{ t('about.tech.backend') }}</p>
                                     <p class="about-tech-item">{{ t('about.tech.realtime') }}</p>
+                                    <p class="about-tech-item">{{ t('about.tech.ai') }}</p>
                                 </div>
                             </div>
                         </div>
@@ -534,6 +535,11 @@ const aboutCards = computed(() => [
         key: 'version',
         label: t('about.version'),
         value: appVersion
+    },
+    {
+        key: 'releaseName',
+        label: t('about.releaseName'),
+        value: 'Cetus'
     },
     {
         key: 'license',
@@ -857,6 +863,9 @@ function handleSettingsKeydown(event) {
     // keep keyboard ownership while it is visible.
     if (document.querySelector('.dialog-overlay')) return
     if (event.key === 'Escape') {
+        // Chrome's native customizable select owns Escape while its picker is open.
+        if (CSS.supports('selector(:open)') &&
+            settingsDialogRef.value?.querySelector('select:open')) return
         event.preventDefault()
         event.stopPropagation()
         closePanel()

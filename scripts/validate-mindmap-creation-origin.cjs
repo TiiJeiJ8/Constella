@@ -238,6 +238,7 @@ async function checkParent() {
     const stageScale = ref(1)
     const aiWorkspace = { checkSources() {}, dispose() {} }
     const clearAiSession = () => {}
+    const closeChatOnOutsidePointer = () => {}
     const dependencies = {
         ref, watch, onMounted, onUnmounted, nextTick,
         ...placement,
@@ -245,7 +246,7 @@ async function checkParent() {
         appPreferences: ref({ defaultFormat: 'markdown' }), mindmapSeeds: ref(new Map()), isDark: ref(false),
         yjs: { doc: { transact: action => action() } },
         yjsNodes: { createNode: node => nodes.value.push(node) }, yjsEdges: { createEdge() {} },
-        aiWorkspace, aiObservedDoc: null, clearAiSession, injectedAiTransport: true, openAiRoomTask() {},
+        aiWorkspace, aiObservedDoc: null, clearAiSession, closeChatOnOutsidePointer, injectedAiTransport: true, openAiRoomTask() {},
         aiViewDisposed: false, aiAccessEpoch: 0, aiAccessController: null,
         handleMindmapSelect() {}, t: key => key, DEFAULT_CANVAS_EDGE_COLOR: '#000000',
         handleSettingsUpdated() {}, readCanvasAppPreferences: () => ({ defaultFormat: 'markdown' }),
@@ -256,6 +257,7 @@ async function checkParent() {
     app.mount({ children: [] })
     await nextTick()
     assert.ok(listeners.get('auth-cleared')?.has(clearAiSession), 'parent lifecycle registers AI session cleanup')
+    assert.ok(documentListeners.get('pointerdown')?.has(closeChatOnOutsidePointer), 'parent lifecycle registers outside-click chat dismissal')
     assert.deepEqual(state.canvasAreaSize.value, { width: 0, height: 0 }, 'loading room initially has no measured stage')
     const area = Vue.markRaw(new TestElement('div', 1000, 700))
     state.canvasAreaRef.value = area
@@ -296,6 +298,7 @@ async function checkParent() {
     assert.ok(replacementObserver)
     app.unmount()
     assert.ok(!listeners.get('auth-cleared')?.has(clearAiSession), 'parent lifecycle removes AI session cleanup on unmount')
+    assert.equal(documentListeners.get('pointerdown')?.has(closeChatOnOutsidePointer), false, 'parent lifecycle removes outside-click chat dismissal')
     assert.equal(replacementObserver.targets.size, 0, 'unmount detaches the current canvas area observer')
 }
 

@@ -15,6 +15,8 @@ interface UseYjsChatOptions {
     getDoc: () => Y.Doc | null
     userName: string
     userId: string
+    isLive?: () => boolean
+    onNewMessage?: (message: ChatMessage) => void
 }
 
 export function useYjsChat(options: UseYjsChatOptions) {
@@ -22,9 +24,11 @@ export function useYjsChat(options: UseYjsChatOptions) {
     
     const messages = ref<ChatMessage[]>([])
     const unreadCount = ref(0)
-    let messagesArray: Y.Array<any> | null = null
+    let messagesArray: Y.Array<Y.Map<unknown>> | null = null
     let doc: Y.Doc | null = null
-    let observer: ((event: any) => void) | null = null
+    let observer: ((event: Y.YArrayEvent<Y.Map<unknown>>) => void) | null = null
+    const seenMessageIds = new Set<string>()
+    const sendOrigin = Symbol('room-chat-send')
     
     function initialize() {
         const nextDoc = getDoc()
@@ -41,25 +45,33 @@ export function useYjsChat(options: UseYjsChatOptions) {
         
         messagesArray = doc.getArray('_chat_messages')
         
-        observer = () => {
+        observer = (event) => {
             syncFromYjs()
+            const { local, origin } = event.transaction
+            // Sync and document restoration fill chat history. Only a live remote
+            // insert or a deliberate local send can raise a bubble.
+            const shouldNotify = origin === sendOrigin || (!local && options.isLive?.())
+            for (const { insert } of event.changes.delta) {
+                if (!Array.isArray(insert)) continue
+                for (const item of insert) {
+                    if (!(item instanceof Y.Map)) continue
+                    const message = readMessage(item)
+                    if (!message.id || seenMessageIds.has(message.id)) continue
+                    seenMessageIds.add(message.id)
+                    if (shouldNotify) options.onNewMessage?.(message)
+                }
+            }
         }
         messagesArray.observe(observer)
         
         syncFromYjs()
-        console.log('[useYjsChat] Initialized')
+        for (const message of messages.value) seenMessageIds.add(message.id)
     }
     
     function syncFromYjs() {
         if (!messagesArray) return
         
-        messages.value = messagesArray.toArray().map(item => {
-            const data = item.toJSON()
-            return {
-                ...data,
-                isOwn: data.userId === userId
-            }
-        })
+        messages.value = messagesArray.toArray().filter((item) => item instanceof Y.Map).map(readMessage)
         
         // 计算未读消息数（不是自己的消息）
         const lastReadTimestamp = Number(localStorage.getItem('lastChatRead') || 0)
@@ -67,9 +79,15 @@ export function useYjsChat(options: UseYjsChatOptions) {
             m => !m.isOwn && m.timestamp > lastReadTimestamp
         ).length
     }
+
+    function readMessage(item: Y.Map<unknown>): ChatMessage {
+        const data = item.toJSON() as ChatMessage
+        return { ...data, isOwn: data.userId === userId }
+    }
     
     function sendMessage(content: string) {
-        if (!messagesArray || !content.trim()) return
+        const array = messagesArray
+        if (!doc || !array || !content.trim()) return
         
         const message = {
             id: `msg-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`,
@@ -80,18 +98,16 @@ export function useYjsChat(options: UseYjsChatOptions) {
             timestamp: Date.now()
         }
         
-        const ymap = new Y.Map()
+        const ymap = new Y.Map<unknown>()
         Object.entries(message).forEach(([key, value]) => {
             ymap.set(key, value)
         })
-        messagesArray.push([ymap])
-        
-        console.log('[useYjsChat] Message sent:', message.content)
+        doc.transact(() => array.push([ymap]), sendOrigin)
     }
     
     function deleteMessage(messageId: string) {
         if (!messagesArray) return
-        const index = messages.value.findIndex(m => m.id === messageId)
+        const index = messagesArray.toArray().findIndex(item => item instanceof Y.Map && item.get('id') === messageId)
         if (index !== -1) {
             messagesArray.delete(index, 1)
         }
@@ -109,6 +125,7 @@ export function useYjsChat(options: UseYjsChatOptions) {
         observer = null
         messagesArray = null
         doc = null
+        seenMessageIds.clear()
     }
     
     onMounted(initialize)

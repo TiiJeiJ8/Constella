@@ -63,6 +63,37 @@
 .ctrl-btn:hover .lang-text {
     color: #fff;
 }
+.ctrl-btn.language-btn {
+    width: 42px;
+    height: 42px;
+    padding: 0;
+    border: 1px solid var(--border-color);
+    background: var(--canvas-toolbar-bg);
+    backdrop-filter: blur(20px);
+    transition: all 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+}
+.ctrl-btn.language-btn .lang-text {
+    font-size: 13px;
+    font-weight: 600;
+    font-family: inherit;
+    line-height: 1;
+    letter-spacing: 0;
+    color: inherit;
+}
+.ctrl-btn.language-btn:hover {
+    background: var(--bg-primary);
+    border-color: var(--color-primary);
+    color: var(--text-primary);
+    transform: translateY(-1px);
+    box-shadow: var(--shadow-md);
+}
+.ctrl-btn.language-btn:active {
+    transform: translateY(0);
+}
+.ctrl-btn.language-btn:focus-visible {
+    outline: 2px solid var(--color-primary);
+    outline-offset: 2px;
+}
 
 /* ==================== 主内容与服务器连接 ==================== */
 

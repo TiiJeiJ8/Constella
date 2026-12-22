@@ -1,0 +1,75 @@
+select.ai-themed-select {
+    appearance: none;
+    color-scheme: light;
+}
+[data-theme='dark'] select.ai-themed-select {
+    color-scheme: dark;
+}
+
+@supports (appearance: base-select) and selector(::picker(select)) {
+    select.ai-themed-select,
+    select.ai-themed-select::picker(select) {
+        appearance: base-select;
+    }
+
+    select.ai-themed-select::picker-icon {
+        display: none;
+    }
+
+    select.ai-themed-select::picker(select) {
+        width: max-content;
+        min-width: anchor-size(width);
+        max-width: calc(100vw - 32px);
+        max-height: min(320px, 50dvh);
+        margin: 4px 0;
+        padding: 4px;
+        overflow: auto;
+        border: 1px solid var(--border-color);
+        border-radius: 10px;
+        background: var(--bg-primary);
+        color: var(--text-primary);
+        box-shadow: var(--shadow-lg, 0 6px 24px #0003);
+        font: inherit;
+        overscroll-behavior: contain;
+        opacity: 0;
+        translate: 0 4px;
+        transition:
+            opacity 120ms ease,
+            translate 120ms ease,
+            display 120ms allow-discrete,
+            overlay 120ms allow-discrete;
+    }
+    select.ai-themed-select:open::picker(select) {
+        opacity: 1;
+        translate: 0 0;
+    }
+    @starting-style {
+        select.ai-themed-select:open::picker(select) {
+            opacity: 0;
+            translate: 0 4px;
+        }
+    }
+    @media (prefers-reduced-motion: reduce) {
+        select.ai-themed-select::picker(select) {
+            transition: none;
+        }
+    }
+
+    select.ai-themed-select option {
+        gap: 8px;
+        min-height: 32px;
+        padding: 5px 9px;
+        border-radius: 6px;
+        overflow-wrap: anywhere;
+        white-space: normal;
+    }
+
+    select.ai-themed-select option:is(:hover, :focus-visible, :checked):not(:disabled) {
+        background: var(--color-primary-hover-bg, var(--bg-tertiary));
+        color: var(--color-primary);
+    }
+    select.ai-themed-select option:focus-visible {
+        outline: 2px solid var(--color-primary);
+        outline-offset: -2px;
+    }
+}

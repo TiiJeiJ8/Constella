@@ -1,40 +1,92 @@
 # Constella User Guide
 
-## Note
+[Project home](../README-en.md) · [简体中文](USER_GUIDE.md) · [Canvas and Graph](#workspace) · [AI assistant](#ai) · [Plugins](#plugins) · [Backup and restore](#backup)
 
-- Desktop installer: install and launch, no separate Node.js installation required
-- Desktop portable: unzip and run the executable, Node runtime is bundled
+## 1. Install and start Constella
 
-## 1. Scope
+**Windows x64** users can download the `-setup.exe` installer from [GitHub Releases](https://github.com/TiiJeiJ8/Constella/releases) and choose an installation folder and shortcuts. For the portable edition, extract the entire ZIP into a folder and run `Constella.exe`. Both editions include the local server and its runtime. You can start either one without installing Node.js.
 
-- Client targets: Web and Electron desktop
-- Typical users: collaborators, room owners, and admins
-- Goal: help you from first connection to daily collaboration and plugin usage
+**Browser users** can open the site their team hosts. Ask the administrator for the corresponding server address.
 
-## 2. Quick Start
+<details>
+<summary>Check the download in PowerShell</summary>
 
-### 2.1 Prerequisites
+Download `SHA256SUMS` from the same release. In the download folder, replace the example filename with the name of your installer or ZIP and run the command below.
 
-- Make sure the backend server is running and reachable
-- Prepare a server address, for example `http://127.0.0.1:3000`
+```powershell
+Get-FileHash -LiteralPath .\Constella_1.5.0_x64.zip -Algorithm SHA256
+```
 
-### 2.2 Start the Client
+Compare the Hash field with the SHA-256 value for that filename. The letters can be upper or lower case. This check verifies file integrity only.
 
-- Web: open the deployed URL or local dev URL
-- Desktop installer: install and launch the app
-- Desktop portable: unzip and run the executable
+</details>
 
-## 3. Login and Rooms
+## 2. Connect to a server
 
-- Connect to the backend from the home page
-- Log in or register
-- Create, join, and favorite rooms
+- **Working on your own?** Choose the local server on the desktop home screen and wait for it to start.
+- **Joining a team?** Pick a server discovered on the LAN or enter the address and port your team provides. `http://127.0.0.1:3000` works only when the server is on this computer and listens on port 3000. From another computer, enter the host’s LAN address and actual port.
+- **Server missing from the list?** Docker Desktop and bridge networks can block discovery broadcasts. Enter the host address and published port manually, or use the HTTPS address your administrator provides.
 
-## 4. Canvas Basics
+## 3. Accounts and rooms
 
-- Pan, zoom, and select nodes
-- Double-click text or Markdown nodes to edit; double-click image nodes to open the viewer
-- Create edges between nodes
+1. Register on the selected server and sign in with your username and password. Each server has its own accounts and rooms. Check that everyone has selected the same server.
+2. Create a room or join a public room from the list. To join a private room, ask the owner for a valid single-use code and choose **Join With Invite Code**. You can mark frequently used rooms as favorites. [Browse rooms](../IMG/roompage.jpg) · [Create a room](../IMG/createroom.jpg)
+3. Owners manage visibility, member access and invitations in room settings. Editors can change content and links. Viewers can navigate, zoom, copy and open read-only content. Open chat from the bottom bar to discuss the work.
+
+<a id="workspace"></a>
+
+## 4. Work together in Canvas and Graph
+
+### 4.1 Start with two notes
+
+1. On the canvas, press the default shortcut <kbd>N</kbd> and click an empty spot to place a node. Double-click a Text or Markdown node to edit it. Create one note called “Lakeside notes” and another called “Sound map”.
+2. Press <kbd>E</kbd>, click the notes in sequence and give the link a label such as “Record along the way”. With the selection tool, right-drag to pan and use the wheel to zoom. Zoom out and hover over a node to preview it. [See the shared canvas](../IMG/canvas_demo.jpg)
+3. Switch to Graph in the top bar and hover at any zoom level. Graph layout is local to your device. The room shares nodes, content and links. When teammates use the same view, Canvas shows their cursors and Graph marks the nodes they are looking at. [See the same room in Graph](../IMG/graph_demo.jpg)
+4. Import a `.md` or `.txt` file in the Markdown editor. Drop images into the editor or Assets panel to upload them. Double-click an image node to see the original. Both Text and Markdown support PDF export. [See the editor](../IMG/editorwindow.jpg)
+
+### 4.2 Snapshots and offline edits
+
+Expand the right panel and open **History**. Members with snapshot management permission can create or restore snapshots. Restoring replaces the shared nodes and links for everyone in the room, so check with your teammates first.
+
+When the top bar shows **Offline**, you can keep editing a cached room while writes are allowed. Check the sync status after reconnecting. A snapshot restore can leave your local document one or more generations behind. If prompted, export any edits you want to keep before deciding whether to discard the old cache or cancel.
+
+<a id="ai"></a>
+
+### 4.3 AI assistant
+
+Upgrade both client and server to 1.5.0. Sign in, let the client verify the server and account, then open a room where you have edit permission and collaboration allows writes. You’ll need your own API key and a text model that supports streaming Chat Completions over SSE.
+
+#### Connect a model
+
+1. Open **Settings → AI providers** and choose **Add connection**. Enter a connection name, Base URL, model list endpoint and API key. Presets help fill in addresses. Check supported models and pricing with your provider.
+2. For a compatible API, enter the base address. Constella appends `/models` and `/chat/completions`. Remote endpoints require HTTPS. HTTP works only for `localhost`, `127.0.0.1` and `[::1]` on this device. In a browser, the provider must also allow cross-origin requests from your site (CORS).
+3. Check the destination and choose **Save and fetch models**. This only queries the model catalog. Enable a text model and star it to set your default. If the provider cannot list models, enter the exact model ID manually and enable it. [See provider settings](../IMG/ai_providers.jpg)
+4. You can test text generation from the model menu. **Both test generations and regular requests can incur charges.** The browser keeps your key in page memory, so enter it again after refreshing. On desktop you can opt into secure storage on this device. Check the connection card to see whether the key was saved.
+
+#### Turn notes into a plan
+
+1. Open the assistant in the lower-right corner or from a node’s context menu. Ask a question directly or select Text or Markdown nodes with content. Type `@` to reference a node from this room or `/` to choose a template.
+2. For a single passage, select it in the editor and choose **Ask assistant**. With an empty selection the assistant uses the entire node. If edits invalidate an earlier selection, select the passage again or explicitly choose the full text.
+3. Open **View sources** and remove anything you want to leave out of this turn. Choose a model and try “Turn these notes into a plan for a morning field trip. Finish with three things worth bringing back.” Press <kbd>Enter</kbd> to send or <kbd>Shift</kbd> + <kbd>Enter</kbd> for a new line. Ask a follow-up or choose **Stop** to interrupt the stream.
+4. Review each answer. Copy it, edit it or choose **Create node**. To attach the plan to “Lakeside notes”, choose **Create child**, select that note from the available sources and confirm with **Create child node**.
+
+[![Turning six notes into a field trip plan](../IMG/ai-workflow.jpg)](../IMG/ai_assistant.jpg)
+
+*The demo uses a local mock provider. Click the image for the full interface.*
+
+#### What gets shared?
+
+The client sends your instructions, visible text from the sources you selected, relevant relationship labels and previous turns in this conversation directly to your provider. Markdown extraction skips image and link destinations and reference definitions. The client does not automatically include the full room, other rooms or room chat. Open **Request details** under a reply to check the destination and messages. Stopping a stream cannot recall data already sent, and the provider may still charge for it.
+
+Your draft stays in memory on your client. When you create a node, the room receives its text, ordered source references and an optional parent link. Your original notes stay intact and you can undo creation. Teammates can read the node and choose **View generation sources** in its properties without setting up AI.
+
+#### Switching rooms and saving drafts
+
+Requests can continue when you switch rooms. Return to the original room and wait for the permission check to resume reviewing. Turning off **Enable AI assistant** in **Settings → AI providers** hides the controls and stops generation in all rooms on this device. Replies received during this session remain available. When you turn the assistant back on, you decide when to send another request.
+
+**Copy important drafts or create nodes before signing out, disconnecting from the server, refreshing the page or quitting the app.** These actions clear conversations from memory.
+
+<a id="plugins"></a>
 
 ## 5. Plugin Panel
 
@@ -57,12 +109,6 @@ Constella distinguishes three plugin layers:
 - Built-in official plugins: shipped with the app
 - User-installed plugins: installed locally by end users
 - Development plugins: local folder-based plugins for developer testing
-
-These layers are not the same:
-
-- Built-in plugins are part of the product
-- Installed plugins belong to the user's local environment
-- Development plugins belong to the development workflow
 
 ## 7. Import and Installation
 
@@ -131,7 +177,19 @@ Do not treat the built-in `src/plugins/` directory as the general install locati
 
 This is expected. Installed plugins are persisted in Electron user data.
 
-## 14. Update checks, image viewing, and canvas menus (1.4.2)
+### 12.3 I signed in but cannot find the assistant
+
+Check the switch in **Settings → AI providers**. If identity verification fails, upgrade the server and choose **Verify identity again**. Check your room edit permission, collaboration connection and default model.
+
+### 12.4 I can list models but generation fails
+
+Check the key, model ID and generation URL for the selected connection. Confirm that the model supports streaming text over SSE. In a browser, also check the provider’s CORS settings. If the conversation is too long, use a passage, remove some sources or start a new conversation.
+
+## 13. Upgrade plugins
+
+After a client upgrade, check `engine.constella` in the plugin’s `manifest.json`. For example, `^1.4.4` accepts 1.5.0, while `~1.4.4` and an exact `1.4.4` exclude it. If the client reports an incompatibility, get a compatible package from the author. [Plugin package format](PLUGIN_PACKAGE_FORMAT-en.md)
+
+## 14. Update checks, image viewing, and canvas menus
 
 ### 14.1 Checking for updates
 
@@ -169,7 +227,7 @@ With the selection tool, hold and drag the right mouse button to pan the canvas.
 - Distant nodes have limited screen space, so some content may not fit. Zoom in or double-click an openable node to view its full content.
 - The empty area around image nodes follows the light or dark theme. The image file's colors and transparency are preserved.
 
-## 15. Graph Mode (1.4.3)
+## 15. Graph Mode
 
 - Switch between Canvas and Graph from the room top bar. Both views use the same room nodes and relationships. Canvas content fades briefly, while the Toolbox smoothly resizes and slides its active highlight between the matching tool positions; reduced-motion settings minimize the animation.
 - Graph opens with the Pointer tool and does not select a node automatically when you switch views. Hovering highlights a node and its one-hop neighbors; a single click only selects it, while a double-click opens its existing content interface, such as the Markdown/Text editor, image viewer, or plugin editor. Drag with the left button on empty space to box-select nodes; Shift adds to the selection, and Ctrl/Cmd toggles nodes inside the box. Drag a node with the left button to move it, or drag with the right button on a node or empty space to pan the view. A short right-click still opens the corresponding menu.
@@ -183,3 +241,14 @@ With the selection tool, hold and drag the right mouse button to pan the canvas.
 - The Toolbox reuses the Canvas icons and shortcuts; default relationship lines are black in both Canvas and Graph. Zoom and fit controls are shared in the bottom status bar, with no separate Graph zoom control in the lower-right corner.
 - Force and temporary circular layouts affect only Graph's display positions on the current device; they do not rewrite Canvas node coordinates. Node and relationship content and editing operations continue to sync through the room.
 - Read-only members can browse, search, select nodes, and open read-only content, but cannot create or delete nodes or change relationships.
+
+<a id="backup"></a>
+
+## 16. Upgrade, back up and restore
+
+Room snapshots restore nodes and links. A full service restore also needs accounts, collaboration data, uploads and configuration. If you use a team server, ask its administrator to perform the backup.
+
+1. Wait for rooms to sync. Quit the desktop app that runs the local server or stop the self-hosted service. For Docker, run `docker compose stop core` in the Compose directory.
+2. During the same downtime, back up the SQLite database, the Yjs LevelDB directory, `uploads/`, configuration and the active JWT secret together. For desktop, save `backend/` and `config.local.yaml` in the user data directory. The default on Windows is `%APPDATA%/Constella/`. The installation folder holds the application files.
+3. Keep the original database when upgrading or moving the same service. On first start, 1.5.0 creates the `service_identity` table automatically. The client uses that identity to associate personal AI settings with the service. To turn a database copy into an independent service, rotate the identity on the copy only. [Server upgrade guide](https://github.com/TiiJeiJ8/Constella_CORE/blob/master/README-en.md#upgrading-and-compatibility)
+4. To restore, stop the service, restore the entire set of data and configuration, then restart. Sign in and check your rooms, nodes, images and live sync.

@@ -13,6 +13,7 @@ export async function consumeChatStream(
     let settled = false
     let decoderError = false
     let requestId: string | null = null
+    let streamErrorCode: string | null = null
 
     function update() {
         onUpdate?.(draft.snapshot())
@@ -51,6 +52,7 @@ export async function consumeChatStream(
             return
         }
         if (event?.error) {
+            streamErrorCode = typeof event.error.code === 'string' ? event.error.code : null
             const status = Number(event.error.status ?? event.error.status_code)
             settle(status >= 500 || status === 429 ? 'service-error' : 'request-error')
             return
@@ -186,5 +188,6 @@ export async function consumeChatStream(
             void iterator.return?.().catch(() => undefined)
         } catch {}
     }
-    return draft.snapshot()
+    const result = draft.snapshot()
+    return streamErrorCode ? { ...result, errorCode: streamErrorCode } : result
 }

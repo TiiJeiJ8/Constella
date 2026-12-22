@@ -1,11 +1,48 @@
 <template>
-    <Transition name="panel-slide">
-        <div v-if="modelValue" class="chat-panel">
+    <SurfaceTransition
+        :open="modelValue"
+        origin=".canvas-room-chat"
+        name="room-chat"
+        symbol="svg"
+        destination=".chat-panel-glyph"
+        @toggle="$emit('update:modelValue', !modelValue)"
+    >
+        <div
+            v-show="modelValue"
+            id="canvas-room-chat-panel"
+            class="chat-panel"
+            role="region"
+            aria-label="房间聊天"
+            :aria-hidden="!modelValue"
+            tabindex="-1"
+            @keydown.esc.stop="$emit('update:modelValue', false)"
+        >
             <div class="chat-panel-header">
-                <span class="title">{{ t('canvas.chat.title') }}</span>
-                <button class="close-btn" @click="$emit('update:modelValue', false)">
+                <span class="title"
+                    ><svg class="chat-panel-glyph" viewBox="0 0 24 24" aria-hidden="true">
+                        <path
+                            d="M20 11.5a8 8 0 0 1-8 8H4l1.8-3.7A8 8 0 1 1 20 11.5Z"
+                            fill="none"
+                            stroke="currentColor"
+                            stroke-width="1.7"
+                            stroke-linecap="round"
+                            stroke-linejoin="round"
+                        /></svg
+                    >{{ t('canvas.chat.title') }}</span
+                >
+                <button
+                    class="close-btn"
+                    aria-label="收起房间聊天"
+                    @click="$emit('update:modelValue', false)"
+                >
                     <svg viewBox="0 0 24 24" aria-hidden="true">
-                        <path d="M7 7l10 10M17 7 7 17" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="2" />
+                        <path
+                            d="M7 7l10 10M17 7 7 17"
+                            fill="none"
+                            stroke="currentColor"
+                            stroke-linecap="round"
+                            stroke-width="2"
+                        />
                     </svg>
                 </button>
             </div>
@@ -45,10 +82,11 @@
                 </button>
             </div>
         </div>
-    </Transition>
+    </SurfaceTransition>
 </template>
 
 <script setup lang="ts">
+import SurfaceTransition from '@/components/base/SurfaceTransition.vue'
 import { nextTick, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
@@ -79,23 +117,29 @@ const emit = defineEmits<{
 const panelMessage = ref('')
 const messagesContainer = ref<HTMLElement>()
 
-watch(() => props.messages.length, () => {
-    nextTick(() => {
-        if (messagesContainer.value) {
-            messagesContainer.value.scrollTop = messagesContainer.value.scrollHeight
-        }
-    })
-})
-
-watch(() => props.modelValue, isOpen => {
-    if (isOpen) {
+watch(
+    () => props.messages.length,
+    () => {
         nextTick(() => {
             if (messagesContainer.value) {
                 messagesContainer.value.scrollTop = messagesContainer.value.scrollHeight
             }
         })
     }
-})
+)
+
+watch(
+    () => props.modelValue,
+    (isOpen) => {
+        if (isOpen) {
+            nextTick(() => {
+                if (messagesContainer.value) {
+                    messagesContainer.value.scrollTop = messagesContainer.value.scrollHeight
+                }
+            })
+        }
+    }
+)
 
 function handlePanelSend() {
     if (panelMessage.value.trim()) {
@@ -115,10 +159,11 @@ function formatTime(timestamp: number): string {
 <style scoped>
 .chat-panel {
     position: fixed;
-    bottom: 60px;
+    bottom: 22px;
     left: 50%;
     transform: translateX(-50%);
-    width: 320px;
+    width: min(360px, calc(100vw - 24px));
+    height: min(380px, calc(100dvh - 150px));
     max-height: 500px;
     background: var(--bg-primary);
     border: 1px solid var(--border-color);
@@ -126,7 +171,7 @@ function formatTime(timestamp: number): string {
     box-shadow: 0 10px 40px rgba(0, 0, 0, 0.3);
     display: flex;
     flex-direction: column;
-    z-index: 999;
+    z-index: 85;
     overflow: hidden;
 }
 
@@ -322,5 +367,20 @@ html[data-theme='light'] .chat-messages::-webkit-scrollbar-thumb:hover {
 .panel-slide-leave-to {
     opacity: 0;
     transform: translateX(-50%) translateY(20px) scale(0.95);
+}
+.chat-panel-glyph {
+    width: 18px;
+    height: 18px;
+    flex: none;
+}
+.title {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+}
+@media (max-width: 600px) {
+    .chat-panel {
+        height: min(420px, calc(100dvh - 150px));
+    }
 }
 </style>

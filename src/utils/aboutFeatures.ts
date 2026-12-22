@@ -4,6 +4,7 @@ export const ABOUT_FEATURES = [
     { key: 'roomPermissions', iconKey: 'permissions' },
     { key: 'lanDiscovery', iconKey: 'network' },
     { key: 'graphView', iconKey: 'graph' },
+    { key: 'aiAssistant', iconKey: 'assistant' },
     { key: 'pluginsExport', iconKey: 'plugins' }
 ] as const
 

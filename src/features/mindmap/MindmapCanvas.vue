@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, onUpdated, reactive, ref, shallowRef, triggerRef, useId, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { assistantEnabled } from '@/features/ai/preferences'
 import ContextMenu, { type ContextMenuItem } from '@/components/base/ContextMenu.vue'
 import {
   createCanvasContextMenuGuard,
@@ -989,7 +990,7 @@ function nodeContextMenuItems(): ContextMenuItem[] {
   ]
   if (!props.readOnly) {
     items.push(
-      { id: 'ai-generate', label: t('canvas.panels.aiGenerate') },
+      ...(assistantEnabled.value ? [{ id: 'ai-generate', label: t('canvas.panels.aiGenerate') }] : []),
       { id: 'node-add-child', label: t('mindmap.contextMenu.addChild') },
       { id: 'node-create-link', label: t('mindmap.contextMenu.createLink'), separatorBefore: true },
       { id: 'selection-delete', label: t('mindmap.contextMenu.deleteSelected'), danger: true, separatorBefore: true, shortcut: 'Del / Backspace' },
@@ -1020,7 +1021,7 @@ function handleContextMenuSelect(action: string): void {
   const target = contextMenu.target
   closeContextMenu()
   if (!target || props.isEditorOpen) return
-  if (action === 'ai-generate' && target.kind === 'node' && !props.readOnly) {
+  if (action === 'ai-generate' && assistantEnabled.value && target.kind === 'node' && !props.readOnly) {
     emit('ai-generate', selectedIds.value.includes(target.nodeId) ? [...selectedIds.value] : [target.nodeId])
     return
   }

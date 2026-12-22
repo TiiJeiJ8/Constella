@@ -14,7 +14,14 @@
 | --- | --- |
 | `npm run test:ai` | 取材、协议、身份、供应商、草稿、采纳一致性与后台任务的公共模块回归 |
 | `npm run test:ai-adoption` | 两套 Electron/profile、真实隔离后端和本地 HTTP/SSE 的正式采纳、来源、撤销、权限、快照及原插件共存 |
-| `npm run test:ai-client-web` / `npm run test:ai-client-desktop` | 正式设置与生成入口、模型和预览、停止、分端凭据与身份隔离 |
+| `node scripts/ai-adoption-integration.cjs --room-fixture ../docs/design/ai-integration/fixtures/ai-test-room.constella.json` | 导入人工体验房间，选择 01—05 与指定方案指令，验证设置重开、审阅、子节点、有序来源、撤销重做及生成中切房；直接运行 node 以保留 PowerShell 下的参数 |
+| `npm run test:ai-editor` | Text/Muya 单个询问入口、选区或全文、选区失效与重选、只读/远程更新和真实编辑器交互 |
+| `npm run test:ai-workspace` | 38 项正式浮动助手、无选区直接提问、画布/图谱菜单、真实编辑器取材、@ 引用与同名/失效边界、代码高亮/复制/换行与流式状态、一次发送、连续追问、模板、逐回答编辑、历史/层叠、开关与停止/异常回复 |
+| `node scripts/ai-workspace-integration.cjs surface-regression` | 正式 CanvasView 双主题、640 ms 仅悬停笑容、320/240 ms 入口过渡、属性内容 120/80 ms 和顶部菜单 140 ms、反向/互斥/焦点、320–1440 px 布局、编辑器伴随面板实际命中及减少动态效果 |
+| `npm run test:ai-desktop-native` | 实际 Electron main/preload、safeStorage 凭据重启与 IPC/frame 边界 |
+| `npm run test:ai-client-web` / `npm run test:ai-client-desktop` | Web 15 项 / Electron 5 项正式设置与一次发送、模型、停止、分端凭据与身份隔离；Web 包含模型目录刷新、五份短 Markdown 输出预算、供应商微交互、语言按钮和真实开关/重载 |
+| `node scripts/ai-workspace-integration.cjs feedback-regression` | 真实 Ctrl 多选与逐形状轮廓、旋转缩放/命中、三材料一次发送、双向 SVG 中间帧、连续追问、斜杠菜单及窄屏截图 |
+| `node scripts/ai-workspace-integration.cjs composer-regression` | 真实指针/键盘 @ 选材、选项与时钟重叠命中、130 ms 弹层和 120 ms 原生模型 picker、代码复制/换行与双主题/窄屏、两种编辑器表情及减少动态效果 |
 | `npm run test:editor-replace-all` | 完整 Electron 中的 Markdown 单次替换再全部替换 |
 | `npm run test:hyperlink-save` | 超链接空值/非法反馈、规范化保存及独立 Yjs 观察端最终收敛 |
 | `npm run test:dual-client-canvas` | 两个独立 Electron/profile、真实隔离后端的 Canvas/Graph 双向创建同步 |
@@ -39,5 +46,9 @@
 - 其余现有 `validate-*` 和业务脚本保留原入口；完整命令以 [package.json](../package.json) 为准。
 
 项目没有新引入测试框架。版本录制流程不是长期回归的依赖；报告和媒体是证据，不能以文件存在代替行为断言。
+
+2026-12-18 八项优化的冻结制品由 `scripts/verify-ai-feedback-evidence.cjs` 记录，后续源码变化后，其历史源码摘要不能当作当前验收。原接入制品使用 `node scripts/verify-ai-production-evidence.cjs --archived`，归档模式只核对原制品和回退/Demo 完整性。当前续作应运行上表回归，并核对[同一任务日志](../../docs/logs_agent/2026-12-14-ai-integration-design.md)中最新命令、结果目录及限制。
+
+AI 回归使用合成账号、材料、Key 与本地上游，不调用收费供应商。`test:ai` 包含多轮不可变快照、预算、预检停止/新轮锁、锁定恢复隔离和 @ 引用范围等 123 项单元。公共模块、编辑器与工作区用例分别受控网络或房间依赖；两端 provider 用例连接本地 HTTP/SSE，完整 adoption 用例使用真实隔离后端和双客户端，包含两条回答分别编辑/独立与子节点创建及撤销重做。表面回归检查实际指针命中，不能据此推断原生系统输入或性能。当前结果见[任务日志最新续作](../../docs/logs_agent/2026-12-14-ai-integration-design.md)，[八项优化验收](../../docs/design/ai-integration/feedback-integration.md)和[正式接入验收](../../docs/design/ai-integration/production-integration.md)保留为历史。已批准的离线 Demo HTML 保持冻结，开发适配的过渡复验可运行 `node scripts/ai-interaction-prototype/run.cjs verify --dev --motion-only`。
 
 四项定向手测反馈回归默认写入 `.cache/regressions/<name>/` 的新运行目录，也可用 `-- --out=.cache/regressions/<name>/<new-run>` 明确指定输出。完整应用回归沿用共享 context，可传 `-- --context=<absolute-context.json>` 复用明确构建。请保留失败与成功的独立目录；输出中的 scope 说明受控依赖和实际执行范围。它们不能替代资源管理器原生拖放、系统剪贴板或 Windows 控件命中手测。本批结果与针对性重测入口见[手测反馈结果](../../docs/development/v150-manual-feedback-results.md)。

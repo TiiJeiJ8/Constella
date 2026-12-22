@@ -873,7 +873,8 @@
     "title": "About Constella",
     "subtitle": "Open Source ⦁ Collaboration ⦁ Infinite Possibilities",
     "version": "Version",
-    "description": "Constella is a self-hostable real-time collaborative workspace with an infinite canvas and a Graph view for organizing notes, diagrams, and media.",
+    "releaseName": "Release codename",
+    "description": "Constella is a self-hostable real-time collaborative workspace with an infinite canvas, a Graph view and a configurable AI assistant for organizing notes, diagrams and media.",
     "features": {
       "title": "Features",
       "crossPlatform": "Cross-platform desktop app",
@@ -890,6 +891,7 @@
       "roomPermissions": "Room and permission control",
       "lanDiscovery": "LAN server discovery",
       "graphView": "Graph view",
+      "aiAssistant": "Configurable AI assistant",
       "pluginsExport": "Plugin extensibility and export support"
     },
     "tech": {
@@ -897,7 +899,8 @@
       "frontend": "Frontend: Vue 3 + Konva + TypeScript",
       "desktop": "Desktop: Electron",
       "backend": "Backend: Node.js + Express + SQLite",
-      "realtime": "Real-time: Yjs CRDT"
+      "realtime": "Real-time: Yjs CRDT",
+      "ai": "AI assistant: streaming models with OpenAI-compatible APIs"
     },
     "authors": {
       "title": "Main Authors",

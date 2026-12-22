@@ -33,6 +33,7 @@
             :room-name="roomName"
             :room-role="roomRole"
             :is-syncing="isSyncing"
+            :is-offline="isOffline"
             :online-count="currentUsers.length"
             :current-users="currentUsers"
             :show-presence="appPreferences.showPresence"
@@ -63,7 +64,7 @@
             @relation-kind-change="handleMindmapRelationKindChange"
             @undo="handleUndo"
             @redo="handleRedo"
-            style="user-select: none;"
+            style="user-select: none"
         />
 
         <div
@@ -79,21 +80,34 @@
                     <template v-if="workspaceMode === 'canvas'">
                         <CanvasStage
                             ref="canvasStageRef"
-                            :initial-viewport="{ x: stagePosition.x, y: stagePosition.y, scale: stageScale }"
+                            :initial-viewport="{
+                                x: stagePosition.x,
+                                y: stagePosition.y,
+                                scale: stageScale
+                            }"
                             :active-tool="activeTool"
                             :grid-size="20"
                             :grid-color="isDark ? '#333333' : '#e0e0e0'"
                             :background-color="isDark ? '#1a1a1a' : '#ffffff'"
-                            :default-edge-color="isDark ? DARK_CANVAS_EDGE_COLOR : DEFAULT_CANVAS_EDGE_COLOR"
+                            :default-edge-color="
+                                isDark ? DARK_CANVAS_EDGE_COLOR : DEFAULT_CANVAS_EDGE_COLOR
+                            "
                             :image-node-background-color="isDark ? '#24272b' : '#f3f5f8'"
                             :image-node-border-color="isDark ? '#3e4248' : '#e0e0e0'"
                             :yjs-nodes="canvasNodes"
                             :yjs-edges="canvasEdges"
                             :remote-cursors="canvasCollaborators"
                             :show-remote-cursors="appPreferences.showCursors"
-                            :is-editor-open="(!!editingNode && !editorAiSuspended) || !!editingCustomNode || !!activeImage || isEdgeLabelDialogOpen"
+                            :is-editor-open="
+                                (!!editingNode && !editorAiSuspended) ||
+                                !!editingCustomNode ||
+                                !!activeImage ||
+                                isEdgeLabelDialogOpen
+                            "
                             :is-read-only="!canEditCanvas"
-                            :hover-preview-enabled="workspaceMode === 'canvas' && hoverPreviewAllowed"
+                            :hover-preview-enabled="
+                                workspaceMode === 'canvas' && hoverPreviewAllowed
+                            "
                             @zoom-change="handleZoomChange"
                             @position-change="handlePositionChange"
                             @node-select="handleNodeSelect"
@@ -168,7 +182,12 @@
                         :view-settings="mindmapSettings"
                         :remote-users="appPreferences.showCursors ? remoteCursors : []"
                         :read-only="!canEditCanvas"
-                        :is-editor-open="(!!editingNode && !editorAiSuspended) || !!editingCustomNode || !!activeImage || isEdgeLabelDialogOpen"
+                        :is-editor-open="
+                            (!!editingNode && !editorAiSuspended) ||
+                            !!editingCustomNode ||
+                            !!activeImage ||
+                            isEdgeLabelDialogOpen
+                        "
                         :hover-preview-enabled="workspaceMode === 'mindmap' && hoverPreviewAllowed"
                         @tool-change="handleMindmapToolChange"
                         @relation-kind-change="handleMindmapRelationKindChange"
@@ -224,9 +243,6 @@
             @jump-to-node="handleJumpToNode"
             @close="handleCloseEditor"
         >
-            <template #ai>
-                <AiWorkspacePane v-if="editorAiVisible" :workspace="aiWorkspace" compact :can-generate="canUseAi" :selected-node-ids="selectedNodeIdList" @expand="expandAiWorkspace" @close="closeEditorAi" @edit-source="editAiSource" @open-settings="openAiSettings" @locate-result="locateAiSource" />
-            </template>
         </LazyNodeEditor>
 
         <LazyNodeEditor
@@ -244,9 +260,6 @@
             @selection-change="handleTextSelectionChange"
             @close="handleCloseEditor"
         >
-            <template #ai>
-                <AiWorkspacePane v-if="editorAiVisible" :workspace="aiWorkspace" compact :can-generate="canUseAi" :selected-node-ids="selectedNodeIdList" @expand="expandAiWorkspace" @close="closeEditorAi" @edit-source="editAiSource" @open-settings="openAiSettings" @locate-result="locateAiSource" />
-            </template>
         </LazyNodeEditor>
 
         <component
@@ -295,7 +308,6 @@
 
         <RightPanel
             v-if="isRoomReady"
-            :ai-expanded="aiExpanded"
             :active-panel="activePanel"
             :workspace-mode="workspaceMode"
             :is-collapsed="isPanelCollapsed"
@@ -335,24 +347,74 @@
             @mindmap-setting-change="handleMindmapSettingChange($event.key, $event.value)"
             @mindmap-settings-reset="resetMindmapSettings"
         >
-            <template #ai>
-                <AiWorkspacePane v-if="!editorAiVisible" :workspace="aiWorkspace" :can-generate="canUseAi" :selected-node-ids="selectedNodeIdList" :expanded="aiExpanded" :can-return-to-editor="editorAiSuspended && !!editingNode" @expand="expandAiWorkspace" @collapse="aiExpanded = false" @return-to-editor="returnToAiEditor" @close="activePanel = 'properties'" @edit-source="editAiSource" @open-settings="openAiSettings" @locate-result="locateAiSource" />
-            </template>
         </RightPanel>
+
+        <Transition name="assistant-enabled" appear>
+        <div
+            v-if="isRoomReady && assistantEnabled"
+            class="assistant-enabled-layer"
+            :class="{ 'is-editor-layer': editingNode && !editorAiSuspended }"
+        >
+            <button
+                class="canvas-assistant-orb"
+                :class="{ 'editor-entry': !!editingNode && !editorAiSuspended }"
+                type="button"
+                :aria-label="locale === 'zh-CN' ? '打开助手' : 'Open assistant'"
+                aria-controls="canvas-assistant"
+                :aria-expanded="assistantOpen"
+                :data-surface-open="assistantOpen ? '' : undefined"
+                @click="showAiPanel"
+            >
+                <AssistantFace :busy="assistantBusy" />
+                <span v-if="assistantBusy" class="assistant-busy-dot" />
+            </button>
+            <SurfaceTransition
+                :open="assistantOpen"
+                origin=".canvas-assistant-orb"
+                name="assistant"
+                symbol=".assistant-face"
+                destination=".ai-workspace-heading .assistant-face"
+                @toggle="assistantOpen = !assistantOpen"
+            >
+                <aside
+                    v-show="assistantOpen"
+                    id="canvas-assistant"
+                    class="canvas-assistant"
+                    :class="{ 'editor-companion': editorAiVisible }"
+                    role="region"
+                    aria-label="AI 助手"
+                    :aria-hidden="!assistantOpen"
+                    tabindex="-1"
+                    @keydown.esc.stop="handleAssistantEscape"
+                >
+                    <AiWorkspacePane
+                        :workspace="aiWorkspace"
+                        :can-generate="canUseAi"
+                        :selected-node-ids="selectedNodeIdList"
+                        :can-return-to-editor="!!editingNode"
+                        @return-to-editor="returnToAiEditor"
+                        @close="closeEditorAi"
+                        @edit-source="editAiSource"
+                        @locate-source="locateAiSource"
+                        @open-settings="openAiSettings"
+                        @locate-result="locateAiSource"
+                    />
+                </aside>
+            </SurfaceTransition>
+        </div>
+        </Transition>
 
         <StatusBar
             v-if="isRoomReady"
             :zoom="workspaceMode === 'canvas' ? zoom : mindmapZoom"
             :position="workspaceMode === 'canvas' ? position : mindmapPosition"
             :selected-count="selectedCount"
-            :is-syncing="isSyncing"
-            :is-offline="isOffline"
             :unread-count="unreadCount"
+            :chat-open="isChatPanelOpen"
             @zoom-in="handleStatusZoom(1.18)"
             @zoom-out="handleStatusZoom(1 / 1.18)"
             @fit-view="handleStatusFitView"
             @toggle-chat="isChatPanelOpen = !isChatPanelOpen"
-            @send-message="handleSendMessage"
         />
 
         <ChatPanel
@@ -373,7 +435,17 @@
 </template>
 
 <script setup lang="ts">
-import { computed, defineAsyncComponent, inject, nextTick, onBeforeUnmount, onMounted, onUnmounted, ref, watch, type Slot } from 'vue'
+import {
+    computed,
+    defineAsyncComponent,
+    inject,
+    nextTick,
+    onBeforeUnmount,
+    onMounted,
+    onUnmounted,
+    ref,
+    watch
+} from 'vue'
 import * as Y from 'yjs'
 import { useI18n } from 'vue-i18n'
 import { pluginCatalogVersion, pluginRegistry } from '@/plugins'
@@ -386,11 +458,18 @@ import { useCanvasShortcuts } from '@/composables/useCanvasShortcuts'
 import { useToast } from '@/utils/useToast'
 import CanvasTopBar from '@/components/canvas/CanvasTopBar.vue'
 import Toolbox from '@/components/canvas/Toolbox.vue'
-import RightPanelComponent from '@/components/canvas/RightPanel.vue'
+import RightPanel from '@/components/canvas/RightPanel.vue'
+import SurfaceTransition from '@/components/base/SurfaceTransition.vue'
+import AssistantFace from '@/features/ai/AssistantFace.vue'
+import '@/features/ai/AiAssistantSurface.css'
 import StatusBar from '@/components/canvas/StatusBar.vue'
+import { isOutsideRoomChatPointer } from '@/components/canvas/chatPanelAutoCollapse'
 import CanvasStage from '@/components/canvas/CanvasStage.vue'
 import LocalCollaborationConflictDialog from '@/components/canvas/LocalCollaborationConflictDialog.vue'
-import ImageViewer, { resolveImageViewerAsset, type ImageViewerAsset } from '@/components/canvas/ImageViewer.vue'
+import ImageViewer, {
+    resolveImageViewerAsset,
+    type ImageViewerAsset
+} from '@/components/canvas/ImageViewer.vue'
 import NodeContentOverlay from '@/components/canvas/NodeContentOverlay.vue'
 import NodeHoverPreview from '@/components/canvas/NodeHoverPreview.vue'
 import PerformancePanel from '@/components/canvas/PerformancePanel.vue'
@@ -400,18 +479,35 @@ import InputDialog from '@/components/base/InputDialog.vue'
 import ChatPanel from '@/components/canvas/ChatPanel.vue'
 import ChatBubbleContainer from '@/components/canvas/ChatBubbleContainer.vue'
 import { scheduleMarkdownEditorWarmup } from '@/utils/markdownEditorWarmup'
-import { getSelectionObjects, remapSelectionEdges, type CanvasObjectSelection } from '@/utils/canvasClipboard'
+import {
+    getSelectionObjects,
+    remapSelectionEdges,
+    type CanvasObjectSelection
+} from '@/utils/canvasClipboard'
 import { buildNodeOcclusionIndex } from '@/utils/nodeOcclusionMask'
-import { findMindmapCanvasPosition, getCanvasWorldCenter, type MindmapPoint } from '@/utils/mindmapCanvasPlacement'
+import {
+    findMindmapCanvasPosition,
+    getCanvasWorldCenter,
+    type MindmapPoint
+} from '@/utils/mindmapCanvasPlacement'
 import { getUserId } from '@/utils/storage'
 import { DARK_CANVAS_EDGE_COLOR, DEFAULT_CANVAS_EDGE_COLOR } from '@/utils/canvasEdgeDefaults'
 import type { MindmapRelationKind as CanvasRelationKind } from '@/composables/useYjsEdges'
 import { filterMembersByViewMode } from '@/utils/collaborationPresence'
-import { createsMindmapParentChildCycle, hasDuplicateMindmapRelation, resolveMindmapRelation } from '@/features/mindmap/relationRules'
+import {
+    createsMindmapParentChildCycle,
+    hasDuplicateMindmapRelation,
+    resolveMindmapRelation
+} from '@/features/mindmap/relationRules'
 import { useMindmapViewSettings } from '@/features/mindmap/useMindmapViewSettings'
 import type { MindmapGraphLink, MindmapGraphNode, MindmapTool } from '@/features/mindmap/types'
 import AiWorkspacePane from '@/features/ai/AiWorkspacePane.vue'
-import { createAiWorkspace, type AiChatTransport, type AiGraphSnapshot, type AiSelection } from '@/features/ai/workspace'
+import {
+    createAiWorkspace,
+    type AiChatTransport,
+    type AiGraphSnapshot,
+    type AiSelection
+} from '@/features/ai/workspace'
 import { getAiSessionTemplates } from '@/features/ai/templates'
 import { aiProvidersReady, ensureAiRuntime, getAiProviderStore } from '@/features/ai/runtime'
 import { currentAiIdentity, aiIdentityStatus } from '@/features/ai/identity'
@@ -419,6 +515,7 @@ import { createAiAdoption } from '@/features/ai/adoption'
 import { readServerAiResult } from '@/features/ai/readback'
 import { maintainAiGraph } from '@/features/ai/provenance'
 import { aiRoomTasks } from '@/features/ai/roomTasksRuntime'
+import { assistantEnabled } from '@/features/ai/preferences'
 
 const props = defineProps({
     roomId: {
@@ -426,10 +523,9 @@ const props = defineProps({
         required: true
     }
 })
-const RightPanel = RightPanelComponent as new () => Omit<InstanceType<typeof RightPanelComponent>, '$slots'> & { $slots: { ai?: Slot } }
 
 const emit = defineEmits(['navigate'])
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const toast = useToast()
 import LazyNodeEditor from '@/components/canvas/LazyNodeEditor.vue'
 const MindmapCanvas = defineAsyncComponent(() => import('@/features/mindmap/MindmapCanvas.vue'))
@@ -446,7 +542,9 @@ function workspaceModeStorageKey(roomId: string) {
 
 function readWorkspaceMode(roomId: string): WorkspaceMode {
     try {
-        return localStorage.getItem(workspaceModeStorageKey(roomId)) === 'mindmap' ? 'mindmap' : 'canvas'
+        return localStorage.getItem(workspaceModeStorageKey(roomId)) === 'mindmap'
+            ? 'mindmap'
+            : 'canvas'
     } catch {
         return 'canvas'
     }
@@ -475,7 +573,7 @@ const mindmapPosition = ref({ x: 0, y: 0 })
 const zoom = ref(100)
 const position = ref({ x: 0, y: 0 })
 const isDark = ref(false)
-const isPanelCollapsed = ref(false)
+const isPanelCollapsed = ref(true)
 const isEdgeLabelDialogOpen = ref(false)
 const editingEdgeId = ref<string | null>(null)
 const editingEdgeLabel = ref('')
@@ -501,7 +599,7 @@ function readCanvasAppPreferences(source?: unknown) {
             raw = {}
         }
     }
-    const settings = raw && typeof raw === 'object' ? raw as Record<string, unknown> : {}
+    const settings = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {}
     return {
         defaultFormat: settings.defaultFormat === 'text' ? 'text' : 'markdown',
         spellCheck: settings.spellCheck !== false,
@@ -560,18 +658,21 @@ const canvasNodes = computed(() => yjsNodes.nodes.value)
 const canvasEdges = computed(() => yjsEdges.edges.value)
 const canvasCollaborators = computed(() => filterMembersByViewMode(remoteCursors.value, 'canvas'))
 const hoverPreviewNode = computed(() => {
-    const node = canvasNodes.value.find(item => item.id === hoverPreviewNodeId.value)
+    const node = canvasNodes.value.find((item) => item.id === hoverPreviewNodeId.value)
     return node ? withCurrentImageAsset(node, roomAssets.value) : null
 })
-const hoverPreviewAllowed = computed(() => isRoomReady.value
-    && !editingNodeId.value
-    && !editingCustomNodeId.value
-    && !activeImage.value
-    && !isEdgeLabelDialogOpen.value
-    && !isMembersPanelOpen.value
-    && !isRoomSettingsPanelOpen.value
-    && !isChatPanelOpen.value
-    && !localConflict.value)
+const hoverPreviewAllowed = computed(
+    () =>
+        isRoomReady.value &&
+        !editingNodeId.value &&
+        !editingCustomNodeId.value &&
+        !activeImage.value &&
+        !isEdgeLabelDialogOpen.value &&
+        !isMembersPanelOpen.value &&
+        !isRoomSettingsPanelOpen.value &&
+        !isChatPanelOpen.value &&
+        !localConflict.value
+)
 const canUndo = computed(() => yjsNodes.canUndo.value)
 const canRedo = computed(() => yjsNodes.canRedo.value)
 
@@ -579,8 +680,12 @@ function resolveMindmapNodeText(node: any) {
     const content = node.content || {}
     const metadata = content.metadata || {}
     const kind = String(content.kind || 'blank')
-    const metadataTitle = [metadata.title, metadata.fileName, metadata.filename, metadata.name]
-        .find(value => typeof value === 'string' && value.trim())
+    const metadataTitle = [
+        metadata.title,
+        metadata.fileName,
+        metadata.filename,
+        metadata.name
+    ].find((value) => typeof value === 'string' && value.trim())
     if (metadataTitle) return String(metadataTitle).trim()
 
     const raw = String(content.data || '').trim()
@@ -607,28 +712,32 @@ function resolveMindmapSummary(node: any) {
     return summary.length > 180 ? `${summary.slice(0, 177)}…` : summary
 }
 
-const mindmapGraphNodes = computed<MindmapGraphNode[]>(() => canvasNodes.value.map(node => ({
-    id: node.id,
-    label: resolveMindmapNodeText(node),
-    summary: resolveMindmapSummary(node),
-    contentKind: node.content?.kind || 'blank',
-    color: node.rectConfig?.fill || '#667eea',
-    seedPosition: mindmapSeeds.value.get(node.id)
-})))
+const mindmapGraphNodes = computed<MindmapGraphNode[]>(() =>
+    canvasNodes.value.map((node) => ({
+        id: node.id,
+        label: resolveMindmapNodeText(node),
+        summary: resolveMindmapSummary(node),
+        contentKind: node.content?.kind || 'blank',
+        color: node.rectConfig?.fill || '#667eea',
+        seedPosition: mindmapSeeds.value.get(node.id)
+    }))
+)
 
-const mindmapGraphLinks = computed<MindmapGraphLink[]>(() => canvasEdges.value.map(edge => {
-    const relation = resolveMindmapRelation(edge)
-    return {
-        id: edge.id,
-        sourceId: relation.sourceId,
-        targetId: relation.targetId,
-        relationKind: relation.relationKind
-    }
-}))
+const mindmapGraphLinks = computed<MindmapGraphLink[]>(() =>
+    canvasEdges.value.map((edge) => {
+        const relation = resolveMindmapRelation(edge)
+        return {
+            id: edge.id,
+            sourceId: relation.sourceId,
+            targetId: relation.targetId,
+            relationKind: relation.relationKind
+        }
+    })
+)
 
 const editingCustomNode = computed(() => {
     if (!editingCustomNodeId.value) return null
-    return canvasNodes.value.find(node => node.id === editingCustomNodeId.value) || null
+    return canvasNodes.value.find((node) => node.id === editingCustomNodeId.value) || null
 })
 
 const editingCustomPlugin = computed(() => {
@@ -637,11 +746,19 @@ const editingCustomPlugin = computed(() => {
     return pluginRegistry.get(editingCustomNode.value.content?.kind)
 })
 
-watch([isRoomReady, editingCustomPlugin, () => props.roomId], ([ready, plugin, roomId], [, previous, oldRoomId]) => {
-    if (!ready || !plugin?.editor || roomId !== oldRoomId || (previous && previous.editor !== plugin.editor)) {
-        editingCustomNodeId.value = null
+watch(
+    [isRoomReady, editingCustomPlugin, () => props.roomId],
+    ([ready, plugin, roomId], [, previous, oldRoomId]) => {
+        if (
+            !ready ||
+            !plugin?.editor ||
+            roomId !== oldRoomId ||
+            (previous && previous.editor !== plugin.editor)
+        ) {
+            editingCustomNodeId.value = null
+        }
     }
-})
+)
 
 const {
     markdownLodScaleThreshold,
@@ -660,11 +777,7 @@ const {
     getCurrentSyncTick: () => (yjsNodes.syncTick?.value || 0) + (yjsEdges.syncTick?.value || 0)
 })
 
-const {
-    activeTool,
-    userShortcuts,
-    handleToolChange
-} = useCanvasShortcuts({
+const { activeTool, userShortcuts, handleToolChange } = useCanvasShortcuts({
     editingNodeId,
     canEditCanvas,
     applyPerformanceSettings,
@@ -757,21 +870,40 @@ const {
 
 const editorAiSuspended = ref(false)
 const editorAiOpen = ref(false)
-const aiExpanded = ref(false)
 const aiSessionValid = ref(true)
 const injectedAiTransport = inject<AiChatTransport | undefined>('ai-chat-transport', undefined)
 const aiIdentityScope = ref(currentAiIdentity.value?.scope || '')
 let aiViewDisposed = false
-const editorAiVisible = computed(() => editorAiOpen.value && !!editingNodeId.value && !editorAiSuspended.value)
-const canUseAi = computed(() => aiSessionValid.value && isRoomReady.value && canEditCanvas.value && !localConflict.value && (Boolean(injectedAiTransport) || (aiIdentityStatus.value === 'ready' && aiProvidersReady.value && aiRoomTasks.canUse(props.roomId))))
+const assistantOpen = ref(false)
+const editorAiVisible = computed(
+    () => assistantOpen.value && !!editingNodeId.value && !editorAiSuspended.value
+)
+const canUseAi = computed(
+    () =>
+        assistantEnabled.value &&
+        aiSessionValid.value &&
+        isRoomReady.value &&
+        canEditCanvas.value &&
+        !localConflict.value &&
+        (Boolean(injectedAiTransport) ||
+            (aiIdentityStatus.value === 'ready' &&
+                aiProvidersReady.value &&
+                aiRoomTasks.canUse(props.roomId)))
+)
 let selectingAiSource: { taskId: string; nodeId: string } | null = null
 function aiSessionScope(): string | null {
     const userId = getUserId()
-    return userId ? JSON.stringify([localStorage.getItem('serverUrl') || window.location.origin, userId]) : null
+    return userId
+        ? JSON.stringify([localStorage.getItem('serverUrl') || window.location.origin, userId])
+        : null
 }
 const originalAiScope = aiSessionScope()
 function readAiField(value: unknown, key: string): unknown {
-    return value instanceof Y.Map ? value.get(key) : value && typeof value === 'object' ? (value as Record<string, unknown>)[key] : undefined
+    return value instanceof Y.Map
+        ? value.get(key)
+        : value && typeof value === 'object'
+          ? (value as Record<string, unknown>)[key]
+          : undefined
 }
 function readAiGraph(): AiGraphSnapshot {
     const doc = yjs.doc
@@ -782,13 +914,26 @@ function readAiGraph(): AiGraphSnapshot {
             const text = readAiField(value, 'contentText')
             const kind = readAiField(content, 'kind')
             const legacyText = readAiField(content, 'data')
-            return { id, kind: typeof kind === 'string' ? kind : '', document: text instanceof Y.Text ? text.toString() : typeof legacyText === 'string' ? legacyText : '' }
+            return {
+                id,
+                kind: typeof kind === 'string' ? kind : '',
+                document:
+                    text instanceof Y.Text
+                        ? text.toString()
+                        : typeof legacyText === 'string'
+                          ? legacyText
+                          : ''
+            }
         }),
         edges: [...doc.getMap('edges').entries()].map(([id, value]) => {
             const label = readAiField(value, 'label')
             return {
-                id, sourceId: String(readAiField(value, 'sourceId') || ''), targetId: String(readAiField(value, 'targetId') || ''),
-                relationKind: readAiField(value, 'relationKind'), startArrow: readAiField(value, 'startArrow'), endArrow: readAiField(value, 'endArrow'),
+                id,
+                sourceId: String(readAiField(value, 'sourceId') || ''),
+                targetId: String(readAiField(value, 'targetId') || ''),
+                relationKind: readAiField(value, 'relationKind'),
+                startArrow: readAiField(value, 'startArrow'),
+                endArrow: readAiField(value, 'endArrow'),
                 ...(typeof label === 'string' ? { label } : {})
             }
         })
@@ -801,60 +946,148 @@ function notifyDetachedAiResult(nodeId: string): void {
     toast.warning(t('canvas.toast.aiParentRemoved'))
 }
 const aiAdoption = createAiAdoption({
-    context: () => ({ doc: yjs.doc, generation: yjs.handshakeGeneration?.value ?? -1, writable: canUseAi.value && yjs.isSynced.value && yjs.writeEnabled.value, identity: currentAiIdentity.value?.scope || '' }),
-    checkAccess: async () => await verifyAiRoomAccess() && await refreshRoomPermissions() === true && canUseAi.value,
-    transact: action => yjsNodes.transactIsolated(action, 'ai-adoption'),
+    context: () => ({
+        doc: yjs.doc,
+        generation: yjs.handshakeGeneration?.value ?? -1,
+        writable: canUseAi.value && yjs.isSynced.value && yjs.writeEnabled.value,
+        identity: currentAiIdentity.value?.scope || ''
+    }),
+    checkAccess: async () =>
+        (await verifyAiRoomAccess()) && (await refreshRoomPermissions()) === true && canUseAi.value,
+    transact: (action) => yjsNodes.transactIsolated(action, 'ai-adoption'),
     readback: (generation, signal) => readServerAiResult(props.roomId, generation, signal)
 })
-const aiWorkspace = injectedAiTransport ? createAiWorkspace({
-    roomId: props.roomId,
-    readGraph: readAiGraph,
-    canGenerate: () => canUseAi.value && (!injectedAiTransport || originalAiScope === aiSessionScope()),
-    checkAccess: async () => {
-        const verified = await refreshRoomPermissions()
-        return verified === true && canUseAi.value && (!injectedAiTransport || originalAiScope === aiSessionScope())
+const aiWorkspace = injectedAiTransport
+    ? createAiWorkspace({
+          roomId: props.roomId,
+          readGraph: readAiGraph,
+          canGenerate: () =>
+              canUseAi.value && (!injectedAiTransport || originalAiScope === aiSessionScope()),
+          checkAccess: async () => {
+              const verified = await refreshRoomPermissions()
+              return (
+                  verified === true &&
+                  canUseAi.value &&
+                  (!injectedAiTransport || originalAiScope === aiSessionScope())
+              )
+          },
+          templateLibrary: getAiSessionTemplates(originalAiScope),
+          transport: injectedAiTransport
+      })
+    : aiRoomTasks.attach(props.roomId, {
+          readGraph: readAiGraph,
+          canGenerate: () =>
+              assistantEnabled.value &&
+              aiSessionValid.value &&
+              isRoomReady.value &&
+              canEditCanvas.value &&
+              !localConflict.value &&
+              yjs.isSynced.value &&
+              yjs.writeEnabled.value &&
+              aiIdentityStatus.value === 'ready' &&
+              aiProvidersReady.value,
+          checkAccess: async () => (await refreshRoomPermissions()) === true && canUseAi.value,
+          adoption: {
+              prepare: (input) => {
+                  const parent = input.parentId
+                      ? canvasNodes.value.find((node) => node.id === input.parentId)
+                      : undefined
+                  const preferred = parent
+                      ? { x: parent.x + parent.width + 80, y: parent.y }
+                      : getCanvasWorldCenter(canvasAreaSize.value, {
+                            x: stagePosition.value.x,
+                            y: stagePosition.value.y,
+                            scale: stageScale.value
+                        })
+                  const position = getMindmapCanvasPosition(preferred)
+                  return aiAdoption.prepare({
+                      ...input,
+                      identity: currentAiIdentity.value?.scope || '',
+                      position
+                  })
+              },
+              commit: async (operation) => {
+                  await aiAdoption.commit(operation)
+                  if (operation.status === 'detached') notifyDetachedAiResult(operation.nodeId)
+              },
+              cancel: () => aiAdoption.cancel()
+          }
+      })
+watch(
+    currentAiIdentity,
+    (identity) => {
+        if (injectedAiTransport) return
+        if (!identity) return
+        if (aiIdentityScope.value && aiIdentityScope.value !== identity.scope) clearAiSession()
+        aiIdentityScope.value = identity.scope
+        aiSessionValid.value = true
+        if (isRoomReady.value) void verifyAiRoomAccess()
     },
-    templateLibrary: getAiSessionTemplates(originalAiScope),
-    transport: injectedAiTransport
-}) : aiRoomTasks.attach(props.roomId, {
-    readGraph: readAiGraph,
-    canGenerate: () => aiSessionValid.value && isRoomReady.value && canEditCanvas.value && !localConflict.value && yjs.isSynced.value && yjs.writeEnabled.value && aiIdentityStatus.value === 'ready' && aiProvidersReady.value,
-    checkAccess: async () => await refreshRoomPermissions() === true && canUseAi.value,
-    adoption: {
-        prepare: input => {
-            const parent = input.parentId ? canvasNodes.value.find(node => node.id === input.parentId) : undefined
-            const preferred = parent ? { x: parent.x + parent.width + 80, y: parent.y } : getCanvasWorldCenter(canvasAreaSize.value, { x: stagePosition.value.x, y: stagePosition.value.y, scale: stageScale.value })
-            const position = getMindmapCanvasPosition(preferred)
-            return aiAdoption.prepare({ ...input, identity: currentAiIdentity.value?.scope || '', position })
-        },
-        commit: async operation => {
-            await aiAdoption.commit(operation)
-            if (operation.status === 'detached') notifyDetachedAiResult(operation.nodeId)
-        },
-        cancel: () => aiAdoption.cancel()
-    }
-})
-watch(currentAiIdentity, identity => {
-    if (injectedAiTransport) return
-    if (!identity) return
-    if (aiIdentityScope.value && aiIdentityScope.value !== identity.scope) clearAiSession()
-    aiIdentityScope.value = identity.scope
-    aiSessionValid.value = true
-    if (isRoomReady.value) void verifyAiRoomAccess()
-}, { flush: 'sync', immediate: true })
-watch(aiIdentityStatus, status => {
-    if (injectedAiTransport) return
-    if (status !== 'ready') aiWorkspace.stopAndLock()
-}, { flush: 'sync' })
-watch(isRoomReady, ready => {
-    if (!injectedAiTransport && ready && currentAiIdentity.value) void verifyAiRoomAccess()
-}, { flush: 'sync' })
-watch(() => roomCapabilities.value.can_edit, canEdit => {
-    if (injectedAiTransport) return
-    if (!canEdit && isRoomReady.value) aiWorkspace.stopAndLock()
-    if (isRoomReady.value && currentAiIdentity.value) void verifyAiRoomAccess()
-}, { flush: 'sync' })
-watch(() => getAiProviderStore()?.revision.value, () => aiWorkspace.checkModels(), { flush: 'sync' })
+    { flush: 'sync', immediate: true }
+)
+watch(
+    aiIdentityStatus,
+    (status) => {
+        if (injectedAiTransport) return
+        if (status !== 'ready') aiWorkspace.stopAndLock()
+    },
+    { flush: 'sync' }
+)
+watch(
+    isRoomReady,
+    (ready) => {
+        if (!injectedAiTransport && ready && currentAiIdentity.value) void verifyAiRoomAccess()
+    },
+    { flush: 'sync' }
+)
+watch(
+    () => roomCapabilities.value.can_edit,
+    (canEdit) => {
+        if (injectedAiTransport) return
+        if (!canEdit && isRoomReady.value) aiWorkspace.stopAndLock()
+        if (isRoomReady.value && currentAiIdentity.value) void verifyAiRoomAccess()
+    },
+    { flush: 'sync' }
+)
+watch(
+    () => getAiProviderStore()?.revision.value,
+    () => aiWorkspace.checkModels(),
+    { flush: 'sync' }
+)
+const assistantBusy = computed(() =>
+    aiWorkspace.tasks.value.some((task) => task.phase === 'running' || task.confirmationPending)
+)
+watch(
+    assistantOpen,
+    (open) => {
+        if (open) {
+            isPanelCollapsed.value = true
+            isChatPanelOpen.value = false
+            clearWorkspaceHoverPreview()
+        }
+    },
+    { flush: 'sync' }
+)
+watch(
+    isPanelCollapsed,
+    (collapsed) => {
+        if (!collapsed) {
+            assistantOpen.value = false
+            isChatPanelOpen.value = false
+        }
+    },
+    { flush: 'sync' }
+)
+watch(
+    isChatPanelOpen,
+    (open) => {
+        if (open) {
+            assistantOpen.value = false
+            isPanelCollapsed.value = true
+        }
+    },
+    { flush: 'sync' }
+)
 if (!injectedAiTransport) void ensureAiRuntime()
 async function verifyAiRoomAccess(): Promise<boolean> {
     if (aiViewDisposed) return false
@@ -866,22 +1099,42 @@ function openAiSettings(): void {
     window.dispatchEvent(new Event('constella-open-ai-settings'))
 }
 function showAiPanel(): void {
-    activePanel.value = 'ai'
-    isPanelCollapsed.value = false
+    if (!assistantEnabled.value) return
+    assistantOpen.value = true
+    isPanelCollapsed.value = true
+    isChatPanelOpen.value = false
 }
 async function handleCanvasAiRequest(nodeIds: string[]): Promise<void> {
     if (!canUseAi.value) return
-    await aiWorkspace.createTask(nodeIds.map(nodeId => ({ nodeId })), 'canvas')
+    await aiWorkspace.createTask(
+        nodeIds.map((nodeId) => ({ nodeId })),
+        'canvas'
+    )
     editorAiOpen.value = false
     if (editingNodeId.value) editorAiSuspended.value = true
     showAiPanel()
 }
-async function handleEditorAiRequest(payload: { nodeId: string; kind: string; scope: 'document' | 'selection'; document: string; start: number; end: number }): Promise<void> {
+async function handleEditorAiRequest(payload: {
+    nodeId: string
+    kind: string
+    scope: 'document' | 'selection'
+    document: string
+    start: number
+    end: number
+}): Promise<void> {
     if (!canUseAi.value || editingNodeId.value !== payload.nodeId) return
-    const node = readAiGraph().nodes.find(item => item.id === payload.nodeId)
+    const node = readAiGraph().nodes.find((item) => item.id === payload.nodeId)
     if (!node || node.kind !== payload.kind || node.document !== payload.document) return
-    const selection: AiSelection = { nodeId: payload.nodeId, ...(payload.scope === 'selection' ? { range: { document: payload.document, start: payload.start, end: payload.end } } : {}) }
-    if (selectingAiSource?.nodeId === payload.nodeId && aiWorkspace.getTask(selectingAiSource.taskId)) {
+    const selection: AiSelection = {
+        nodeId: payload.nodeId,
+        ...(payload.scope === 'selection'
+            ? { range: { document: payload.document, start: payload.start, end: payload.end } }
+            : {})
+    }
+    if (
+        selectingAiSource?.nodeId === payload.nodeId &&
+        aiWorkspace.getTask(selectingAiSource.taskId)
+    ) {
         aiWorkspace.useSourceSelection(selectingAiSource.taskId, selection)
         aiWorkspace.selectTask(selectingAiSource.taskId)
         await aiWorkspace.refresh(selectingAiSource.taskId)
@@ -891,35 +1144,54 @@ async function handleEditorAiRequest(payload: { nodeId: string; kind: string; sc
     selectingAiSource = null
     editorAiOpen.value = true
     editorAiSuspended.value = false
-}
-function expandAiWorkspace(): void {
-    if (editingNodeId.value) editorAiSuspended.value = true
-    aiExpanded.value = true
     showAiPanel()
 }
 function returnToAiEditor(): void {
     if (!editingNodeId.value) return
     editorAiOpen.value = true
     editorAiSuspended.value = false
+    assistantOpen.value = false
+    void nextTick(() =>
+        document
+            .querySelector<HTMLElement>(
+                '.text-next-textarea, .md-next-editor [contenteditable="true"]'
+            )
+            ?.focus()
+    )
 }
-function closeEditorAi(): void { editorAiOpen.value = false }
+function closeEditorAi(): void {
+    editorAiOpen.value = false
+    assistantOpen.value = false
+}
+function handleAssistantEscape(event: KeyboardEvent): void {
+    if (CSS.supports('selector(:open)') &&
+        (event.currentTarget as HTMLElement | null)?.querySelector('select:open')) return
+    closeEditorAi()
+}
 function openAiRoomTask(event: Event): void {
     const detail = (event as CustomEvent).detail
     if (detail?.roomId !== props.roomId) return
     aiWorkspace.selectTask(detail.taskId)
     showAiPanel()
+    aiRoomTasks.acknowledgeOpen()
 }
 function editAiSource(nodeId: string): void {
     const task = aiWorkspace.activeTask()
-    if (!task || task.locked || !canUseAi.value) return
+    if (!canUseAi.value || task?.locked || !canvasNodes.value.some((node) => node.id === nodeId)) return
     if (openNodeEditor(nodeId)) {
-        selectingAiSource = { taskId: task.id, nodeId }
+        selectingAiSource = task ? { taskId: task.id, nodeId } : null
         editorAiOpen.value = false
         editorAiSuspended.value = false
+        assistantOpen.value = false
     }
 }
 function locateAiSource(nodeId: string): void {
-    if (!isRoomReady.value || !roomCapabilities.value.can_view || !canvasNodes.value.some(node => node.id === nodeId)) return
+    if (
+        !isRoomReady.value ||
+        !roomCapabilities.value.can_view ||
+        !canvasNodes.value.some((node) => node.id === nodeId)
+    )
+        return
     handleNodeSelectFromPanel(nodeId)
     handleJumpToNode(nodeId)
 }
@@ -929,6 +1201,7 @@ function clearAiSession(): void {
     editorAiOpen.value = false
     editorAiSuspended.value = false
     selectingAiSource = null
+    assistantOpen.value = false
 }
 let aiObservedDoc: Y.Doc | null = null
 function bindAiDocument(): void {
@@ -939,31 +1212,62 @@ function bindAiDocument(): void {
     aiWorkspace.checkSources()
 }
 bindAiDocument()
-watch([() => yjsNodes.syncTick?.value, () => yjsEdges.syncTick?.value, isRoomReady], bindAiDocument, { flush: 'sync' })
-watch([canUseAi, () => roomCapabilities.value.can_view], ([canGenerate, canView]) => {
-    if (!injectedAiTransport) {
-        if (canGenerate) aiWorkspace.unlock()
-        else if (isRoomReady.value && roomCapabilities.value.can_view && !roomCapabilities.value.can_edit) aiWorkspace.stopAndLock()
+watch(
+    [() => yjsNodes.syncTick?.value, () => yjsEdges.syncTick?.value, isRoomReady],
+    bindAiDocument,
+    { flush: 'sync' }
+)
+watch(
+    [canUseAi, () => roomCapabilities.value.can_view],
+    ([canGenerate, canView]) => {
+        if (!injectedAiTransport) {
+            if (canGenerate) aiWorkspace.unlock()
+            else if (
+                isRoomReady.value &&
+                roomCapabilities.value.can_view &&
+                !roomCapabilities.value.can_edit
+            )
+                aiWorkspace.stopAndLock()
+            return
+        }
+        if (!canView && aiIdentityStatus.value !== 'expired') {
+            aiWorkspace.dispose()
+        } else if (!canGenerate) aiWorkspace.stopAndLock()
+        else aiWorkspace.unlock()
+    },
+    { flush: 'sync' }
+)
+watch(assistantEnabled, (enabled) => {
+    if (enabled) {
+        if (canUseAi.value) aiWorkspace.unlock()
         return
     }
-    if (!canView && aiIdentityStatus.value !== 'expired') {
-        aiWorkspace.dispose()
-    }
-    else if (!canGenerate) aiWorkspace.stopAndLock()
-    else aiWorkspace.unlock()
+    assistantOpen.value = false
+    editorAiOpen.value = false
+    editorAiSuspended.value = false
+    selectingAiSource = null
+    for (const task of aiWorkspace.tasks.value) aiWorkspace.stop(task.id)
 }, { flush: 'sync' })
 let releaseAiMaintenance: (() => void) | undefined
-watch([() => yjs.doc, () => yjs.isSynced.value, canEditCanvas], () => {
-    releaseAiMaintenance?.()
-    releaseAiMaintenance = maintainAiGraph(yjs.doc, () => yjs.isSynced.value && canEditCanvas.value, notifyDetachedAiResult)
-}, { immediate: true, flush: 'sync' })
+watch(
+    [() => yjs.doc, () => yjs.isSynced.value, canEditCanvas],
+    () => {
+        releaseAiMaintenance?.()
+        releaseAiMaintenance = maintainAiGraph(
+            yjs.doc,
+            () => yjs.isSynced.value && canEditCanvas.value,
+            notifyDetachedAiResult
+        )
+    },
+    { immediate: true, flush: 'sync' }
+)
 onBeforeUnmount(() => {
     if (!injectedAiTransport) aiRoomTasks.detach(props.roomId)
     aiAdoption.cancel()
     releaseAiMaintenance?.()
 })
 
-watch(workspaceMode, mode => {
+watch(workspaceMode, (mode) => {
     clearWorkspaceHoverPreview({ forgetPointer: true })
     try {
         localStorage.setItem(workspaceModeStorageKey(props.roomId), mode)
@@ -975,39 +1279,50 @@ watch(workspaceMode, mode => {
         activePanel.value = 'properties'
     } else {
         handleMindmapSelect(null)
-        isPanelCollapsed.value = false
+        isPanelCollapsed.value = true
         activePanel.value = 'properties'
         void nextTick(() => mindmapCanvasRef.value?.fit?.())
     }
 })
 
-watch(() => props.roomId, () => {
-    clearWorkspaceHoverPreview({ forgetPointer: true })
-})
-
-watch(hoverPreviewAllowed, allowed => {
-    if (!allowed) {
-        clearWorkspaceHoverPreview()
+watch(
+    () => props.roomId,
+    () => {
+        clearWorkspaceHoverPreview({ forgetPointer: true })
     }
-}, { flush: 'sync' })
+)
+
+watch(
+    hoverPreviewAllowed,
+    (allowed) => {
+        if (!allowed) {
+            clearWorkspaceHoverPreview()
+        }
+    },
+    { flush: 'sync' }
+)
 
 // These surfaces are teleported outside the stage. Their v-model can change
 // without a pointer event reaching CanvasStage, so clear the singleton card as
 // soon as any modal/panel opens.
-watch([
-    isMembersPanelOpen,
-    isRoomSettingsPanelOpen,
-    isChatPanelOpen,
-    isEdgeLabelDialogOpen,
-    activeImage,
-    localConflict
-], values => {
-    if (values.some(Boolean)) {
-        clearWorkspaceHoverPreview()
-    }
-}, { flush: 'sync' })
+watch(
+    [
+        isMembersPanelOpen,
+        isRoomSettingsPanelOpen,
+        isChatPanelOpen,
+        isEdgeLabelDialogOpen,
+        activeImage,
+        localConflict
+    ],
+    (values) => {
+        if (values.some(Boolean)) {
+            clearWorkspaceHoverPreview()
+        }
+    },
+    { flush: 'sync' }
+)
 
-watch(hoverPreviewNode, node => {
+watch(hoverPreviewNode, (node) => {
     if (hoverPreviewNodeId.value && !node) {
         clearWorkspaceHoverPreview()
     }
@@ -1056,15 +1371,27 @@ const hoverPreviewAvoidRects = computed(() => {
     // the canvas size. Keep this measurement reactive so an already-open card
     // is repositioned immediately when the side panel toggles.
     void isPanelCollapsed.value
+    void assistantOpen.value
     const areaRect = area.getBoundingClientRect()
     const selectors = [
-        '.canvas-topbar', '.toolbox', '.right-panel', '.status-bar.visible',
-        '.chat-panel', '.members-panel', '.room-settings-panel', '[role="dialog"]',
-        '.context-menu', '.node-context-menu'
+        '.canvas-topbar',
+        '.toolbox',
+        '.right-panel',
+        '.status-bar.visible',
+        '.canvas-assistant',
+        '.canvas-assistant-orb',
+        '.canvas-room-chat',
+        '.property-panel-trigger',
+        '.chat-panel',
+        '.members-panel',
+        '.room-settings-panel',
+        '[role="dialog"]',
+        '.context-menu',
+        '.node-context-menu'
     ]
     const result: Array<{ x: number; y: number; width: number; height: number }> = []
     for (const selector of selectors) {
-        document.querySelectorAll<HTMLElement>(selector).forEach(element => {
+        document.querySelectorAll<HTMLElement>(selector).forEach((element) => {
             const rect = element.getBoundingClientRect()
             if (rect.width <= 0 || rect.height <= 0) return
             const left = Math.max(areaRect.left, rect.left)
@@ -1072,17 +1399,25 @@ const hoverPreviewAvoidRects = computed(() => {
             const right = Math.min(areaRect.right, rect.right)
             const bottom = Math.min(areaRect.bottom, rect.bottom)
             if (right > left && bottom > top) {
-                result.push({ x: left - areaRect.left, y: top - areaRect.top, width: right - left, height: bottom - top })
+                result.push({
+                    x: left - areaRect.left,
+                    y: top - areaRect.top,
+                    width: right - left,
+                    height: bottom - top
+                })
             }
         })
     }
     return result
 })
 
-function handleHoverPreviewChange(payload: {
-    nodeId: string | null
-    bounds: { x: number; y: number; width: number; height: number } | null
-}, mode: WorkspaceMode) {
+function handleHoverPreviewChange(
+    payload: {
+        nodeId: string | null
+        bounds: { x: number; y: number; width: number; height: number } | null
+    },
+    mode: WorkspaceMode
+) {
     // The outgoing stage can still emit during the mode transition.
     if (mode !== workspaceMode.value) return
     if (!payload?.nodeId || !payload.bounds || !hoverPreviewAllowed.value) {
@@ -1090,7 +1425,7 @@ function handleHoverPreviewChange(payload: {
         hoverPreviewBounds.value = null
         return
     }
-    const node = canvasNodes.value.find(item => item.id === payload.nodeId)
+    const node = canvasNodes.value.find((item) => item.id === payload.nodeId)
     if (!node) {
         hoverPreviewNodeId.value = null
         hoverPreviewBounds.value = null
@@ -1157,7 +1492,8 @@ function handleWorkspaceDragOver(event: DragEvent) {
     }
     if (Array.from(event.dataTransfer?.types || []).includes('application/x-constella-asset')) {
         event.preventDefault()
-        if (event.dataTransfer) event.dataTransfer.dropEffect = canEditCanvas.value ? 'copy' : 'none'
+        if (event.dataTransfer)
+            event.dataTransfer.dropEffect = canEditCanvas.value ? 'copy' : 'none'
     }
 }
 
@@ -1186,20 +1522,19 @@ function randomMindmapNodeId() {
 }
 
 function getMindmapCanvasPosition(center: MindmapPoint) {
-    return findMindmapCanvasPosition(
-        { x: center.x - 90, y: center.y - 60 },
-        canvasNodes.value,
-        { width: 180, height: 120 }
-    )
+    return findMindmapCanvasPosition({ x: center.x - 90, y: center.y - 60 }, canvasNodes.value, {
+        width: 180,
+        height: 120
+    })
 }
 
 function nextMindmapSeed(anchorId?: string): MindmapPoint {
-    const existing = canvasNodes.value.find(node => node.id === anchorId)
+    const existing = canvasNodes.value.find((node) => node.id === anchorId)
     if (!existing) return { x: 0, y: 0 }
     const neighbors = canvasEdges.value
-        .filter(edge => edge.sourceId === anchorId || edge.targetId === anchorId)
-        .map(edge => edge.sourceId === anchorId ? edge.targetId : edge.sourceId)
-        .filter(id => id !== anchorId)
+        .filter((edge) => edge.sourceId === anchorId || edge.targetId === anchorId)
+        .map((edge) => (edge.sourceId === anchorId ? edge.targetId : edge.sourceId))
+        .filter((id) => id !== anchorId)
     const angle = (neighbors.length % 8) * (Math.PI / 4)
     const distance = 150 + Math.min(neighbors.length, 5) * 24
     return {
@@ -1208,15 +1543,33 @@ function nextMindmapSeed(anchorId?: string): MindmapPoint {
     }
 }
 
-function createMindmapNode(contentKind: string, preferredCanvasCenter: MindmapPoint, seedPosition: MindmapPoint, parentId?: string) {
+function createMindmapNode(
+    contentKind: string,
+    preferredCanvasCenter: MindmapPoint,
+    seedPosition: MindmapPoint,
+    parentId?: string
+) {
     if (!canEditCanvas.value) return
     const id = randomMindmapNodeId()
     const position = getMindmapCanvasPosition(preferredCanvasCenter)
     const colors = isDark.value
-        ? [{ fill: '#47558f', stroke: '#6f82d6' }, { fill: '#2f6a55', stroke: '#49a37f' }, { fill: '#5d4e7f', stroke: '#a78bde' }]
-        : [{ fill: '#667eea', stroke: '#5568d3' }, { fill: '#48bb78', stroke: '#38a169' }, { fill: '#9f7aea', stroke: '#805ad5' }]
-    const color = colors[Math.floor(Math.random() * colors.length)] || { fill: '#667eea', stroke: '#5568d3' }
-    const relationId = parentId ? `edge-${Date.now()}-${Math.random().toString(36).slice(2, 8)}` : null
+        ? [
+              { fill: '#47558f', stroke: '#6f82d6' },
+              { fill: '#2f6a55', stroke: '#49a37f' },
+              { fill: '#5d4e7f', stroke: '#a78bde' }
+          ]
+        : [
+              { fill: '#667eea', stroke: '#5568d3' },
+              { fill: '#48bb78', stroke: '#38a169' },
+              { fill: '#9f7aea', stroke: '#805ad5' }
+          ]
+    const color = colors[Math.floor(Math.random() * colors.length)] || {
+        fill: '#667eea',
+        stroke: '#5568d3'
+    }
+    const relationId = parentId
+        ? `edge-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+        : null
 
     yjs.doc?.transact(() => {
         yjsNodes.createNode({
@@ -1268,7 +1621,7 @@ function handleMindmapAddRoot(payload?: { seedPosition?: MindmapPoint }) {
 
 function handleMindmapAddChild(payload: { parentId: string; seedPosition?: MindmapPoint }) {
     if (!canEditCanvas.value) return
-    const parent = canvasNodes.value.find(node => node.id === payload.parentId)
+    const parent = canvasNodes.value.find((node) => node.id === payload.parentId)
     if (!parent) return
     const center = {
         x: parent.x + parent.width + 122,
@@ -1283,10 +1636,26 @@ function handleMindmapAddChild(payload: { parentId: string; seedPosition?: Mindm
     if (nodeId) handleMindmapSelect(nodeId)
 }
 
-function handleMindmapCreateRelation(payload: { sourceId: string; targetId: string; relationKind: CanvasRelationKind }) {
+function handleMindmapCreateRelation(payload: {
+    sourceId: string
+    targetId: string
+    relationKind: CanvasRelationKind
+}) {
     if (!canEditCanvas.value || payload.sourceId === payload.targetId) return
-    if (hasDuplicateMindmapRelation(canvasEdges.value, payload.sourceId, payload.targetId, payload.relationKind)) return
-    if (payload.relationKind === 'parent-child' && createsMindmapParentChildCycle(canvasEdges.value, payload.sourceId, payload.targetId)) return
+    if (
+        hasDuplicateMindmapRelation(
+            canvasEdges.value,
+            payload.sourceId,
+            payload.targetId,
+            payload.relationKind
+        )
+    )
+        return
+    if (
+        payload.relationKind === 'parent-child' &&
+        createsMindmapParentChildCycle(canvasEdges.value, payload.sourceId, payload.targetId)
+    )
+        return
 
     yjsEdges.createEdge({
         id: `edge-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
@@ -1304,12 +1673,12 @@ function handleMindmapCreateRelation(payload: { sourceId: string; targetId: stri
 
 function handleMindmapDeleteNodes(nodeIds: string[]) {
     if (!canEditCanvas.value || !yjs.doc) return
-    const availableIds = new Set(canvasNodes.value.map(node => node.id))
-    const ids = Array.from(new Set(nodeIds)).filter(id => availableIds.has(id))
+    const availableIds = new Set(canvasNodes.value.map((node) => node.id))
+    const ids = Array.from(new Set(nodeIds)).filter((id) => availableIds.has(id))
     if (!ids.length) return
     yjs.doc.transact(() => handleNodeDelete(ids))
     const deleted = new Set(ids)
-    handleMindmapSelect(selectedNodeIdList.value.filter(id => !deleted.has(id)))
+    handleMindmapSelect(selectedNodeIdList.value.filter((id) => !deleted.has(id)))
 }
 
 // Keep the content layer's culling margin aligned with CanvasStage so a
@@ -1331,7 +1700,10 @@ const overlayViewportRect = computed(() => {
     }
 })
 
-function isNodeInOverlayViewport(node: any, viewport: { left: number; top: number; right: number; bottom: number }) {
+function isNodeInOverlayViewport(
+    node: any,
+    viewport: { left: number; top: number; right: number; bottom: number }
+) {
     const nodeRight = node.x + node.width
     const nodeBottom = node.y + node.height
 
@@ -1344,13 +1716,13 @@ function isNodeInOverlayViewport(node: any, viewport: { left: number; top: numbe
 }
 
 const visibleOverlayNodes = computed(() => {
-    const nodes = canvasNodes.value.map(node => withCurrentImageAsset(node, roomAssets.value))
+    const nodes = canvasNodes.value.map((node) => withCurrentImageAsset(node, roomAssets.value))
     if (!canvasAreaSize.value.width || !canvasAreaSize.value.height) {
         return [...nodes].sort((a, b) => (a.zIndex || 0) - (b.zIndex || 0))
     }
 
     return nodes
-        .filter(node => isNodeInOverlayViewport(node, overlayViewportRect.value))
+        .filter((node) => isNodeInOverlayViewport(node, overlayViewportRect.value))
         .sort((a, b) => (a.zIndex || 0) - (b.zIndex || 0))
 })
 
@@ -1368,7 +1740,7 @@ const overlayOcclusionIndex = computed(() =>
 
 const editingNode = computed(() => {
     if (!editingNodeId.value) return null
-    return canvasNodes.value.find(node => node.id === editingNodeId.value) || null
+    return canvasNodes.value.find((node) => node.id === editingNodeId.value) || null
 })
 
 function updateTheme() {
@@ -1403,7 +1775,7 @@ function handleNodeDelete(nodeIds: string[]) {
     if (!canEditCanvas.value) {
         return
     }
-    nodeIds.forEach(nodeId => {
+    nodeIds.forEach((nodeId) => {
         yjsEdges.deleteEdgesByNode(nodeId)
     })
     yjsNodes.deleteNodes(nodeIds)
@@ -1416,21 +1788,21 @@ function handleNodeCreate(createData: { x: number; y: number }) {
     const nodeId = `node-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
     const colors = isDark.value
         ? [
-            { fill: '#47558f', stroke: '#6f82d6' },
-            { fill: '#2f6a55', stroke: '#49a37f' },
-            { fill: '#7a4b55', stroke: '#d97588' },
-            { fill: '#7b5a33', stroke: '#d39a4a' },
-            { fill: '#5d4e7f', stroke: '#a78bde' },
-            { fill: '#2f6770', stroke: '#4fb5c3' }
-        ]
+              { fill: '#47558f', stroke: '#6f82d6' },
+              { fill: '#2f6a55', stroke: '#49a37f' },
+              { fill: '#7a4b55', stroke: '#d97588' },
+              { fill: '#7b5a33', stroke: '#d39a4a' },
+              { fill: '#5d4e7f', stroke: '#a78bde' },
+              { fill: '#2f6770', stroke: '#4fb5c3' }
+          ]
         : [
-            { fill: '#667eea', stroke: '#5568d3' },
-            { fill: '#48bb78', stroke: '#38a169' },
-            { fill: '#f56565', stroke: '#e53e3e' },
-            { fill: '#ed8936', stroke: '#dd6b20' },
-            { fill: '#9f7aea', stroke: '#805ad5' },
-            { fill: '#38b2ac', stroke: '#319795' }
-        ]
+              { fill: '#667eea', stroke: '#5568d3' },
+              { fill: '#48bb78', stroke: '#38a169' },
+              { fill: '#f56565', stroke: '#e53e3e' },
+              { fill: '#ed8936', stroke: '#dd6b20' },
+              { fill: '#9f7aea', stroke: '#805ad5' },
+              { fill: '#38b2ac', stroke: '#319795' }
+          ]
     const fallbackColor = isDark.value
         ? { fill: '#47558f', stroke: '#6f82d6' }
         : { fill: '#667eea', stroke: '#5568d3' }
@@ -1478,7 +1850,7 @@ function handleEdgeDblClick(edgeId: string) {
     if (!canEditCanvas.value) {
         return
     }
-    const edge = canvasEdges.value.find(item => item.id === edgeId)
+    const edge = canvasEdges.value.find((item) => item.id === edgeId)
     if (!edge) return
     editingEdgeId.value = edgeId
     editingEdgeLabel.value = edge.label || ''
@@ -1556,7 +1928,11 @@ async function handleNodesCopy(nodeIds: string[]) {
 async function handleObjectsCopy(selection: CanvasObjectSelection) {
     const selected = getSelectionObjects(canvasNodes.value, canvasEdges.value, selection)
     const nodes = selected.nodes.map(cloneNodeForClipboard)
-    const edges = selected.edges.map(edge => ({ ...edge, points: undefined, controlPoints: undefined }))
+    const edges = selected.edges.map((edge) => ({
+        ...edge,
+        points: undefined,
+        controlPoints: undefined
+    }))
     if (!nodes.length && !edges.length) return
     const payload = JSON.stringify({ version: 1, nodes, edges })
     try {
@@ -1568,12 +1944,18 @@ async function handleObjectsCopy(selection: CanvasObjectSelection) {
     }
 }
 
-function createDuplicatedNodes(nodes: any[], edges: any[] = [], offset: number | { x: number; y: number } = 24) {
+function createDuplicatedNodes(
+    nodes: any[],
+    edges: any[] = [],
+    offset: number | { x: number; y: number } = 24
+) {
     const offsetX = typeof offset === 'number' ? offset : offset.x
     const offsetY = typeof offset === 'number' ? offset : offset.y
     const idMap = new Map<string, string>()
-    nodes.forEach(node => idMap.set(node.id, `node-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`))
-    nodes.forEach(node => {
+    nodes.forEach((node) =>
+        idMap.set(node.id, `node-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`)
+    )
+    nodes.forEach((node) => {
         const id = idMap.get(node.id)
         if (!id) return
         yjsNodes.createNode({
@@ -1590,9 +1972,12 @@ function createDuplicatedNodes(nodes: any[], edges: any[] = [], offset: number |
             content: JSON.parse(JSON.stringify(node.content || { kind: 'blank', data: '' }))
         })
     })
-    const availableNodeIds = new Set([...canvasNodes.value.map(node => node.id), ...idMap.values()])
+    const availableNodeIds = new Set([
+        ...canvasNodes.value.map((node) => node.id),
+        ...idMap.values()
+    ])
     const remappedEdges = remapSelectionEdges(edges, idMap, availableNodeIds)
-    remappedEdges.forEach(edge => {
+    remappedEdges.forEach((edge) => {
         const { id: _id, points: _points, controlPoints: _controlPoints, ...edgeData } = edge
         yjsEdges.createEdge(edgeData)
     })
@@ -1606,7 +1991,9 @@ function handleNodesDuplicate(nodeIds: string[]) {
 function handleObjectsDuplicate(selection: CanvasObjectSelection) {
     if (!canEditCanvas.value) return
     const selected = getSelectionObjects(canvasNodes.value, canvasEdges.value, selection)
-    yjs.doc.transact(() => createDuplicatedNodes(selected.nodes.map(cloneNodeForClipboard), selected.edges))
+    yjs.doc.transact(() =>
+        createDuplicatedNodes(selected.nodes.map(cloneNodeForClipboard), selected.edges)
+    )
 }
 
 function handleObjectsDelete(selection: CanvasObjectSelection) {
@@ -1622,20 +2009,35 @@ async function handleCanvasPaste(point?: { x: number; y: number }) {
     try {
         const raw = await navigator.clipboard.readText()
         const parsed = JSON.parse(raw)
-        if (!Array.isArray(parsed?.nodes) || !parsed.nodes.every((node: any) => node && typeof node.id === 'string') ||
-            (parsed.edges !== undefined && !Array.isArray(parsed.edges))) throw new Error('Invalid canvas clipboard payload')
-        const edges = (parsed.edges || []).filter((edge: any) => edge && typeof edge.id === 'string' && typeof edge.sourceId === 'string' && typeof edge.targetId === 'string')
+        if (
+            !Array.isArray(parsed?.nodes) ||
+            !parsed.nodes.every((node: any) => node && typeof node.id === 'string') ||
+            (parsed.edges !== undefined && !Array.isArray(parsed.edges))
+        )
+            throw new Error('Invalid canvas clipboard payload')
+        const edges = (parsed.edges || []).filter(
+            (edge: any) =>
+                edge &&
+                typeof edge.id === 'string' &&
+                typeof edge.sourceId === 'string' &&
+                typeof edge.targetId === 'string'
+        )
         if (!parsed.nodes.length && !edges.length) return
         // Move the selection as one group: the copied nodes' top-left is the
         // right-click world coordinate; edge endpoint remapping stays intact.
-        const offset = point && Number.isFinite(point.x) && Number.isFinite(point.y) && parsed.nodes.length
-            ? {
-                x: point.x - Math.min(...parsed.nodes.map((node: any) => Number(node.x) || 0)),
-                y: point.y - Math.min(...parsed.nodes.map((node: any) => Number(node.y) || 0))
-            }
-            : 0
+        const offset =
+            point && Number.isFinite(point.x) && Number.isFinite(point.y) && parsed.nodes.length
+                ? {
+                      x:
+                          point.x -
+                          Math.min(...parsed.nodes.map((node: any) => Number(node.x) || 0)),
+                      y: point.y - Math.min(...parsed.nodes.map((node: any) => Number(node.y) || 0))
+                  }
+                : 0
         let pasted = 0
-        yjs.doc.transact(() => { pasted = createDuplicatedNodes(parsed.nodes, edges, offset) })
+        yjs.doc.transact(() => {
+            pasted = createDuplicatedNodes(parsed.nodes, edges, offset)
+        })
         if (pasted) toast.success(t('canvas.toast.pasted', { count: pasted }))
     } catch (error) {
         console.warn('[Canvas] Clipboard paste ignored:', error)
@@ -1644,7 +2046,7 @@ async function handleCanvasPaste(point?: { x: number; y: number }) {
 }
 
 function openNodeEditor(nodeId: string) {
-    const node = canvasNodes.value.find(item => item.id === nodeId)
+    const node = canvasNodes.value.find((item) => item.id === nodeId)
     if (!node) return false
 
     const kind = node.content?.kind || 'blank'
@@ -1677,14 +2079,15 @@ function getNodeImageAssetId(node: any) {
     if (explicitId) return explicitId
 
     const path = String(node.content?.data || '').replace(/^constella:\/?/, '/')
-    const match = path.match(/\/rooms\/([^/]+)\/assets\/([^/?#]+)/)
-        || path.match(/\/uploads\/assets\/([^/]+)\/([^/?#]+)/)
+    const match =
+        path.match(/\/rooms\/([^/]+)\/assets\/([^/?#]+)/) ||
+        path.match(/\/uploads\/assets\/([^/]+)\/([^/?#]+)/)
     if (match?.[1] !== props.roomId) return ''
     return (match[2] || '').replace(/\.[a-z0-9]+$/i, '')
 }
 
 function handleNodeDblClick(nodeId: string) {
-    const node = canvasNodes.value.find(item => item.id === nodeId)
+    const node = canvasNodes.value.find((item) => item.id === nodeId)
     if (!node) return false
     if (node?.content?.kind === 'image') {
         const metadata = node.content.metadata || {}
@@ -1701,7 +2104,7 @@ function handleNodeDblClick(nodeId: string) {
 }
 
 function handleJumpToNode(nodeId: string) {
-    const node = canvasNodes.value.find(item => item.id === nodeId)
+    const node = canvasNodes.value.find((item) => item.id === nodeId)
     if (!node) return
 
     openNodeEditor(nodeId)
@@ -1711,7 +2114,12 @@ function handleJumpToNode(nodeId: string) {
 }
 
 function handleCustomEditorUpdate(nodeId: string, contentPatch: Record<string, unknown>) {
-    if (!isRoomReady.value || editingCustomNode.value?.id !== nodeId || !editingCustomPlugin.value?.editor) return
+    if (
+        !isRoomReady.value ||
+        editingCustomNode.value?.id !== nodeId ||
+        !editingCustomPlugin.value?.editor
+    )
+        return
     if (!canEditCanvas.value) {
         editingCustomNodeId.value = null
         return
@@ -1752,12 +2160,10 @@ function handleNodeContentMetadataChange(nodeId: string, key: string, value: unk
     if (!canEditCanvas.value) {
         return
     }
-    const node = canvasNodes.value.find(item => item.id === nodeId)
+    const node = canvasNodes.value.find((item) => item.id === nodeId)
     if (!node?.content) return
 
-    const nextValue = key === 'fontSize'
-        ? Math.max(10, Math.min(48, Number(value) || 14))
-        : value
+    const nextValue = key === 'fontSize' ? Math.max(10, Math.min(48, Number(value) || 14)) : value
 
     yjsNodes.updateNode(nodeId, {
         content: {
@@ -1774,8 +2180,8 @@ function handleNodeZIndexChange(nodeId: string, action: 'top' | 'bottom' | 'up' 
     if (!canEditCanvas.value) {
         return
     }
-    const allZIndexes = canvasNodes.value.map(node => node.zIndex || 0)
-    const currentNode = canvasNodes.value.find(node => node.id === nodeId)
+    const allZIndexes = canvasNodes.value.map((node) => node.zIndex || 0)
+    const currentNode = canvasNodes.value.find((node) => node.id === nodeId)
     if (!currentNode) return
 
     const currentZ = currentNode.zIndex || 0
@@ -1789,12 +2195,12 @@ function handleNodeZIndexChange(nodeId: string, action: 'top' | 'bottom' | 'up' 
             newZ = Math.min(...allZIndexes, currentZ) - 1
             break
         case 'up': {
-            const higherZs = allZIndexes.filter(z => z > currentZ)
+            const higherZs = allZIndexes.filter((z) => z > currentZ)
             newZ = higherZs.length > 0 ? Math.min(...higherZs) + 1 : currentZ + 1
             break
         }
         case 'down': {
-            const lowerZs = allZIndexes.filter(z => z < currentZ)
+            const lowerZs = allZIndexes.filter((z) => z < currentZ)
             newZ = lowerZs.length > 0 ? Math.max(...lowerZs) - 1 : currentZ - 1
             break
         }
@@ -1845,16 +2251,27 @@ function observeCanvasArea(element: HTMLElement | null) {
 // after this view's onMounted hook has already run.
 watch(canvasAreaRef, observeCanvasArea, { flush: 'post' })
 
+function closeChatOnOutsidePointer(event: PointerEvent): void {
+    if (isChatPanelOpen.value && isOutsideRoomChatPointer(event)) isChatPanelOpen.value = false
+}
+
 let cancelEditorWarmup: (() => void) | undefined
 let cancelStartupReveal: (() => void) | undefined
 onMounted(() => {
-    if (!injectedAiTransport && aiRoomTasks.requestedRoom.value === props.roomId) { showAiPanel(); aiRoomTasks.acknowledgeOpen() }
+    if (!injectedAiTransport && aiRoomTasks.requestedRoom.value === props.roomId) {
+        showAiPanel()
+        aiRoomTasks.acknowledgeOpen()
+    }
     window.addEventListener('settings-updated', handleSettingsUpdated)
     window.addEventListener('auth-cleared', clearAiSession)
     window.addEventListener('constella-open-ai-task', openAiRoomTask)
+    document.addEventListener('pointerdown', closeChatOnOutsidePointer, true)
     appPreferences.value = readCanvasAppPreferences()
-    const warm = () => { cancelEditorWarmup = scheduleMarkdownEditorWarmup({ delayMs: 250, timeoutMs: 1400 }) }
-    if (window.__CONSTELLA_STARTUP__) cancelStartupReveal = window.__CONSTELLA_STARTUP__.whenRevealed(warm)
+    const warm = () => {
+        cancelEditorWarmup = scheduleMarkdownEditorWarmup({ delayMs: 250, timeoutMs: 1400 })
+    }
+    if (window.__CONSTELLA_STARTUP__)
+        cancelStartupReveal = window.__CONSTELLA_STARTUP__.whenRevealed(warm)
     else void nextTick(() => requestAnimationFrame(warm))
 
     updateTheme()
@@ -1877,6 +2294,7 @@ onUnmounted(() => {
     if (injectedAiTransport) aiWorkspace.dispose()
     window.removeEventListener('auth-cleared', clearAiSession)
     window.removeEventListener('constella-open-ai-task', openAiRoomTask)
+    document.removeEventListener('pointerdown', closeChatOnOutsidePointer, true)
     cancelStartupReveal?.()
     cancelEditorWarmup?.()
     window.removeEventListener('settings-updated', handleSettingsUpdated)
@@ -1897,6 +2315,38 @@ onUnmounted(() => {
     position: relative;
     overflow: hidden;
     transition: background-color 0.3s ease;
+}
+
+.assistant-enabled-layer {
+    position: fixed;
+    inset: 0;
+    z-index: 90;
+    pointer-events: none;
+}
+.assistant-enabled-layer.is-editor-layer {
+    z-index: 3600;
+}
+.assistant-enabled-layer .canvas-assistant-orb,
+.assistant-enabled-layer .canvas-assistant {
+    pointer-events: auto;
+}
+.assistant-enabled-layer.assistant-enabled-leave-active
+    :is(.canvas-assistant-orb, .canvas-assistant) {
+    pointer-events: none;
+}
+.assistant-enabled-enter-active,
+.assistant-enabled-leave-active {
+    transition: opacity 160ms ease;
+}
+.assistant-enabled-enter-from,
+.assistant-enabled-leave-to {
+    opacity: 0;
+}
+@media (prefers-reduced-motion: reduce) {
+    .assistant-enabled-enter-active,
+    .assistant-enabled-leave-active {
+        transition-duration: 1ms;
+    }
 }
 
 .canvas-area {

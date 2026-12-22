@@ -30,6 +30,28 @@ test('structured reply streams only decoded body characters and completes after 
     assert.equal(result.eligibleForAdoption, true)
 })
 
+test('chat can stream direct text without treating malformed envelopes as answers', () => {
+    const chat = createDraftStream('markdown', { allowPlainText: true })
+    chat.pushContent('The result is ')
+    assert.equal(chat.snapshot().displayText, 'The result is ')
+    chat.pushContent('**1**.')
+    chat.recordFinish('stop')
+    const result = chat.settle('done')
+    assert.equal(result.displayText, 'The result is **1**.')
+    assert.equal(result.status, 'complete')
+    assert.equal(result.objectComplete, false)
+    assert.equal(result.eligibleForAdoption, true)
+
+    for (const raw of ['{"text":"not a body"}', '{"body":"partial', '[{"body":"array"}]', '    ']) {
+        const invalid = createDraftStream('markdown', { allowPlainText: true })
+        invalid.pushContent(raw)
+        invalid.recordFinish('stop')
+        const rejected = invalid.settle('done')
+        assert.equal(rejected.status, 'format-error', raw)
+        assert.equal(rejected.eligibleForAdoption, false)
+    }
+})
+
 test('disconnect and temporary failure keep only valid body characters while stop requires a complete object', () => {
     for (const cause of ['disconnect', 'service-error', 'timeout', 'stopped']) {
         const partial = createDraftStream('text')

@@ -105,6 +105,14 @@
     user-select: none;
 }
 
+.release-name {
+    margin: 4px 0 0;
+    color: var(--text-tertiary);
+    font-size: 0.78rem;
+    letter-spacing: 0.02em;
+    user-select: none;
+}
+
 .description-section,
 .features-section,
 .tech-section,

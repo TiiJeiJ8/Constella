@@ -6,8 +6,9 @@ const { temporaryDirectory, spawnTestProcess, stop } = require('./test-support/t
 
 async function main() {
     const root = path.resolve(__dirname, '..')
-    const evidence = path.join(root, '.cache', 'ai-workspace', String(Date.now()))
-    fs.mkdirSync(evidence, { recursive: true })
+    const evidenceRoot = path.join(root, '.cache', 'ai-workspace')
+    fs.mkdirSync(evidenceRoot, { recursive: true })
+    const evidence = fs.mkdtempSync(path.join(evidenceRoot, Date.now() + '-'))
     const output = fs.openSync(path.join(evidence, 'runtime.log'), 'w')
     const rejectedRequests = path.join(evidence, 'rejected-network.jsonl')
     const { createServer } = await import('vite')
@@ -43,7 +44,7 @@ async function main() {
         fs.writeFileSync(mainFile, [
             "const {app,BrowserWindow}=require('electron');const fs=require('node:fs');",
             'app.enableSandbox();app.disableHardwareAcceleration();',
-            'app.whenReady().then(()=>{const window=new BrowserWindow({show:false,width:1440,height:1000,webPreferences:{sandbox:true,contextIsolation:true,nodeIntegration:false,backgroundThrottling:false}});',
+            'app.whenReady().then(()=>{const window=new BrowserWindow({show:false,paintWhenInitiallyHidden:true,width:1440,height:1000,webPreferences:{sandbox:true,contextIsolation:true,nodeIntegration:false,backgroundThrottling:false}});',
             'window.webContents.session.webRequest.onBeforeRequest({urls:[\'http://*/*\',\'https://*/*\',\'ws://*/*\',\'wss://*/*\']},(details,respond)=>{',
             'const target=new URL(details.url);if(target.host===' + JSON.stringify(new URL(origin).host) + ')return respond({});',
             'fs.appendFileSync(' + JSON.stringify(rejectedRequests) + ',JSON.stringify({protocol:target.protocol,host:target.host,path:target.pathname})+\'\\n\');respond({cancel:true});});',
@@ -65,6 +66,24 @@ async function main() {
         const results = []
         for (const scenario of scenarios) {
             console.log(JSON.stringify({ scenario, status: 'running' }))
+            if (scenario === 'surface-regression') {
+                const result = await require('./ai-surface-checks.cjs').run({ client, evidence })
+                results.push(result)
+                console.log(JSON.stringify(result))
+                continue
+            }
+            if (scenario === 'feedback-regression') {
+                const result = await require('./ai-feedback-checks.cjs').run({ client, evidence })
+                results.push(result)
+                console.log(JSON.stringify(result))
+                continue
+            }
+            if (scenario === 'composer-regression') {
+                const result = await require('./ai-composer-checks.cjs').run({ client, evidence })
+                results.push(result)
+                console.log(JSON.stringify(result))
+                continue
+            }
             if (scenario === 'graph-menu-multiple') {
                 await client.eval('aiWorkspaceCases.prepareGraphCase()')
                 const nodeSelector = id => '.cmindmap__node[data-node-id="' + id + '"]'
@@ -116,7 +135,7 @@ async function main() {
         assert.equal(rejected.length, 0, 'No requests may leave the local fixture server')
         assert.deepEqual(client.errors, [], 'The integration must have no renderer exceptions')
         const result = { passed: true, actualCanvasView: true, actualWorkspace: true,
-            actualYDoc: true, actualMuya: scenarios.some(scenario => scenario.startsWith('markdown-')),
+            actualYDoc: true, actualMuya: scenarios.some(scenario => scenario.startsWith('markdown-') || scenario === 'canvas-source-edit' || scenario === 'composer-regression'),
             sandbox: true, roomBoundary: 'synthetic in-memory room', upstreamBoundary: 'synthetic SSE transport',
             paidRequests: 0, externalNetworkRequests: rejected.length, results }
         fs.writeFileSync(path.join(evidence, 'result.json'), JSON.stringify(result, null, 2))

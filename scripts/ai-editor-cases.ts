@@ -98,6 +98,18 @@ export function pointerSnapshot() {
     return pointerSession?.requests || []
 }
 
+export async function clearPointerSelection(kind: 'text' | 'markdown') {
+    if (kind === 'text') {
+        const textarea = document.querySelector<HTMLTextAreaElement>('.text-next-textarea')!
+        textarea.focus()
+        textarea.setSelectionRange(0, 0)
+        textarea.dispatchEvent(new Event('select', { bubbles: true }))
+        await settle()
+    } else {
+        await selectMarkdownText('Alpha beta gamma', 0, 0)
+    }
+}
+
 export async function closePointerCase() {
     await pointerSession?.close()
     pointerSession = null
@@ -114,7 +126,7 @@ export async function run(scenario: string) {
             textarea.setSelectionRange(6, 10, 'backward')
             textarea.dispatchEvent(new Event('select', { bubbles: true }))
             await settle()
-            const button = document.querySelector<HTMLButtonElement>('.text-next-ai-selection')
+            const button = document.querySelector<HTMLButtonElement>('.text-next-ai-ask')
             assert(button && !button.disabled, 'Selected Text must offer AI for this selection')
             button.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }))
             assert(session.requests.length === 1, 'A selection gesture must open one AI task')
@@ -166,10 +178,15 @@ export async function run(scenario: string) {
             if (scenario === 'text-source-change') await settle()
             session.suspended.value = false
             await settle()
-            const selectionButton = document.querySelector<HTMLButtonElement>('.text-next-ai-selection')!
-            const documentButton = document.querySelector<HTMLButtonElement>('.text-next-ai-document')!
+            const selectionButton = document.querySelector<HTMLButtonElement>('.text-next-ai-ask')!
             assert(selectionButton.disabled, 'A changed source selection must require explicit reselection')
-            assert(!documentButton.disabled, 'Choosing full text remains an explicit valid action')
+            textarea.setSelectionRange(6, 10)
+            textarea.dispatchEvent(new Event('select', { bubbles: true }))
+            await settle()
+            await clearPointerSelection('text')
+            assert(!selectionButton.disabled, 'Clearing the stale selection must explicitly offer the full document')
+            selectionButton.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 0 }))
+            assert(session.requests.length === 1 && session.requests[0]!.scope === 'document', 'A cleared selection must capture full text only after explicit activation')
             return { scenario, passed: true, selectionRequiresReselection: true, fullTextRemainsExplicit: true }
         } finally { await session.close() }
     }
@@ -177,7 +194,7 @@ export async function run(scenario: string) {
         const session = await mount('markdown', '# Header\n\nAlpha beta gamma\n')
         try {
             await selectMarkdownText('Alpha beta gamma', 6, 10)
-            const button = document.querySelector<HTMLButtonElement>('.md-next-ai-selection')
+            const button = document.querySelector<HTMLButtonElement>('.md-next-ai-ask')
             assert(button && !button.disabled, 'Selected Markdown must offer AI for this selection')
             button.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }))
             button.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }))
@@ -202,7 +219,7 @@ export async function run(scenario: string) {
             editor.scrollTop = 220
             const scrollTop = editor.scrollTop
             assert(scrollTop > 0, 'The Markdown source must scroll before expansion')
-            document.querySelector<HTMLButtonElement>('.md-next-ai-selection')!.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }))
+            document.querySelector<HTMLButtonElement>('.md-next-ai-ask')!.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }))
             const instruction = document.querySelector<HTMLTextAreaElement>('.ai-test-instruction')
             assert(instruction, 'Markdown must render the AI workspace slot')
             instruction.focus()
@@ -227,7 +244,7 @@ export async function run(scenario: string) {
         const session = await mount('markdown', '# Header\n\nAlpha beta gamma\n')
         try {
             await selectMarkdownText('Alpha beta gamma', 6, 10)
-            document.querySelector<HTMLButtonElement>('.md-next-ai-selection')!.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }))
+            document.querySelector<HTMLButtonElement>('.md-next-ai-ask')!.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }))
             document.querySelector<HTMLTextAreaElement>('.ai-test-instruction')!.focus()
             session.suspended.value = true
             await settle()
@@ -235,7 +252,7 @@ export async function run(scenario: string) {
             if (scenario === 'markdown-source-change') await settle()
             session.suspended.value = false
             await settle()
-            const selectionButton = document.querySelector<HTMLButtonElement>('.md-next-ai-selection')!
+            const selectionButton = document.querySelector<HTMLButtonElement>('.md-next-ai-ask')!
             assert(selectionButton.disabled, 'Changed Markdown source must require explicit reselection')
             assert(document.querySelector('.md-next-ai-status')?.textContent?.includes('重新选择'), 'Changed Markdown must explain that the user must reselect')
             assert(session.requests.length === 1, 'A source change must not silently request full text')
@@ -269,8 +286,8 @@ export async function run(scenario: string) {
         const session = await mount(kind, 'Alpha beta gamma\n')
         try {
             const prefix = kind === 'text' ? '.text-next' : '.md-next'
-            const selectionButton = document.querySelector<HTMLButtonElement>(prefix + '-ai-selection')!
-            assert(selectionButton.disabled, 'An empty selection must not silently become the full document')
+            const selectionButton = document.querySelector<HTMLButtonElement>(prefix + '-ai-ask')!
+            assert(!selectionButton.disabled && session.requests.length === 0, 'An empty selection must offer the whole document without starting a task')
             if (kind === 'text') {
                 const textarea = document.querySelector<HTMLTextAreaElement>('.text-next-textarea')!
                 textarea.focus()
@@ -283,11 +300,13 @@ export async function run(scenario: string) {
             assert(!selectionButton.disabled, 'A nonempty source selection must enable AI')
             selectionButton.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 2 }))
             assert(session.requests.length === 0, 'A context-menu gesture must not open an AI task')
-            const documentButton = document.querySelector<HTMLButtonElement>(prefix + '-ai-document')!
-            documentButton.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 0 }))
-            assert(session.requests.length === 1 && session.requests[0]!.start === 0 && session.requests[0]!.end === session.requests[0]!.document.length, 'Keyboard activation must explicitly capture the full document once')
-            assert(session.requests[0]!.scope === 'document', 'The full document entry must explicitly retain its scope')
-            return { scenario, passed: true, noImplicitFullText: true, rightClickIgnored: true, keyboardActivation: true }
+            selectionButton.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 0 }))
+            assert(session.requests.length === 1 && session.requests[0]!.scope === 'selection' && session.requests[0]!.document.slice(session.requests[0]!.start, session.requests[0]!.end) === 'beta', 'Keyboard activation must preserve the selected source once')
+            await clearPointerSelection(kind)
+            selectionButton.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 0 }))
+            const fullText = session.requests[1]!
+            assert(Number(session.requests.length) === 2 && fullText.scope === 'document' && fullText.start === 0 && fullText.end === fullText.document.length, 'Explicit activation after clearing a selection must capture the full document once')
+            return { scenario, passed: true, scopeFollowsSelection: true, rightClickIgnored: true, keyboardActivation: true }
         } finally { await session.close() }
     }
     if (scenario === 'text-ai-scope' || scenario === 'markdown-ai-scope') {
@@ -305,8 +324,9 @@ export async function run(scenario: string) {
             } else {
                 await selectMarkdownText(source, 0, source.length)
             }
-            document.querySelector<HTMLButtonElement>(prefix + '-ai-selection')!.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }))
-            document.querySelector<HTMLButtonElement>(prefix + '-ai-document')!.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 0 }))
+            document.querySelector<HTMLButtonElement>(prefix + '-ai-ask')!.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }))
+            await clearPointerSelection(kind)
+            document.querySelector<HTMLButtonElement>(prefix + '-ai-ask')!.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 0 }))
             assert(session.requests.length === 2, 'Both explicit source choices must open their own AI context')
             const [selection, fullText] = session.requests as [AiRequest, AiRequest]
             assert(selection.document.slice(selection.start, selection.end) === source, 'The selected range must cover all visible source text')

@@ -12,7 +12,7 @@ import {
     safeAiError
 } from './providerNetwork'
 import { parseAiCatalogPage, type AiCatalogModel } from './providerCatalog'
-import { prepareGeneration, type GenerationModel, type PreparedGeneration } from './request'
+import { defaultReasoningEffortOptions, prepareGeneration, reasoningLevels, type GenerationModel, type PreparedGeneration, type ReasoningLevel } from './request'
 import { createDraftStream } from './draftStream'
 import { consumeChatStream } from './chatStream'
 import { createAiId } from './id'
@@ -32,7 +32,10 @@ export interface AiProviderModel {
     declaredContextLimit?: number
     declaredOutputLimit?: number
     maxOutputTokens: number
+    maxOutputTokensSource: 'default' | 'user'
     temperature: number
+    temperatureSupported: boolean
+    reasoningEffortOptions?: Partial<Record<ReasoningLevel, string>>
     test?: AiModelTestResult
 }
 export interface AiModelTestResult {
@@ -95,6 +98,23 @@ export const aiProviderPresets = Object.freeze([
 export const aiModelKey = (connectionId: string, modelId: string) =>
     JSON.stringify([connectionId, modelId])
 
+const DEFAULT_MAX_OUTPUT_TOKENS = 4096
+const REASONING_EFFORT_VALUE = /^[a-z][a-z0-9_-]{0,31}$/
+function sanitizeReasoningEffortOptions(value: unknown): Partial<Record<ReasoningLevel, string>> | undefined {
+    const result: Partial<Record<ReasoningLevel, string>> = { ...defaultReasoningEffortOptions }
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return result
+    for (const level of reasoningLevels) {
+        const mapped = (value as Record<string, unknown>)[level]
+        if (mapped === '') {
+            result[level] = defaultReasoningEffortOptions[level]
+            continue
+        }
+        if (typeof mapped === 'string' && REASONING_EFFORT_VALUE.test(mapped)) result[level] = mapped
+        else if (mapped === undefined || typeof mapped === 'string') result[level] = defaultReasoningEffortOptions[level]
+    }
+    return result
+}
+
 function newModel(id: string, manual = false): AiProviderModel {
     return {
         id,
@@ -105,8 +125,11 @@ function newModel(id: string, manual = false): AiProviderModel {
         available: 'ready',
         structuredOutput: 'prompt',
         capabilityBasis: 'unknown',
-        maxOutputTokens: 1024,
-        temperature: 0.7
+        maxOutputTokens: DEFAULT_MAX_OUTPUT_TOKENS,
+        maxOutputTokensSource: 'default',
+        temperature: 0.7,
+        temperatureSupported: true,
+        reasoningEffortOptions: { ...defaultReasoningEffortOptions }
     }
 }
 
@@ -114,6 +137,7 @@ export function createAiProviderStore(options: AiProviderStoreOptions) {
     const context = Object.freeze({ ...options.context })
     const bridge = options.desktop || createWebAiBridge(options.fetch)
     const connections = ref<AiProviderConnection[]>([])
+    const selectedConnectionId = ref('')
     const defaultModelKey = ref<string | null>(null)
     const revision = ref(0)
     const storageError = ref('')
@@ -124,7 +148,11 @@ export function createAiProviderStore(options: AiProviderStoreOptions) {
     const refreshes = new Map<string, { token: symbol; requestId: string }>()
     const tests = new Map<
         string,
-        { prepared: AiPreparedModelTest; consumed: boolean; controller: AbortController | null }
+        {
+            prepared: AiPreparedModelTest
+            consumed: boolean
+            controller: AbortController | null
+        }
     >()
     const submitted = new WeakSet<PreparedGeneration>()
     const initialization = initialize()
@@ -156,10 +184,16 @@ export function createAiProviderStore(options: AiProviderStoreOptions) {
                                 ? { contextLimit: model.contextLimit }
                                 : {}),
                             maxOutputTokens: model.maxOutputTokens,
-                            temperature: model.temperature
+                            maxOutputTokensSource: model.maxOutputTokensSource,
+                            temperature: model.temperature,
+                            temperatureSupported: model.temperatureSupported,
+                            ...(model.reasoningEffortOptions
+                                ? { reasoningEffortOptions: model.reasoningEffortOptions }
+                                : {})
                         }))
                     })),
-                    defaultModelKey: defaultModelKey.value
+                    defaultModelKey: defaultModelKey.value,
+                    selectedConnectionId: selectedConnectionId.value
                 })
             )
             storageError.value = ''
@@ -178,7 +212,11 @@ export function createAiProviderStore(options: AiProviderStoreOptions) {
             return
         }
         if (!saved || typeof saved !== 'object') return
-        const value = saved as { connections?: unknown; defaultModelKey?: unknown }
+        const value = saved as {
+            connections?: unknown
+            defaultModelKey?: unknown
+            selectedConnectionId?: unknown
+        }
         if (!Array.isArray(value.connections)) return
         for (const entry of value.connections.slice(0, 100)) {
             if (!entry || typeof entry !== 'object') continue
@@ -229,8 +267,19 @@ export function createAiProviderStore(options: AiProviderStoreOptions) {
                     Number.isSafeInteger(raw.maxOutputTokens) &&
                     raw.maxOutputTokens > 0 &&
                     raw.maxOutputTokens <= 1_000_000
-                )
-                    model.maxOutputTokens = raw.maxOutputTokens
+                ) {
+                    const source =
+                        raw.maxOutputTokensSource === 'default' ||
+                        raw.maxOutputTokensSource === 'user'
+                            ? raw.maxOutputTokensSource
+                            : undefined
+                    const legacyDefault = source === undefined && raw.maxOutputTokens === 1024
+                    model.maxOutputTokens =
+                        source === 'default' || legacyDefault
+                            ? DEFAULT_MAX_OUTPUT_TOKENS
+                            : raw.maxOutputTokens
+                    model.maxOutputTokensSource = source || (legacyDefault ? 'default' : 'user')
+                }
                 if (
                     typeof raw.temperature === 'number' &&
                     Number.isFinite(raw.temperature) &&
@@ -238,6 +287,8 @@ export function createAiProviderStore(options: AiProviderStoreOptions) {
                     raw.temperature <= 2
                 )
                     model.temperature = raw.temperature
+                model.temperatureSupported = raw.temperatureSupported !== false
+                model.reasoningEffortOptions = sanitizeReasoningEffortOptions(raw.reasoningEffortOptions)
                 models.push(model)
             }
             let credential: AiDesktopCredentialState
@@ -271,7 +322,27 @@ export function createAiProviderStore(options: AiProviderStoreOptions) {
             })
         }
         if (typeof value.defaultModelKey === 'string') defaultModelKey.value = value.defaultModelKey
+        const preferred =
+            connections.value.find((connection) =>
+                connection.models.some(
+                    (model) => aiModelKey(connection.id, model.id) === defaultModelKey.value
+                )
+            ) || connections.value[0]
+        selectedConnectionId.value =
+            typeof value.selectedConnectionId === 'string' &&
+            (value.selectedConnectionId === '' ||
+                connections.value.some(
+                    (connection) => connection.id === value.selectedConnectionId
+                ))
+                ? value.selectedConnectionId
+                : preferred?.id || ''
         revision.value++
+    }
+    function selectConnection(id: string) {
+        if (disposed || (id && !connections.value.some((connection) => connection.id === id)))
+            throw Error('invalid-request')
+        selectedConnectionId.value = id
+        persist()
     }
     function changed(connection: AiProviderConnection) {
         connection.version = ++nextVersion
@@ -337,10 +408,10 @@ export function createAiProviderStore(options: AiProviderStoreOptions) {
                     discovered.set(model.id, model)
                 }
                 if (!parsed.next) {
+                    const previousModels = new Map(connection.models.map((model) => [model.id, model]))
+                    const currentModels: AiProviderModel[] = []
                     for (const item of discovered.values()) {
-                        const previousModel = connection.models.find(
-                            (model) => model.id === item.id
-                        )
+                        const previousModel = previousModels.get(item.id)
                         const model = previousModel || newModel(item.id)
                         model.name = item.name
                         model.everListed = true
@@ -353,16 +424,25 @@ export function createAiProviderStore(options: AiProviderStoreOptions) {
                             model.contextLimit = item.contextLimit
                             model.contextLimitSource = item.contextLimit ? 'catalog' : undefined
                         }
-                        if (item.maxOutputTokens)
+                        if (model.maxOutputTokensSource === 'default') {
+                            model.maxOutputTokens = Math.min(
+                                DEFAULT_MAX_OUTPUT_TOKENS,
+                                item.maxOutputTokens || DEFAULT_MAX_OUTPUT_TOKENS
+                            )
+                        } else if (item.maxOutputTokens) {
                             model.maxOutputTokens = Math.min(
                                 model.maxOutputTokens,
                                 item.maxOutputTokens
                             )
-                        if (!previousModel) connection.models.push(model)
+                        }
+                        currentModels.push(model)
                     }
-                    for (const model of connection.models)
-                        if (model.everListed && !discovered.has(model.id))
-                            model.available = 'missing'
+                    for (const model of connection.models) {
+                        if (discovered.has(model.id)) continue
+                        if (model.everListed) model.available = 'missing'
+                        currentModels.push(model)
+                    }
+                    connection.models = currentModels
                     catalogEvidence.set(id, credentialRevision)
                     connection.catalogState = 'complete'
                     connection.lastError = ''
@@ -377,7 +457,7 @@ export function createAiProviderStore(options: AiProviderStoreOptions) {
             const safe = safeAiError(error)
             connection.lastError = safe.code
             connection.catalogState =
-                safe.code === 'unauthorized'
+                safe.code === 'unauthorized' || connection.catalogState === 'unauthorized'
                     ? 'unauthorized'
                     : catalogEvidence.get(id) === credentialRevision
                       ? 'unrefreshed'
@@ -443,6 +523,7 @@ export function createAiProviderStore(options: AiProviderStoreOptions) {
             name: input.name.trim() || new URL(target.baseUrl).hostname
         })
         if (!sameTarget) connections.value.push(connection)
+        selectedConnectionId.value = id
         changed(connection)
         await refreshModels(id)
         return id
@@ -465,13 +546,24 @@ export function createAiProviderStore(options: AiProviderStoreOptions) {
         )
             throw Error('invalid-request')
         const model = connection.models.find((item) => item.id === cleanId)
-        if (model) model.manual = true
-        else connection.models.push(newModel(cleanId, true))
+        if (model) {
+            model.manual = true
+            // Re-entering the exact ID is an explicit override of catalog removal.
+            // Keep the lack of current catalog evidence visible to the caller.
+            if (model.available === 'missing') model.available = 'unverified'
+        } else connection.models.push(newModel(cleanId, true))
         changed(connection)
     }
     function setEnabled(connectionId: string, modelId: string, enabled: boolean) {
         const { connection, model } = findModel(connectionId, modelId)
         model.enabled = enabled
+        changed(connection)
+    }
+    function setModelsEnabled(connectionId: string, modelIds: string[], enabled: boolean) {
+        const connection = connections.value.find((item) => item.id === connectionId)
+        if (!connection || disposed) throw Error('invalid-request')
+        const ids = new Set(modelIds)
+        for (const model of connection.models) if (ids.has(model.id)) model.enabled = enabled
         changed(connection)
     }
     function setDefaultModel(connectionId: string, modelId: string) {
@@ -483,7 +575,13 @@ export function createAiProviderStore(options: AiProviderStoreOptions) {
     function updateModel(
         connectionId: string,
         modelId: string,
-        input: { contextLimit?: number; maxOutputTokens?: number; temperature?: number }
+        input: {
+            contextLimit?: number
+            maxOutputTokens?: number
+            temperature?: number
+            reasoningEffortOptions?: Partial<Record<ReasoningLevel, string>>
+            temperatureSupported?: boolean
+        }
     ) {
         const { connection, model } = findModel(connectionId, modelId)
         if (
@@ -518,12 +616,32 @@ export function createAiProviderStore(options: AiProviderStoreOptions) {
             (!Number.isFinite(input.temperature) || input.temperature < 0 || input.temperature > 2)
         )
             throw Error('invalid-request')
+        if (input.reasoningEffortOptions !== undefined) {
+            if (
+                !input.reasoningEffortOptions ||
+                typeof input.reasoningEffortOptions !== 'object' ||
+                Object.entries(input.reasoningEffortOptions).some(
+                    ([level, effort]) =>
+                        !reasoningLevels.includes(level as ReasoningLevel) ||
+                        typeof effort !== 'string' ||
+                        !REASONING_EFFORT_VALUE.test(effort)
+                )
+            )
+                throw Error('invalid-request')
+        }
         if ('contextLimit' in input) {
             model.contextLimit = input.contextLimit
             model.contextLimitSource = input.contextLimit === undefined ? undefined : 'user'
         }
-        if (input.maxOutputTokens !== undefined) model.maxOutputTokens = input.maxOutputTokens
+        if (input.maxOutputTokens !== undefined) {
+            model.maxOutputTokens = input.maxOutputTokens
+            model.maxOutputTokensSource = 'user'
+        }
         if (input.temperature !== undefined) model.temperature = input.temperature
+        if (input.reasoningEffortOptions !== undefined)
+            model.reasoningEffortOptions = sanitizeReasoningEffortOptions(input.reasoningEffortOptions)
+        if (input.temperatureSupported !== undefined)
+            model.temperatureSupported = input.temperatureSupported
         changed(connection)
     }
     async function removeConnection(id: string) {
@@ -538,6 +656,7 @@ export function createAiProviderStore(options: AiProviderStoreOptions) {
         await bridge.removeConnection({ context, connectionId: id })
         if (disposed) return
         connections.value = connections.value.filter((item) => item.id !== id)
+        if (selectedConnectionId.value === id) selectedConnectionId.value = ''
         revision.value++
         persist()
     }
@@ -546,8 +665,7 @@ export function createAiProviderStore(options: AiProviderStoreOptions) {
         if (!connection.hasKey) return 'credentials-unavailable'
         if (connection.catalogState === 'unauthorized') return 'unauthorized'
         if (!model.enabled) return 'model-disabled'
-        if (model.available !== 'ready')
-            return model.available === 'missing' ? 'model-missing' : 'model-unverified'
+        if (model.available === 'missing') return 'model-missing'
         return ''
     }
     function generationModel(
@@ -568,9 +686,16 @@ export function createAiProviderStore(options: AiProviderStoreOptions) {
                 ? Math.min(model.maxOutputTokens, model.declaredOutputLimit)
                 : model.maxOutputTokens,
             temperature: model.temperature,
+            temperatureSupported: model.temperatureSupported,
+            ...(model.reasoningEffortOptions
+                ? { reasoningEffortOptions: { ...model.reasoningEffortOptions } }
+                : {}),
             ...(contextLimit ? { contextLimit } : {}),
             version: connection.version,
-            ...{ credentialRevision: connection.credentialRevision, sessionId: context.sessionId }
+            ...{
+                credentialRevision: connection.credentialRevision,
+                sessionId: context.sessionId
+            }
         }
     }
     function enabledModels() {
@@ -579,7 +704,7 @@ export function createAiProviderStore(options: AiProviderStoreOptions) {
                 .filter((model) => model.enabled)
                 .map((model) => ({
                     key: aiModelKey(connection.id, model.id),
-                    label: connection.name + ' / ' + model.id,
+                    label: connection.name + ' / ' + model.name,
                     model: modelReason(connection, model)
                         ? null
                         : generationModel(connection, model),
@@ -592,7 +717,15 @@ export function createAiProviderStore(options: AiProviderStoreOptions) {
     }
     function isCurrent(target: GenerationModel): boolean {
         const current = resolveModel(aiModelKey(target.connectionId, target.model))
-        return current !== null && JSON.stringify(current) === JSON.stringify(target)
+        if (!current) return false
+        const requestedEffort = target.reasoningEffort
+        const requestedLevel = target.reasoningLevel
+        const expected = {
+            ...current,
+            ...(requestedEffort ? { reasoningEffort: requestedEffort } : {}),
+            ...(requestedLevel ? { reasoningLevel: requestedLevel } : {})
+        }
+        return JSON.stringify(expected) === JSON.stringify(target)
     }
     function testCurrent(target: GenerationModel): boolean {
         const connection = connections.value.find((item) => item.id === target.connectionId)
@@ -601,7 +734,8 @@ export function createAiProviderStore(options: AiProviderStoreOptions) {
             !disposed &&
             Boolean(
                 connection?.hasKey &&
-                    model?.available === 'ready' &&
+                    model &&
+                    model.available !== 'missing' &&
                     connection.catalogState !== 'unauthorized' &&
                     JSON.stringify(generationModel(connection, model)) === JSON.stringify(target)
             )
@@ -784,21 +918,25 @@ export function createAiProviderStore(options: AiProviderStoreOptions) {
         for (const test of tests.values()) test.controller?.abort()
         tests.clear()
         connections.value = []
+        selectedConnectionId.value = ''
         defaultModelKey.value = null
         revision.value++
         void bridge.closeSession(context).catch(() => undefined)
     }
     return {
         connections,
+        selectedConnectionId,
         defaultModelKey,
         revision,
         storageError,
         ready,
         saveConnection,
+        selectConnection,
         removeConnection,
         refreshModels,
         addManualModel,
         setEnabled,
+        setModelsEnabled,
         setDefaultModel,
         updateModel,
         enabledModels,

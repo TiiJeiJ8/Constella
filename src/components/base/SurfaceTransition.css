@@ -1,0 +1,21 @@
+[data-surface-open],
+[data-surface-hidden] {
+    visibility: hidden !important;
+    pointer-events: none !important;
+}
+.surface-transition-shell {
+    position: fixed;
+    box-sizing: border-box;
+    overflow: hidden;
+    pointer-events: auto;
+    contain: layout paint;
+    will-change: left, top, width, height, border-radius;
+}
+.surface-transition-skin {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+}
+.surface-transition-symbol {
+    pointer-events: none;
+}

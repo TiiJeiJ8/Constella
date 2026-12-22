@@ -126,6 +126,18 @@
                         v-else
                         :config="getNodeShapeConfig(node)"
                     />
+                    <v-ellipse
+                        v-if="selectedNodeIds.has(node.id) && node.shape === 'ellipse'"
+                        :config="getLocalSelectionConfig(node)"
+                    />
+                    <v-line
+                        v-else-if="selectedNodeIds.has(node.id) && node.shape === 'diamond'"
+                        :config="getLocalSelectionConfig(node)"
+                    />
+                    <v-rect
+                        v-else-if="selectedNodeIds.has(node.id)"
+                        :config="getLocalSelectionConfig(node)"
+                    />
                     <!-- 内容由 NodeContentOverlay 在 HTML 层渲染 -->
                 </v-group>
                 
@@ -166,7 +178,20 @@
                 />
                 
                 <!-- Transformer 选中效果 -->
-                <v-transformer v-if="!props.isReadOnly" ref="transformerRef" />
+                <v-transformer v-if="!props.isReadOnly" ref="transformerRef"
+                    :config="{
+                        borderEnabled: selectedNodeIds.size <= 1 || isTransformingNode,
+                        borderStroke: selectedNodeIds.size > 1 ? '#8998bb' : '#667eea',
+                        borderDash: selectedNodeIds.size > 1 ? [5, 5] : [],
+                        anchorCornerRadius: selectedNodeIds.size > 1 ? 5 : 0,
+                        anchorStroke: selectedNodeIds.size > 1 ? '#7584ef' : 'rgb(0, 161, 255)',
+                        padding: selectedNodeIds.size > 1 ? multiSelectionPadding : 0,
+                        enabledAnchors: enabledTransformerAnchors,
+                        rotateEnabled: transformerRotationEnabled,
+                        shouldOverdrawWholeArea: false,
+                        ignoreStroke: true
+                    }"
+                />
             </v-layer>
             
             <!-- 远程光标层 -->
@@ -226,11 +251,13 @@ import { createCanvasEdgeRouter, edgePathBounds } from '@/utils/edgeRouting'
 import { getNodeShapeGeometry } from '@/utils/nodeShapes'
 import { createAdaptiveGridLines } from '@/utils/adaptiveCanvasGrid'
 import { resolveCanvasNodePaint } from '@/utils/canvasNodePaint'
+import { assistantEnabled } from '@/features/ai/preferences'
 import { DEFAULT_CANVAS_EDGE_COLOR } from '@/utils/canvasEdgeDefaults'
 import { createCanvasSecondaryGesture, createCanvasPrimaryClickTracker, createCanvasContextMenuGuard } from '@/utils/canvasSecondaryGesture'
 import { filterContextMenuActions, isContextMenuActionAllowed } from '@/utils/contextMenuPolicy'
 import { createCanvasHoverPreview, CANVAS_HOVER_PREVIEW_SCALE_THRESHOLD } from '@/composables/useCanvasHoverPreview'
 import { useUnifiedRafScheduler } from '@/composables/useCanvasStagePerformance'
+import { getUnoccludedTransformerAnchors } from './transformerAnchors'
 
 const { locale } = useI18n()
 
@@ -312,6 +339,13 @@ const cursorLayerRef = ref(null)
 const transformerRef = ref(null)
 const draggingNodeIds = ref(new Set())
 const isTransformingNode = ref(false)
+const multiSelectionPadding = 10
+const transformerAnchorNames = [
+    'top-left', 'top-center', 'top-right', 'middle-left',
+    'middle-right', 'bottom-left', 'bottom-center', 'bottom-right'
+]
+const enabledTransformerAnchors = ref([...transformerAnchorNames])
+const transformerRotationEnabled = ref(true)
 const frameScheduler = useUnifiedRafScheduler()
 const contextMenu = ref({
     open: false,
@@ -426,6 +460,19 @@ function getNodeShapeConfig(node) {
     return {
         ...base,
         cornerRadius: rect.cornerRadius ?? 8
+    }
+}
+
+function getLocalSelectionConfig(node) {
+    return {
+        ...getNodeShapeGeometry(node),
+        name: 'local-selection-outline',
+        stroke: '#7584ef',
+        strokeWidth: 2.5,
+        strokeScaleEnabled: false,
+        fillEnabled: false,
+        listening: false,
+        ...(node.shape === 'ellipse' || node.shape === 'diamond' ? {} : { cornerRadius: node.rectConfig?.cornerRadius ?? 8 })
     }
 }
 
@@ -1137,7 +1184,7 @@ function selectedObjects() {
 
 function selectionContextItems() {
     return filterContextMenuActions([
-        { id: 'ai-generate', label: contextMenuLabel('使用 AI 生成', 'Generate with AI'), disabled: selectedNodeIds.value.size === 0 },
+        ...(assistantEnabled.value ? [{ id: 'ai-generate', label: contextMenuLabel('使用 AI 生成', 'Generate with AI'), disabled: selectedNodeIds.value.size === 0 }] : []),
         { id: 'selection-copy', label: contextMenuLabel('复制所选对象', 'Copy selected objects') },
         { id: 'selection-duplicate', label: contextMenuLabel('重复所选对象', 'Duplicate selected objects') },
         { id: 'selection-delete', label: contextMenuLabel('删除所选对象', 'Delete selected objects'), danger: true, separatorBefore: true }
@@ -1153,7 +1200,7 @@ function nodeContextItems(node) {
     const hasMultiple = selectedIds.length > 1
     const items = [
         { id: 'node-open', label: contextMenuLabel('打开/编辑', 'Open / edit') },
-        { id: 'ai-generate', label: contextMenuLabel('使用 AI 生成', 'Generate with AI') },
+        ...(assistantEnabled.value ? [{ id: 'ai-generate', label: contextMenuLabel('使用 AI 生成', 'Generate with AI') }] : []),
         { id: 'node-copy', label: contextMenuLabel(hasMultiple ? '复制所选节点' : '复制节点', hasMultiple ? 'Copy selected nodes' : 'Copy node') },
     ]
     items.push(
@@ -1322,7 +1369,7 @@ function handleStageContextMenu(event) {
 function handleContextMenuSelect(action) {
     if (!isContextMenuActionAllowed(action, !props.isReadOnly)) return
     const target = contextMenu.value.target
-    if (action === 'ai-generate' && (target.kind === 'node' || target.kind === 'selection')) {
+    if (action === 'ai-generate' && assistantEnabled.value && (target.kind === 'node' || target.kind === 'selection')) {
         const nodeIds = target.nodeIds.length ? target.nodeIds : target.kind === 'node' ? [target.nodeId] : []
         if (nodeIds.length) emit('ai-generate', nodeIds)
         return
@@ -1679,6 +1726,7 @@ function emitSelection() {
 // 清除选中
 function clearSelection() {
     selectedNodeIds.value.clear()
+    enabledTransformerAnchors.value = [...transformerAnchorNames]
     if (transformerRef.value) {
         const transformer = transformerRef.value.getNode()
         transformer.nodes([])
@@ -1699,6 +1747,8 @@ function updateTransformer() {
     
     if (selectedNodeIds.value.size === 0) {
         transformer.nodes([])
+        enabledTransformerAnchors.value = [...transformerAnchorNames]
+        transformerRotationEnabled.value = true
         return
     }
     
@@ -1711,7 +1761,36 @@ function updateTransformer() {
         }
     })
     
+    transformer.padding(selectedShapes.length > 1 ? multiSelectionPadding : 0)
     transformer.nodes(selectedShapes)
+    transformer.forceUpdate()
+
+    if (selectedShapes.length <= 1) {
+        enabledTransformerAnchors.value = [...transformerAnchorNames]
+        transformerRotationEnabled.value = true
+    } else {
+        const unselectedNodeBounds = []
+        layer.find('.canvas-node').forEach(group => {
+            const nodeId = group.getAttr('nodeId')
+            const shape = group.findOne('.node-resize-shape')
+            if (nodeId && shape && !selectedNodeIds.value.has(nodeId)) {
+                unselectedNodeBounds.push(shape.getClientRect({ relativeTo: layer, skipShadow: true }))
+            }
+        })
+        const anchorBounds = []
+        transformer.find('._anchor').forEach(anchor => {
+            anchorBounds.push({
+                name: anchor.name().split(' ')[0],
+                ...anchor.getClientRect({ relativeTo: layer })
+            })
+        })
+        const visible = getUnoccludedTransformerAnchors(anchorBounds, unselectedNodeBounds)
+        enabledTransformerAnchors.value = transformerAnchorNames.filter(name => visible.includes(name))
+        transformerRotationEnabled.value = visible.includes('rotater')
+    }
+    transformer.enabledAnchors(enabledTransformerAnchors.value)
+    transformer.rotateEnabled(transformerRotationEnabled.value)
+    transformer.forceUpdate()
 }
 
 // 调整舞台大小
