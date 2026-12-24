@@ -147,6 +147,15 @@ async function run(index, warm) {
                 if (fcp) result.processToFirstContentfulPaintMs = d.origin + fcp.start - processEpoch
             }
             if (d?.interactive && Number(d.opacity) >= .99) { result.interactiveMs = performance.now() - processAt; result.commandToInteractiveMs = performance.now() - t; return true }
+            if (d?.startup?.marks?.interactive && !result.tutorialSkipped) {
+                // First launch can offer the canvas tutorial above the home controls.
+                result.tutorialSkipped = await evaluate(`(() => {
+                    const skip = document.querySelector('.dialog-overlay .cancel-btn')
+                    if (!['跳过', 'Skip'].includes(skip?.textContent.trim())) return false
+                    skip.click()
+                    return true
+                })()`)
+            }
             return false
         }, 'interactive home')
         const shot = await call('Page.captureScreenshot', { format: 'png' })
@@ -231,6 +240,14 @@ async function run(index, warm) {
             await evaluate('document.querySelector(".settings-btn").focus();document.querySelector(".settings-btn").click()')
             await until(() => evaluate('!!document.querySelector(".settings-dialog") || !!document.querySelector(".settings-panel")'), 'lazy settings')
             await check('lazy settings focuses its dialog', '!!document.activeElement.closest("[role=dialog]")')
+            await evaluate(`document.querySelector('[aria-controls="settings-section-appearance"]').click()`)
+            await until(() => evaluate('document.querySelectorAll(".startup-options canvas[data-animation]").length === 2'), 'startup previews')
+            await check('compact startup previews', 'Array.from(document.querySelectorAll(".startup-option")).every(option => option.clientWidth <= 160 && option.clientHeight <= 130)')
+            const currentAnimation = await evaluate('JSON.parse(localStorage.getItem("settings")).startupAnimation || "stars"')
+            await check('startup selection matches preference', `document.querySelector('input[name="startup-animation"]:checked').value === ${JSON.stringify(currentAnimation)}`)
+            const nextAnimation = currentAnimation === 'stars' ? 'cards' : 'stars'
+            await evaluate(`document.querySelector('input[name="startup-animation"][value="${nextAnimation}"]').click()`)
+            await until(() => evaluate(`JSON.parse(localStorage.getItem('settings')).startupAnimation === '${nextAnimation}'`), 'save startup animation')
             await call('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 })
             await call('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 })
             await wait(600)
@@ -243,6 +260,7 @@ async function run(index, warm) {
             await reloadRevealed('reload reveal')
             await check('renderer refresh does not replay or hold for intro', '!window.__CONSTELLA_STARTUP__.snapshot().intro && window.__CONSTELLA_STARTUP__.snapshot().marks.interactive-window.__CONSTELLA_STARTUP__.snapshot().marks.targetPresentable<500')
             await check('account stable across refresh', `JSON.parse(localStorage.getItem('settings')).userId===${JSON.stringify(originalId)}`)
+            await check('startup selection survives refresh', `JSON.parse(localStorage.getItem('settings')).startupAnimation === '${nextAnimation}'`)
             await evaluate(`localStorage.setItem('theme','dark');localStorage.setItem('locale','en-US')`)
             await call('Emulation.setDeviceMetricsOverride', { width: 390, height: 660, deviceScaleFactor: 1, mobile: false })
             await reloadRevealed('dark reload')

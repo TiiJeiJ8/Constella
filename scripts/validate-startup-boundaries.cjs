@@ -36,7 +36,8 @@ async function main() {
         checks.push('actual failed main document displays local retry page in the same window')
         const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8').replace('<script type="module" src="/src/main.ts"></script>', '<script>document.getElementById("app").innerHTML=\'<div class="home-view"><input class="server-input"></div>\'</script>')
         server = http.createServer((request, response) => {
-            if (request.url === '/startup.js' || request.url === '/desktop-window-chrome.js') { response.setHeader('Content-Type', 'text/javascript'); response.end(fs.readFileSync(path.join(root, 'public', request.url.slice(1)))) }
+            if (['/startup.js', '/startup-motion.js', '/desktop-window-chrome.js'].includes(request.url)) { response.setHeader('Content-Type', 'text/javascript'); response.end(fs.readFileSync(path.join(root, 'public', request.url.slice(1)))) }
+            else if (request.url === '/icon/favicon.png') { response.setHeader('Content-Type', 'image/png'); response.end(fs.readFileSync(path.join(root, 'public/icon/favicon.png'))) }
             else if (request.url === '/desktop-window-chrome.css') { response.setHeader('Content-Type', 'text/css'); response.end(fs.readFileSync(path.join(root, 'public/desktop-window-chrome.css'))) }
             else if (request.url === '/missing-entry.js') { response.statusCode = 404; response.end() }
             else { response.setHeader('Content-Type', 'text/html'); response.end(html) }
@@ -45,11 +46,14 @@ async function main() {
         void evaluate('document.querySelector("button").click()').catch(() => {})
         await until(() => evaluate('!!window.__CONSTELLA_STARTUP__?.snapshot().marks.shellVisible'), 'retried real main document startup shell')
         checks.push('local retry successfully reloads the original URL through the real preload bridge')
+        await until(() => evaluate('document.getElementById("startup-art").dataset.animation === "stars" && document.getElementById("startup-art").width > 0'), 'default stars animation')
+        checks.push('fresh profile displays the default stars artwork')
         await wait(15400)
         assert.equal(await evaluate('document.getElementById("startup-message").textContent.includes("稍久") && document.getElementById("app").inert && !document.getElementById("constella-startup").hidden'), true)
         checks.push('real 15-second slow-load hint remains visible and prevents premature input')
         await evaluate('window.__CONSTELLA_STARTUP__.targetReady("home")')
         await until(() => evaluate('document.getElementById("constella-startup").hidden'), 'slow-load handoff')
+        assert.equal(await evaluate('document.getElementById("startup-art").width'), 0)
         assert.equal(await evaluate('document.activeElement.classList.contains("server-input") && !document.getElementById("app").inert'), true)
         checks.push('late readiness reveals content and restores useful input focus')
         await call('Page.reload'); await until(() => evaluate('window.__CONSTELLA_STARTUP__ && !window.__CONSTELLA_STARTUP__.snapshot().intro'), 'refresh does not replay')

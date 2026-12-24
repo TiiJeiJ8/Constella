@@ -133,6 +133,8 @@ async function main() {
     log = fs.openSync(path.join(out, "runtime.log"), "a");
   const syntheticBridge = `(() => {
       localStorage.clear(); localStorage.setItem('locale','zh-CN'); localStorage.setItem('theme','light');
+      // A returning profile keeps the first-run tutorial out of the control hit tests.
+      localStorage.setItem('settings', '{}');
       const state = window.__windowChromeTest = { calls: [], maximized: false, begin: null };
       window.electron = {
         startupShellReady: () => new Promise(resolve => state.begin = resolve), reportStartupMilestone() {},

@@ -10,7 +10,7 @@
             <div v-for="(tool, index) in tools" :key="index" class="tool-control" :class="{ 'tool-relation-control': mode === 'mindmap' && tool.id === 'create-link' }">
                 <button
                     class="tool-btn"
-                    :class="{ active: activeTool === tool.id, disabled: tool.disabled }"
+                    :class="{ active: activeTool === tool.id, disabled: tool.disabled, suggested: suggestedTool === tool.id }"
                     :title="tool.label"
                     :disabled="tool.disabled"
                     @click="$emit('tool-change', tool.id)"
@@ -87,7 +87,8 @@ import { TOOL_ICONS } from './toolIcons'
 
 const { t } = useI18n()
 
-const { activeTool, canEdit, canUndo, canRedo, shortcuts, mode, relationKind } = defineProps({
+const { activeTool, canEdit, canUndo, canRedo, shortcuts, mode, relationKind, suggestedTool } = defineProps({
+    suggestedTool: String,
     activeTool: { type: String, default: 'select' },
     canEdit: { type: Boolean, default: true },
     canUndo: { type: Boolean, default: false },
@@ -221,6 +222,10 @@ const tools = computed(() => {
     background: transparent;
     color: var(--text-primary);
     transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+}
+.tool-btn.suggested {
+    box-shadow: inset 0 0 0 2px var(--color-primary);
+    color: var(--color-primary);
 }
 .tool-btn:hover {
     background: var(--bg-tertiary);

@@ -7,11 +7,13 @@ import { dirname } from 'path'
 import type { StartupMilestone } from '../src/types/startup'
 import { createBackendRuntime } from './backendRuntime'
 import { launchBackend } from './backendProcess'
+import { createJwtSecretManager } from './jwtSecret'
 import { createPluginResources, PLUGIN_RESOURCE_SCHEME, type PluginSource } from './pluginResources'
 import { createDesktopAiClient, registerDesktopAiHandlers } from './aiClient'
 import type { ElectronPdfExportPayload, ElectronPdfExportResult, PdfDocumentResourceResult } from '../src/types/pdfOutput'
 import { createPdfResourceWaitScript, PDF_RESOURCE_TIMEOUT_MS } from '../src/utils/pdfOutputLifecycle'
 import { spawn } from 'child_process'
+import { randomBytes } from 'node:crypto'
 import Bonjour, { Service } from 'bonjour-service'
 import {
     createReleaseUrl,
@@ -161,10 +163,20 @@ let quitting = false
 let stopped = false
 const startupProcessAt = performance.now()
 const startupMetrics: Record<string, number> = {}
+const developmentJwtSecret = randomBytes(48).toString('hex')
+const jwtSecretManager = createJwtSecretManager({
+    storagePath: path.join(app.getPath('userData'), 'jwt-key-v1.json'),
+    legacyConfigPath: path.join(app.getPath('userData'), 'config.local.yaml'),
+    safeStorage
+})
 
 const backend = createBackendRuntime({
     disabled: process.env.SKIP_BACKEND === 'true',
-    launch(generation, events) {
+    async prepareSecret() {
+        if (app.isPackaged) return jwtSecretManager.get()
+        return process.env.JWT_SECRET ?? developmentJwtSecret
+    },
+    launch(generation, events, jwtSecret) {
         const mode = app.isPackaged
             ? JSON.parse(fs.readFileSync(path.join(app.getAppPath(), 'package.json'), 'utf8')).constellaRuntime
             : 'dev'
@@ -172,7 +184,7 @@ const backend = createBackendRuntime({
             throw Object.assign(new Error('Missing runtime metadata'), { code: 'INVALID_RUNTIME' })
         }
         return launchBackend({ mode, version: app.getVersion(), userData: app.getPath('userData'),
-            developmentRoot: path.resolve(__dirname, '../../server') }, generation, events)
+            jwtSecret, developmentRoot: path.resolve(__dirname, '../../server') }, generation, events)
     },
     changed(status) {
         if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('backend-status-changed', status)
@@ -218,6 +230,29 @@ ipcMain.on('startup-milestone', (event, payload: { name?: StartupMilestone; rend
 ipcMain.handle('backend-status', event => { assertMainFrame(event); return backend.getStatus() })
 ipcMain.handle('backend-retry', async event => {
     assertMainFrame(event)
+    if (!quitting) await backend.retry()
+    return backend.getStatus()
+})
+ipcMain.handle('backend-reset-secret', async (event, locale: unknown) => {
+    assertMainFrame(event)
+    const status = backend.getStatus()
+    if (quitting || status.phase !== 'failed' || !status.code?.startsWith('JWT_')) return status
+    const english = locale === 'en-US'
+    const options = {
+        type: 'warning' as const,
+        buttons: english ? ['Reset key and restart', 'Cancel'] : ['重置密钥并重启', '取消'],
+        defaultId: 1,
+        cancelId: 1,
+        noLink: true,
+        title: english ? 'Reset the local service key?' : '重置本地服务密钥？',
+        message: english ? 'Every device connected to this local service will need to sign in again.' : '所有连接此本地服务的设备都需要重新登录。',
+        detail: english ? 'Account, room and canvas data will be kept.' : '账号、房间和画布数据会保留。'
+    }
+    const result = mainWindow && !mainWindow.isDestroyed()
+        ? await dialog.showMessageBox(mainWindow, options)
+        : await dialog.showMessageBox(options)
+    if (result.response !== 0) return status
+    await jwtSecretManager.reset()
     if (!quitting) await backend.retry()
     return backend.getStatus()
 })

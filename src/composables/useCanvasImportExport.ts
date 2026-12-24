@@ -128,7 +128,7 @@ export function useCanvasImportExport(options: UseCanvasImportExportOptions) {
     }
 
     async function loadSnapshots() {
-        if (!isRoomReady.value || isDisposed) return
+        if (!roomId || !isRoomReady.value || isDisposed) return
 
         const requestId = ++latestListRequest
         snapshotsLoading.value = true

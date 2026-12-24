@@ -1,22 +1,34 @@
 <template>
     <Teleport to="body">
-        <Transition name="overlay-fade">
+        <Transition name="overlay-fade" @after-leave="restoreFocus">
             <div v-if="modelValue" class="dialog-overlay" @click="handleOverlayClick">
                 <Transition name="dialog-scale">
-                    <div v-if="modelValue" class="dialog-container" @click.stop>
+                    <div
+                        v-if="modelValue"
+                        class="dialog-container"
+                        role="dialog"
+                        aria-modal="true"
+                        :aria-label="title"
+                        :aria-describedby="messageId"
+                        @keydown.esc.stop.prevent="handleCancel"
+                        @keydown.tab.prevent="cycleFocus"
+                        @click.stop
+                    >
                         <div class="dialog-header">
                             <h3 class="dialog-title">{{ title }}</h3>
                         </div>
 
                         <div class="dialog-content">
-                            <p class="dialog-message">{{ message }}</p>
+                            <p :id="messageId" class="dialog-message">{{ message }}</p>
                         </div>
 
                         <div class="dialog-actions">
-                            <button class="dialog-btn cancel-btn" @click="handleCancel">
+                            <button ref="cancelButton" type="button" class="dialog-btn cancel-btn" @click="handleCancel">
                                 {{ cancelText || t('common.cancel') }}
                             </button>
                             <button
+                                ref="confirmButton"
+                                type="button"
                                 class="dialog-btn confirm-btn"
                                 :class="{ danger: type === 'danger' }"
                                 @click="handleConfirm"
@@ -32,6 +44,7 @@
 </template>
 
 <script setup>
+import { ref, useId, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 const { t } = useI18n()
@@ -65,6 +78,26 @@ defineProps({
 })
 
 const emit = defineEmits(['update:modelValue', 'confirm', 'cancel'])
+const messageId = useId()
+const cancelButton = ref(null)
+const confirmButton = ref(null)
+let opener = null
+
+watch(cancelButton, button => {
+    if (!button) return
+    opener = document.activeElement
+    button.focus({ preventScroll: true })
+})
+
+function cycleFocus(event) {
+    const next = event.target === cancelButton.value ? confirmButton.value : cancelButton.value
+    next?.focus()
+}
+
+function restoreFocus() {
+    if (opener?.isConnected && document.activeElement === document.body) opener.focus({ preventScroll: true })
+    opener = null
+}
 
 function handleConfirm() {
     emit('confirm')

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, onUpdated, reactive, ref, shallowRef, triggerRef, useId, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { assistantEnabled } from '@/features/ai/preferences'
+import { assistantEnabled as assistantPreference } from '@/features/ai/preferences'
 import ContextMenu, { type ContextMenuItem } from '@/components/base/ContextMenu.vue'
 import {
   createCanvasContextMenuGuard,
@@ -39,6 +39,7 @@ import type {
 } from './types'
 
 interface Props {
+  showAiActions?: boolean
   nodes: MindmapGraphNode[]
   links: MindmapGraphLink[]
   activeTool: MindmapTool
@@ -89,6 +90,7 @@ type DragState =
 type ContextMenuTarget = { kind: 'node'; nodeId: MindmapNodeId } | { kind: 'canvas'; point: MindmapPoint }
 
 const props = withDefaults(defineProps<Props>(), {
+  showAiActions: true,
   initialSettings: () => ({}),
   groupColors: () => ({}),
   viewSettings: createDefaultMindmapViewSettings,
@@ -98,6 +100,7 @@ const props = withDefaults(defineProps<Props>(), {
   hoverPreviewEnabled: true,
 })
 
+const assistantEnabled = computed(() => props.showAiActions && assistantPreference.value)
 const emit = defineEmits<{
   (event: 'tool-change', tool: MindmapTool): void
   (event: 'relation-kind-change', kind: MindmapRelationKind): void

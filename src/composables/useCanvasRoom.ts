@@ -1,6 +1,6 @@
 import { computed, onMounted, onUnmounted, provide, ref, watch, type Ref } from 'vue'
 import { useYjs, type LocalCollaborationConflict, type RoomRealtimeEvent } from '@/composables/useYjs'
-import { useYjsNodes } from '@/composables/useYjsNodes'
+import { createYjsNode, useYjsNodes, type CanvasNode } from '@/composables/useYjsNodes'
 import { useYjsEdges } from '@/composables/useYjsEdges'
 import { useYjsChat } from '@/composables/useYjsChat'
 import { useAwareness } from '@/composables/useAwareness'
@@ -13,6 +13,7 @@ import { clearCanvasSession } from '@/utils/canvasSession'
 
 interface UseCanvasRoomOptions {
     roomId: string
+    tutorialNode?: CanvasNode
     t: (key: string, params?: Record<string, unknown>) => string
     toast: { success: (message: string) => void; error: (message: string) => void }
     bubbleContainerRef: Ref<{ addBubble?: (message: unknown) => void } | null>
@@ -119,7 +120,7 @@ function getUserName(t: (key: string) => string) {
 }
 
 export function useCanvasRoom(options: UseCanvasRoomOptions) {
-    const { roomId, t, toast, bubbleContainerRef, emitNavigate } = options
+    const { roomId, tutorialNode, t, toast, bubbleContainerRef, emitNavigate } = options
     const currentUserId = getUserId() || ''
 
     registerPlugins().catch(error => {
@@ -471,12 +472,12 @@ export function useCanvasRoom(options: UseCanvasRoomOptions) {
     }
 
     async function refreshRoomPermissions() {
-        if (!isRoomReady.value) return false
+        if (tutorialNode || !isRoomReady.value) return false
         return syncRoomState(false)
     }
 
     function handleExit() {
-        emitNavigate('rooms')
+        emitNavigate(tutorialNode ? 'home' : 'rooms')
     }
 
     function retryRoomLoad() {
@@ -536,6 +537,18 @@ export function useCanvasRoom(options: UseCanvasRoomOptions) {
     }
 
     onMounted(() => {
+        if (tutorialNode) {
+            // Seed the in-memory document before undo tracking starts. Only real
+            // rooms call connect(), which also opens their IndexedDB store.
+            yjs.doc.getMap('nodes').set(tutorialNode.id, createYjsNode(tutorialNode))
+            yjsEdges.initialize()
+            yjsNodes.initialize()
+            roomName.value = t('canvas.tutorial.title')
+            roomCapabilities.value = { ...EMPTY_CAPABILITIES, can_view: true, can_edit: true }
+            isRoomLoading.value = false
+            isRoomReady.value = true
+            return
+        }
         void initializeRoom()
         document.addEventListener('visibilitychange', handleVisibilityChange)
     })

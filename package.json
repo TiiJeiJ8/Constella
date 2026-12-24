@@ -21,6 +21,8 @@
     "prepare:server-runtime:utility": "node scripts/utility/build.cjs prepare",
     "build:electron:utility": "node scripts/utility/build.cjs candidate",
     "test:backend-runtime": "node --experimental-strip-types --test scripts/utility/backend.test.mjs",
+    "test:jwt-secret": "node --experimental-strip-types --test scripts/jwt-secret.test.mjs",
+    "test:jwt-secret-native": "node scripts/jwt-secret-native.cjs",
     "test:utility-packages": "node scripts/utility/build.cjs compare",
     "test:utility-upgrade": "node scripts/utility/build.cjs upgrade",
     "build:electron:utility:45": "node scripts/utility/build.cjs candidate45",

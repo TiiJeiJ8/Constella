@@ -8,6 +8,23 @@
     border-radius: 12px;
 }
 
+.local-backend-error {
+    display: grid;
+    gap: 10px;
+    max-width: 520px;
+    margin: 0 auto 18px;
+}
+
+.local-backend-error p {
+    margin: 6px 0 0;
+}
+
+.local-backend-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+}
+
 .control-buttons {
     position: fixed;
     top: 40px;

@@ -1173,7 +1173,7 @@ const panels = computed(() => [
               }
           ]
         : [])
-])
+].filter(panel => props.roomId || (panel.id !== 'assets' && panel.id !== 'history')))
 
 const edgeTypes = computed(() => [
     {

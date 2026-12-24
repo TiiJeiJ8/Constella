@@ -4,13 +4,16 @@ import { applyStoredTheme } from './theme'
 let initialized = false
 
 /** Startup must not depend on a hidden settings dialog mounting. */
-export function initializePreferences() {
-    if (initialized) return
+export function initializePreferences(): boolean {
+    if (initialized) return false
     initialized = true
     applyStoredTheme()
     try {
+        // Every launch persists these defaults, including versions before the tutorial.
+        const saved = localStorage.getItem('settings')
+        const firstLaunch = saved === null && !localStorage.getItem('serverUrl')
         let stored: Record<string, any> = {}
-        try { stored = JSON.parse(localStorage.getItem('settings') || '{}') }
+        try { stored = JSON.parse(saved || '{}') }
         catch { /* Repair malformed preferences using the same first-launch defaults. */ }
         const settings = stored && typeof stored === 'object' && !Array.isArray(stored) ? stored : {}
         const language = localStorage.getItem('locale') || settings.language || 'zh-CN'
@@ -31,7 +34,9 @@ export function initializePreferences() {
         if (Number.isFinite(width) && Number.isFinite(height) && width > 0 && height > 0) {
             void window.electron?.setWindowSize?.(width, height).catch(() => undefined)
         }
+        return firstLaunch
     } catch (error) {
         console.warn('[Preferences] Could not initialize persisted preferences:', error)
+        return false
     }
 }

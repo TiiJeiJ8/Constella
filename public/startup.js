@@ -1,4 +1,4 @@
-/* Intentionally independent of Vue, icons, webfonts and application modules. */
+/* The shell can start, reveal and recover without Vue or the optional artwork. */
 (function () {
   'use strict';
   var layer = document.getElementById('constella-startup');
@@ -6,8 +6,15 @@
   var message = document.getElementById('startup-message');
   var actions = document.getElementById('startup-actions');
   var word = document.getElementById('startup-word');
+  var art = document.getElementById('startup-art');
+  var animation = 'stars';
+  var stopArt, handoff;
   var english = false;
-  try { english = localStorage.getItem('locale') === 'en-US'; } catch (_) {}
+  try {
+    english = localStorage.getItem('locale') === 'en-US';
+    var settings = JSON.parse(localStorage.getItem('settings') || '{}');
+    if (settings?.startupAnimation === 'cards') animation = 'cards';
+  } catch (_) {}
   var reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
   var marks = {}, intro = false, target = '', failed = false, revealing = false, revealed = false;
   var eligibleKnown = false, retryAction, backAction;
@@ -22,22 +29,62 @@
     }
   }
   function text(zh, en) { return english ? en : zh; }
-  message.textContent = text('正在准备工作区…', 'Preparing your workspace…');
+  function drawArt(canvas, variant, options) {
+    var cancelled = false, dispose;
+    import('./startup-motion.js').then(function (motion) {
+      if (cancelled || (canvas === art && revealing)) return;
+      dispose = motion.draw(canvas, variant, options);
+      if (dispose) canvas.dataset.animation = variant;
+    }).catch(function () {
+      // A missing artwork chunk must not block startup or disable settings.
+      if (cancelled) return;
+      canvas.width = canvas.height = 0;
+      if (canvas === art) layer.classList.remove('startup-intro');
+    });
+    return function () {
+      cancelled = true;
+      dispose?.();
+      delete canvas.dataset.animation;
+    };
+  }
+  function moveToHomeTitle() {
+    var title = app.querySelector('.home-view .title');
+    if (!title || !word.animate || title.textContent !== word.textContent) return;
+    var from = word.getBoundingClientRect(), to = title.getBoundingClientRect();
+    if (!to.width || !to.height) return;
+    var dx = to.left + to.width / 2 - from.left - from.width / 2;
+    var dy = to.top + to.height / 2 - from.top - from.height / 2;
+    var style = getComputedStyle(title);
+    handoff = word.animate([{}, {
+      transform: 'translate(' + dx + 'px, ' + dy + 'px)',
+      fontSize: style.fontSize, fontWeight: style.fontWeight, fontFamily: style.fontFamily,
+      letterSpacing: style.letterSpacing, color: style.color
+    }], { delay: 50, duration: 620, easing: 'ease-in-out', fill: 'forwards' });
+    layer.classList.add('startup-home');
+  }
+  function stopIntro() {
+    stopArt?.();
+    handoff?.cancel();
+    stopArt = handoff = undefined;
+    layer.classList.remove('startup-intro', 'startup-home', 'startup-leaving');
+  }
   function finish() {
-    if (revealed || failed || !target || !eligibleKnown || marks.shellVisible == null) return;
+    if (revealed || revealing || failed || !target || !eligibleKnown || marks.shellVisible == null) return;
     var minimum = intro && !reduced ? 2000 : 0;
     var remaining = minimum - (performance.now() - marks.shellVisible);
     clearTimeout(timer);
     if (remaining > 0) { timer = setTimeout(finish, remaining); return; }
-    if (revealing) return;
     revealing = true;
     mark('animationFinished');
-    layer.style.transitionDuration = reduced ? '0ms' : intro ? '800ms' : '160ms';
+    if (intro && !reduced && target === 'home') {
+      try { moveToHomeTitle(); } catch (_) { /* Fall back to the layer fade. */ }
+    }
     layer.classList.add('startup-leaving');
     clearTimeout(slowTimer);
     timer = setTimeout(function () {
       if (failed) return;
       layer.hidden = true;
+      stopIntro();
       app.inert = false;
       revealed = true;
       mark('interactive');
@@ -60,11 +107,14 @@
   function visible() {
     if (!eligibleKnown || document.visibilityState !== 'visible' || marks.shellVisible != null) return;
     requestAnimationFrame(function () {
-      if (document.visibilityState !== 'visible') return;
+      if (document.visibilityState !== 'visible' || marks.shellVisible != null) return;
       mark('shellVisible');
-      layer.classList.toggle('startup-intro', intro);
       layer.classList.add('startup-visible');
       if (intro) mark('animationStarted');
+      if (intro && !reduced) {
+        layer.classList.add('startup-intro');
+        stopArt = drawArt(art, animation, { startTime: marks.shellVisible });
+      }
       slowTimer = setTimeout(function () {
         if (!revealed && !failed) message.textContent = text('启动比平时稍久，仍在准备中…', 'Startup is taking longer than usual…');
       }, 15000);
@@ -72,11 +122,16 @@
     });
   }
   window.__CONSTELLA_STARTUP__ = {
+    previewAnimation: function (canvas, variant, play) {
+      var animate = play && !matchMedia('(prefers-reduced-motion: reduce)').matches;
+      return drawArt(canvas, variant, { preview: true, animate: animate });
+    },
     targetReady: function (name) { target = name; failed = false; mark('targetPresentable'); finish(); },
     fail: function (_error, retry, back) {
       failed = true; revealing = false; revealed = false; intro = false; clearTimeout(timer); clearTimeout(slowTimer);
       document.addEventListener('focusin', holdFocus, true);
-      layer.hidden = false; layer.classList.remove('startup-leaving');
+      stopIntro();
+      layer.hidden = false; layer.classList.add('startup-visible');
       app.inert = true;
       message.textContent = text('工作区未能加载。可以重试或返回首页。', 'The workspace could not load. Retry or return home.');
       retryAction = retry || function () { location.reload(); };
@@ -109,18 +164,18 @@
   document.getElementById('startup-back').textContent = text('返回首页', 'Return home');
   document.getElementById('startup-retry').onclick = function () {
     actions.hidden = true; failed = false; intro = false; target = '';
-    layer.classList.remove('startup-intro');
-    message.textContent = text('正在准备工作区…', 'Preparing your workspace…');
+    message.textContent = '';
     retryAction();
   };
   document.getElementById('startup-back').onclick = function () {
     actions.hidden = true; failed = false; intro = false; target = '';
-    layer.classList.remove('startup-intro'); if (backAction) backAction();
+    message.textContent = '';
+    if (backAction) backAction();
   };
   var bridge = window.electron;
   document.addEventListener('visibilitychange', visible);
   function begin(eligible) {
-    intro = eligible; eligibleKnown = true;
+    intro = eligible && !failed; eligibleKnown = true;
     word.setAttribute('aria-label', intro ? 'Constella' : text('正在加载 Constella', 'Loading Constella'));
     visible();
   }

@@ -46,6 +46,7 @@
             >
         </div>
         <button
+            v-if="showChat"
             type="button"
             class="canvas-room-chat"
             :aria-expanded="chatOpen"
@@ -79,6 +80,7 @@ const props = defineProps({
     selectedCount: { type: Number, default: 0 },
     unreadCount: { type: Number, default: 0 },
     chatOpen: { type: Boolean, default: false },
+    showChat: { type: Boolean, default: true },
 });
 defineEmits(['toggleChat', 'zoom-in', 'zoom-out', 'fit-view']);
 const positionLabel = computed(

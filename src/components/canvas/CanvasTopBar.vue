@@ -1,18 +1,18 @@
 ﻿<template>
     <div class="canvas-topbar">
         <div class="topbar-section topbar-left">
-            <button class="circular-btn exit-btn" :title="t('canvas.topBar.exitRoom')" @click="$emit('exit')">
+            <button class="circular-btn exit-btn" :title="t(tutorial ? 'canvas.tutorial.exit' : 'canvas.topBar.exitRoom')" @click="$emit('exit')">
                 <svg class="btn-icon" viewBox="0 0 24 24" aria-hidden="true">
                     <path d="M10.25 6.75L5 12l5.25 5.25" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.9" />
                     <path d="M19 12H5.5" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.9" />
                 </svg>
             </button>
 
-            <div class="room-info-card">
+            <div class="room-info-card" :class="{ 'tutorial-info': tutorial }">
                 <div class="room-title-row">
                     <h1 class="room-title">{{ roomName }}</h1>
                     <span v-if="roleBadgeLabel" class="role-badge" :class="roleBadgeClass">{{ roleBadgeLabel }}</span>
-                    <button class="permission-trigger" :title="permissionTooltip" type="button">
+                    <button v-if="!tutorial" class="permission-trigger" :title="permissionTooltip" type="button">
                         <svg class="permission-icon" viewBox="0 0 24 24" aria-hidden="true">
                             <circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.8" />
                             <path d="M12 10v6" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.8" />
@@ -22,7 +22,8 @@
                 </div>
 
                 <div class="room-meta-row">
-                    <div class="sync-status" :class="connectionStatus" role="status">
+                    <span v-if="tutorial" class="tutorial-notice">{{ t('canvas.tutorial.temporary') }}</span>
+                    <div v-else class="sync-status" :class="connectionStatus" role="status">
                         <span class="status-dot"></span>
                         <span class="status-text">{{ t(`canvas.statusBar.${connectionStatus}`) }}</span>
                     </div>
@@ -44,10 +45,10 @@
                     @click="$emit('workspace-mode-change', 'mindmap')"
                 >{{ t('mindmap.modeMindmap') }}</button>
             </div>
-                <TodoPanel :members="currentUsers" :room-id="roomId" />
+            <TodoPanel v-if="!tutorial" :members="currentUsers" :room-id="roomId" />
         </div>
 
-        <div class="topbar-section topbar-right">
+        <div v-if="!tutorial" class="topbar-section topbar-right">
             <div class="menu-group">
                 <Transition name="slide-fade">
                     <div v-if="isMenuExpanded" class="menu-buttons">
@@ -170,6 +171,7 @@ const { t, locale } = useI18n()
 
 const props = defineProps({
     roomId: { type: String, required: true },
+    tutorial: Boolean,
     roomName: { type: String, default: 'Untitled Room' },
     roomRole: { type: String, default: '' },
     isSyncing: { type: Boolean, default: false },
@@ -491,6 +493,14 @@ onUnmounted(() => {
 }
 .room-info-card:hover {
     box-shadow: var(--shadow-md);
+}
+.room-info-card.tutorial-info {
+    min-width: 0;
+    max-width: none;
+}
+.tutorial-notice {
+    font-size: 11px;
+    color: var(--text-secondary);
 }
 .room-title-row {
     display: flex;

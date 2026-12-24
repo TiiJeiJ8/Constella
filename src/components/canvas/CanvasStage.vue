@@ -251,7 +251,7 @@ import { createCanvasEdgeRouter, edgePathBounds } from '@/utils/edgeRouting'
 import { getNodeShapeGeometry } from '@/utils/nodeShapes'
 import { createAdaptiveGridLines } from '@/utils/adaptiveCanvasGrid'
 import { resolveCanvasNodePaint } from '@/utils/canvasNodePaint'
-import { assistantEnabled } from '@/features/ai/preferences'
+import { assistantEnabled as assistantPreference } from '@/features/ai/preferences'
 import { DEFAULT_CANVAS_EDGE_COLOR } from '@/utils/canvasEdgeDefaults'
 import { createCanvasSecondaryGesture, createCanvasPrimaryClickTracker, createCanvasContextMenuGuard } from '@/utils/canvasSecondaryGesture'
 import { filterContextMenuActions, isContextMenuActionAllowed } from '@/utils/contextMenuPolicy'
@@ -262,6 +262,7 @@ import { getUnoccludedTransformerAnchors } from './transformerAnchors'
 const { locale } = useI18n()
 
 const props = defineProps({
+    showAiActions: { type: Boolean, default: true },
     initialViewport: {
         type: Object,
         default: () => ({ x: 0, y: 0, scale: 1 })
@@ -331,6 +332,7 @@ const props = defineProps({
 const emit = defineEmits(['zoom-change', 'position-change', 'node-select', 'node-update', 'node-delete', 'node-create', 'node-dblclick', 'ai-generate', 'nodes-copy', 'nodes-duplicate', 'objects-copy', 'objects-duplicate', 'objects-delete', 'canvas-paste', 'cursor-move', 'cursor-leave', 'undo', 'redo', 'stage-transform', 'edge-select', 'edge-create', 'edge-delete', 'edge-dblclick', 'render-stats', 'hover-preview-change'])
 
 // Refs
+const assistantEnabled = computed(() => props.showAiActions && assistantPreference.value)
 const containerRef = ref(null)
 const stageRef = ref(null)
 const gridLayerRef = ref(null)

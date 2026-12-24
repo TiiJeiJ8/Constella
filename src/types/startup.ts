@@ -17,6 +17,7 @@ export interface BackendStatus {
 export type StartupMilestone = 'shellVisible' | 'animationStarted' | 'animationFinished' | 'targetPresentable' | 'interactive'
 
 export interface StartupController {
+    previewAnimation(canvas: HTMLCanvasElement, variant: 'stars' | 'cards', play: boolean): () => void
     targetReady(target: string): void
     fail(error: unknown, retry?: () => void, back?: () => void): void
     snapshot(): { marks: Partial<Record<StartupMilestone, number>>; intro: boolean; target: string; error: boolean }

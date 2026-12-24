@@ -30,19 +30,21 @@ Compare the Hash field with the SHA-256 value for that filename. The letters can
 ## 3. Accounts and rooms
 
 1. Register on the selected server and sign in with your username and password. Each server has its own accounts and rooms. Check that everyone has selected the same server.
-2. Create a room or join a public room from the list. To join a private room, ask the owner for a valid single-use code and choose **Join With Invite Code**. You can mark frequently used rooms as favorites. [Browse rooms](../IMG/roompage.jpg) · [Create a room](../IMG/createroom.jpg)
+2. Create a room or join a public room from the list. To join a private room, ask the owner for a valid single-use code and choose **Join With Invite Code**. You can mark frequently used rooms as favorites. [Browse rooms](../IMG/en/roompage.jpg) · [Create a room](../IMG/en/createroom.jpg)
 3. Owners manage visibility, member access and invitations in room settings. Editors can change content and links. Viewers can navigate, zoom, copy and open read-only content. Open chat from the bottom bar to discuss the work.
 
 <a id="workspace"></a>
 
 ## 4. Work together in Canvas and Graph
 
-### 4.1 Start with two notes
+### 4.1 Create, edit and connect nodes
 
-1. On the canvas, press the default shortcut <kbd>N</kbd> and click an empty spot to place a node. Double-click a Text or Markdown node to edit it. Create one note called “Lakeside notes” and another called “Sound map”.
-2. Press <kbd>E</kbd>, click the notes in sequence and give the link a label such as “Record along the way”. With the selection tool, right-drag to pan and use the wheel to zoom. Zoom out and hover over a node to preview it. [See the shared canvas](../IMG/canvas_demo.jpg)
-3. Switch to Graph in the top bar and hover at any zoom level. Graph layout is local to your device. The room shares nodes, content and links. When teammates use the same view, Canvas shows their cursors and Graph marks the nodes they are looking at. [See the same room in Graph](../IMG/graph_demo.jpg)
-4. Import a `.md` or `.txt` file in the Markdown editor. Drop images into the editor or Assets panel to upload them. Double-click an image node to see the original. Both Text and Markdown support PDF export. [See the editor](../IMG/editorwindow.jpg)
+The first time you open the app, choose **Start tutorial** or **Skip**. You can open **Settings → General → Canvas tutorial** anytime to practice creating, editing and connecting nodes. Your practice canvas stays on this device and clears when you exit.
+
+1. Press the default shortcut <kbd>N</kbd> and click an empty spot on the canvas to place a node. Double-click a Text or Markdown node to edit it.
+2. Press <kbd>E</kbd> and click two nodes in sequence to connect them. You can add a label to the connection. With the selection tool, right-drag to pan and use the wheel to zoom. Zoom out and hover over a node to preview it. [See the shared canvas](../IMG/en/canvas_demo.jpg)
+3. Switch to Graph in the top bar and hover at any zoom level. Graph layout is local to your device. The room shares nodes, content and links. When teammates use the same view, Canvas shows their cursors and Graph marks the nodes they are looking at. [See the same room in Graph](../IMG/en/graph_demo.jpg)
+4. Import a `.md` or `.txt` file in the Markdown editor. Drop images into the editor or Assets panel to upload them. Double-click an image node to see the original. Both Text and Markdown support PDF export. [See the editor](../IMG/en/editorwindow.jpg)
 
 ### 4.2 Snapshots and offline edits
 
@@ -60,17 +62,17 @@ Upgrade both client and server to 1.5.0. Sign in, let the client verify the serv
 
 1. Open **Settings → AI providers** and choose **Add connection**. Enter a connection name, Base URL, model list endpoint and API key. Presets help fill in addresses. Check supported models and pricing with your provider.
 2. For a compatible API, enter the base address. Constella appends `/models` and `/chat/completions`. Remote endpoints require HTTPS. HTTP works only for `localhost`, `127.0.0.1` and `[::1]` on this device. In a browser, the provider must also allow cross-origin requests from your site (CORS).
-3. Check the destination and choose **Save and fetch models**. This only queries the model catalog. Enable a text model and star it to set your default. If the provider cannot list models, enter the exact model ID manually and enable it. [See provider settings](../IMG/ai_providers.jpg)
+3. Check the destination and choose **Save and fetch models**. This only queries the model catalog. Enable a text model and star it to set your default. If the provider cannot list models, enter the exact model ID manually and enable it. [See provider settings](../IMG/en/ai_providers.jpg)
 4. You can test text generation from the model menu. **Both test generations and regular requests can incur charges.** The browser keeps your key in page memory, so enter it again after refreshing. On desktop you can opt into secure storage on this device. Check the connection card to see whether the key was saved.
 
-#### Turn notes into a plan
+#### Reference nodes and review responses
 
 1. Open the assistant in the lower-right corner or from a node’s context menu. Ask a question directly or select Text or Markdown nodes with content. Type `@` to reference a node from this room or `/` to choose a template.
 2. For a single passage, select it in the editor and choose **Ask assistant**. With an empty selection the assistant uses the entire node. If edits invalidate an earlier selection, select the passage again or explicitly choose the full text.
-3. Open **View sources** and remove anything you want to leave out of this turn. Choose a model and try “Turn these notes into a plan for a morning field trip. Finish with three things worth bringing back.” Press <kbd>Enter</kbd> to send or <kbd>Shift</kbd> + <kbd>Enter</kbd> for a new line. Ask a follow-up or choose **Stop** to interrupt the stream.
-4. Review each answer. Copy it, edit it or choose **Create node**. To attach the plan to “Lakeside notes”, choose **Create child**, select that note from the available sources and confirm with **Create child node**.
+3. Open **View sources** and remove any material you want to leave out of this turn. Choose a model and enter your question. Press <kbd>Enter</kbd> to send or <kbd>Shift</kbd> + <kbd>Enter</kbd> for a new line. Ask a follow-up or choose **Stop** to interrupt the stream.
+4. Review the response, then copy it, edit it or choose **Create node**. To create a child node, choose **Create child**, select a parent from the available sources and confirm with **Create child node**.
 
-[![Turning six notes into a field trip plan](../IMG/ai-workflow.jpg)](../IMG/ai_assistant.jpg)
+[![Referencing canvas nodes, reviewing a response and choosing a parent node](../IMG/en/ai-workflow.jpg)](../IMG/en/ai_assistant.jpg)
 
 *The demo uses a local mock provider. Click the image for the full interface.*
 
@@ -249,6 +251,6 @@ With the selection tool, hold and drag the right mouse button to pan the canvas.
 Room snapshots restore nodes and links. A full service restore also needs accounts, collaboration data, uploads and configuration. If you use a team server, ask its administrator to perform the backup.
 
 1. Wait for rooms to sync. Quit the desktop app that runs the local server or stop the self-hosted service. For Docker, run `docker compose stop core` in the Compose directory.
-2. During the same downtime, back up the SQLite database, the Yjs LevelDB directory, `uploads/`, configuration and the active JWT secret together. For desktop, save `backend/` and `config.local.yaml` in the user data directory. The default on Windows is `%APPDATA%/Constella/`. The installation folder holds the application files.
+2. During the same downtime, back up the SQLite database, the Yjs LevelDB directory, `uploads/`, configuration and the active JWT secret together. For desktop, save `backend/` and `jwt-key-v1.json` (encrypted with Windows DPAPI via Electron `safeStorage`) in the user data directory, along with any legacy `config.local.yaml` before upgrading. On first launch after upgrading, the app migrates and clears the legacy plaintext key. The default location on Windows is `%APPDATA%/Constella/`. The installation folder holds the application files.
 3. Keep the original database when upgrading or moving the same service. On first start, 1.5.0 creates the `service_identity` table automatically. The client uses that identity to associate personal AI settings with the service. To turn a database copy into an independent service, rotate the identity on the copy only. [Server upgrade guide](https://github.com/TiiJeiJ8/Constella_CORE/blob/master/README-en.md#upgrading-and-compatibility)
 4. To restore, stop the service, restore the entire set of data and configuration, then restart. Sign in and check your rooms, nodes, images and live sync.

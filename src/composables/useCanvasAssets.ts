@@ -350,6 +350,7 @@ export function useCanvasAssets(options: UseCanvasAssetsOptions) {
     }
 
     onMounted(() => {
+        if (!roomId) return
         loadRoomAssets()
         assetsRefreshInterval = setInterval(() => {
             loadRoomAssets()

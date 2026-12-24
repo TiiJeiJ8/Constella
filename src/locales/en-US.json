@@ -21,6 +21,12 @@
         "unknown": "Connection failed, please try again later"
       }
     },
+    "localBackend": {
+      "failed": "Unable to read or save the local service key",
+      "detail": "Check the Windows credential service or retry reading the key. Resetting the key requires all devices to sign in again. Accounts, rooms and canvas data will be kept.",
+      "retry": "Retry",
+      "reset": "Reset key"
+    },
     "footer": {
       "github": "GitHub",
       "info": "About"
@@ -260,6 +266,24 @@
     }
   },
   "canvas": {
+    "tutorial": {
+      "promptTitle": "Try the canvas tutorial?",
+      "promptMessage": "Practice creating, editing and connecting nodes on this device. You can also start later from Settings → General → Canvas tutorial.",
+      "skip": "Skip",
+      "start": "Start tutorial",
+      "title": "Group discussion",
+      "topic": "Friday activity\n\nWhat should we do?",
+      "temporary": "Practice clears on exit",
+      "exit": "Exit tutorial",
+      "create": "Select Create Node{key} on the left.",
+      "place": "Click an empty spot on the canvas.",
+      "edit": "Double-click the new node and enter an idea, like a picnic in the park.",
+      "connect": "Select Create Edge{key} on the left.",
+      "link": "Click the topic, then your idea.",
+      "resume": "Select Canvas at the top to continue.",
+      "done": "Connected! Select Graph to see them there.",
+      "graph": "Tutorial complete! You can replay it anytime from Settings → General → Canvas tutorial."
+    },
     "loading": "Loading canvas...",
     "loadError": "Failed to load canvas",
     "roomUnavailable": "This room no longer exists or is unavailable. For local development, check that the server uses its persistent SQLite database, then return to the room list.",
@@ -789,11 +813,16 @@
     },
     "general": {
       "title": "General Settings",
+      "tutorial": "Canvas tutorial",
       "language": "Language"
     },
     "appearance": {
       "title": "Appearance Settings",
       "theme": "Theme",
+      "startupAnimation": "Startup animation",
+      "stars": "Starlit C",
+      "cards": "Connected cards",
+      "startupAnimationHint": "Your choice is saved automatically and plays on the next launch.",
       "performancePanel": "Show performance panel (dev mode)",
       "markdownLodThreshold": "Markdown LOD Threshold",
       "markdownLodThresholdHint": "When zoom scale is below this value, Markdown falls back to plain text preview to reduce rendering cost."

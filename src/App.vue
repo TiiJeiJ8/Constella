@@ -1,7 +1,7 @@
 <template>
     <WindowControls />
     <Transition name="slide" mode="out-in">
-        <component v-if="activeView" :is="activeView" :key="activeViewKey" :subview="currentView" :room-id="currentRoomId" @navigate="handleNavigate" @vue:mounted="handleViewMounted" />
+        <component v-if="activeView" :is="activeView" :key="activeViewKey" :subview="currentView" :room-id="currentView === 'tutorial' ? '' : currentRoomId" @navigate="handleNavigate" @vue:mounted="handleViewMounted" />
         <div v-else class="view-loading">
             <AsyncContentState :error="viewError" :back="true" @retry="retryCurrentView" @back="handleNavigate('home')" />
         </div>
@@ -15,8 +15,16 @@
     />
     <ToastManager ref="toastManagerRef" />
     <AiTaskNotices @open="openAiRoomTask" />
+    <ConfirmDialog
+        v-model="showTutorialPrompt"
+        :title="t('canvas.tutorial.promptTitle')"
+        :message="t('canvas.tutorial.promptMessage')"
+        :cancel-text="t('canvas.tutorial.skip')"
+        :confirm-text="t('canvas.tutorial.start')"
+        @confirm="startCanvasTutorial"
+    />
     <UpdateNotice
-        :model-value="Boolean(updateNotice)"
+        :model-value="Boolean(updateNotice) && !showTutorialPrompt && currentView !== 'tutorial'"
         :update="updateNotice || emptyUpdateNotice"
         :locale="currentLocale"
         :opener="updateNoticeOpener"
@@ -26,11 +34,12 @@
 </template>
 
 <script setup>
-import { computed, ref, shallowRef, markRaw, watch, nextTick, onMounted, onUnmounted } from 'vue'
+import { computed, ref, shallowRef, markRaw, watch, nextTick, onMounted, onUnmounted, provide } from 'vue'
 import { useI18n } from 'vue-i18n'
 import HomeView from './views/HomeView.vue'
 import Toast from './components/base/Toast.vue'
 import ToastManager from './components/base/ToastManager.vue'
+import ConfirmDialog from './components/base/ConfirmDialog.vue'
 import UpdateNotice from './components/base/UpdateNotice.vue'
 import { setToastInstance } from './utils/useToast'
 import { apiService } from './services/api'
@@ -49,13 +58,14 @@ import {
 import { consumeLazyModuleRetryView, requestLazyModuleReload } from './utils/lazyModuleRetry'
 import AiTaskNotices from './features/ai/AiTaskNotices.vue'
 
+const props = defineProps({ firstLaunch: Boolean })
 const currentView = ref('home')
 const currentRoomId = ref('')
 function openAiRoomTask(roomId, taskId) {
     handleNavigate('canvas', { roomId })
     nextTick(() => window.dispatchEvent(new CustomEvent('constella-open-ai-task', { detail: { roomId, taskId } })))
 }
-const supportedViews = ['home', 'login', 'rooms', 'recent', 'favorites', 'canvas', 'about']
+const supportedViews = ['home', 'login', 'rooms', 'recent', 'favorites', 'canvas', 'tutorial', 'about']
 const workspaceViews = new Set(['rooms', 'recent', 'favorites'])
 const isWorkspaceView = view => workspaceViews.has(view)
 const activeViewKey = computed(() => {
@@ -75,8 +85,17 @@ if (getAccessToken() && getUserId()) {
         currentView.value = 'canvas'
     }
 }
+let tutorialOrigin = currentView.value
 const retriedView = consumeLazyModuleRetryView()
 if (retriedView && supportedViews.includes(retriedView)) currentView.value = retriedView
+
+const showTutorialPrompt = ref(false)
+function startCanvasTutorial() {
+    if (currentView.value === 'tutorial') return
+    tutorialOrigin = currentView.value
+    handleNavigate('tutorial')
+}
+provide('startCanvasTutorial', startCanvasTutorial)
 
 const showToast = ref(false)
 const toastMessage = ref('')
@@ -84,7 +103,7 @@ const toastType = ref('info')
 const toastManagerRef = ref(null)
 const updateNotice = ref(null)
 const updateNoticeOpener = ref(null)
-const { locale } = useI18n()
+const { t, locale } = useI18n()
 const currentLocale = computed(() => locale.value === 'en-US' ? 'en-US' : 'zh-CN')
 const emptyUpdateNotice = { currentVersion: '', latestVersion: '', publishedAt: null, summary: [], releaseTag: '', releaseUrl: '' }
 
@@ -92,15 +111,17 @@ const activeView = shallowRef(null)
 const viewError = shallowRef(null)
 let viewGeneration = 0
 let cancelPresentableCheck = () => {}
+async function loadCanvasView() {
+    await (await import('./plugins/register')).registerPlugins()
+    return import('./views/CanvasView.vue')
+}
 const viewLoaders = {
     login: () => import('./views/LoginView.vue'),
     rooms: () => import('./views/RoomWorkspaceView.vue'),
     recent: () => import('./views/RoomWorkspaceView.vue'),
     favorites: () => import('./views/RoomWorkspaceView.vue'),
-    canvas: async () => {
-        await (await import('./plugins/register')).registerPlugins()
-        return import('./views/CanvasView.vue')
-    },
+    canvas: loadCanvasView,
+    tutorial: loadCanvasView,
     about: () => import('./views/AboutView.vue')
 }
 async function loadCurrentView() {
@@ -136,8 +157,9 @@ function handleViewMounted() {
     const check = () => {
         if (stopped) return
         if (generation !== viewGeneration || !activeView.value) return
-        const element = document.querySelector(target === 'canvas' ? '.canvas-view' : target === 'home' ? '.home-view' : '#app > *')
-        const presentable = target !== 'canvas' || element?.querySelector('.canvas-state-card, .canvas-area canvas, .cmindmap__svg')
+        const isCanvas = target === 'canvas' || target === 'tutorial'
+        const element = document.querySelector(isCanvas ? '.canvas-view' : target === 'home' ? '.home-view' : '#app > *')
+        const presentable = !isCanvas || element?.querySelector('.canvas-state-card, .canvas-area canvas, .cmindmap__svg')
         if (presentable && element?.getBoundingClientRect().height) {
             cleanup()
             window.__CONSTELLA_STARTUP__?.targetReady(target)
@@ -298,12 +320,14 @@ function handleNavigate(view, params) {
         return
     }
 
+    const leavingTutorial = currentView.value === 'tutorial'
+    if (leavingTutorial && view === 'home') view = tutorialOrigin
     currentView.value = view
 
     if (view === 'canvas' && params?.roomId) {
         currentRoomId.value = params.roomId
         saveCanvasSession({ serverUrl: apiService.getBaseUrl(), userId: getUserId() || '' }, params.roomId)
-    } else {
+    } else if (view !== 'tutorial' && !leavingTutorial) {
         clearCanvasSession()
     }
 
@@ -312,6 +336,11 @@ function handleNavigate(view, params) {
     } else if (view === 'rooms' || view === 'recent' || view === 'favorites') {
         startTokenRefresh()
     }
+}
+
+function onStartupRevealed() {
+    showTutorialPrompt.value = props.firstLaunch && currentView.value === 'home' && !retriedView
+    void checkForUpdates()
 }
 
 onMounted(() => {
@@ -323,8 +352,8 @@ onMounted(() => {
     window.addEventListener('constella-check-updates', handleManualUpdateCheck)
     window.addEventListener('constella-update-available', handleManualUpdateAvailable)
     window.addEventListener('auth-expired', handleTokenExpired)
-    if (window.__CONSTELLA_STARTUP__) window.__CONSTELLA_STARTUP__.whenRevealed(() => void checkForUpdates())
-    else void checkForUpdates()
+    if (window.__CONSTELLA_STARTUP__) window.__CONSTELLA_STARTUP__.whenRevealed(onStartupRevealed)
+    else onStartupRevealed()
 })
 
 onUnmounted(() => {

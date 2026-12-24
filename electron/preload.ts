@@ -48,6 +48,7 @@ const desktopBridge = {
     reportStartupMilestone: (name: StartupMilestone, rendererMs: number) => ipcRenderer.send('startup-milestone', { name, rendererMs }),
     getBackendStatus: (): Promise<BackendStatus> => ipcRenderer.invoke('backend-status'),
     retryBackend: (): Promise<BackendStatus> => ipcRenderer.invoke('backend-retry'),
+    resetBackendSecret: (locale: 'zh-CN' | 'en-US'): Promise<BackendStatus> => ipcRenderer.invoke('backend-reset-secret', locale),
     onBackendStatus: (listener: (status: BackendStatus) => void) => {
         const wrapped = (_event: Electron.IpcRendererEvent, status: BackendStatus) => listener(status)
         ipcRenderer.on('backend-status-changed', wrapped)

@@ -2,47 +2,35 @@
 
 <picture>
   <source media="(max-width: 600px)" srcset="IMG/cetus-mobile.jpg" />
-  <img width="100%" src="IMG/cetus.jpg" alt="Constella · 湖畔手记的协作画布和关系图谱" />
+  <img width="100%" src="IMG/cetus.jpg" alt="Constella 画布和图谱界面" />
 </picture>
 
-**Constella 是一款开源协作画布，和同伴一起写笔记、连线、梳理想法。**
+**面向结构化知识与团队共创的实时协作画布和 Graph 图谱**
 
-[下载桌面版](https://github.com/TiiJeiJ8/Constella/releases) · [用户指南](docs/USER_GUIDE.md) · [智能助手](#智能助手) · [源码开发](#快速开始) · [English](README-en.md)
+Vue 3 · TypeScript · Vite · Electron · Yjs
 
 [![Downloads](https://img.shields.io/github/downloads/TiiJeiJ8/Constella/total?style=flat&label=downloads&labelColor=293351&color=637ed9)](https://github.com/TiiJeiJ8/Constella/releases)
 [![Stars](https://img.shields.io/github/stars/TiiJeiJ8/Constella?style=flat&label=stars&labelColor=293351&color=9075ce)](https://github.com/TiiJeiJ8/Constella/stargazers)
 [![License](https://img.shields.io/github/license/TiiJeiJ8/Constella?style=flat&label=license&labelColor=293351&color=368e93)](./LICENSE)
 
+[查看画布原图](IMG/canvas_demo.jpg) · [查看图谱原图](IMG/graph_demo.jpg)
+
+[下载桌面版](https://github.com/TiiJeiJ8/Constella/releases) · [用户指南](docs/USER_GUIDE.md) · [English](README-en.md)<br />
+[核心功能](#核心功能) · [界面展示](#界面展示) · [快速开始](#快速开始)
+
 </div>
 
-## 同一间房，两种视图
+## 项目介绍
 
-周六清晨，大家约在北码头采风。有人在**画布**上排好路线，把「声音地图」连到「湖风与鸟鸣」。有人打开**图谱**，沿着连线找出沿途要做的事。两边共用同一组笔记，每个人都能按自己的习惯浏览。
+Constella 是一款开源实时协作知识画布。你可以在 Canvas 中摆放笔记、文档和图片，用连线表达它们的关系，再切换到 Graph 探索关联。两种视图共用同一份房间内容，每个人都可以按自己的方式浏览。
 
-<p align="center">
-  <a href="IMG/canvas_preview.jpg"><img width="49%" alt="缩小画布后悬停查看声音地图" src="IMG/canvas_preview.jpg" /></a>
-  <a href="IMG/graph_preview.jpg"><img width="49%" alt="在图谱中预览湖畔手记和相邻节点" src="IMG/graph_preview.jpg" /></a>
-</p>
-
-悬停就能读到卡片摘要。画布中的彩色光标指向同伴正在操作的位置，图谱里的标记显示对方正在看的节点。 [查看画布原图](IMG/canvas_demo.jpg) · [查看图谱原图](IMG/graph_demo.jpg)
-
-## 智能助手
-
-选中六张卡片，打开右下角的助手，问一句「把这几张卡片整理成一则清晨采风计划，最后列三件值得带回来的东西。」
-
-[![引用六张卡片生成清晨采风计划，审阅后可创建子节点](IMG/ai-workflow.jpg)](IMG/ai_assistant.jpg)
-
-看完回答，改好措辞，再点**创建子节点**，选择「湖畔手记」作为父节点并确认。草稿只在自己的客户端里，采纳后，房间里的同伴就能一起编辑计划、查看来源。
-
-*演示使用本地模拟服务生成回复。* [查看完整界面](IMG/ai_assistant.jpg) · [配置 AI 供应商](docs/USER_GUIDE.md#ai)
+本仓库包含 Web 客户端与 Electron 桌面端。后端工程见 [Constella_CORE](https://github.com/TiiJeiJ8/Constella_CORE)。
 
 ## 下载与安装
 
 1. 从 [GitHub Releases](https://github.com/TiiJeiJ8/Constella/releases) 下载 Windows x64 安装包（`-setup.exe`），或解压 ZIP 并运行 `Constella.exe`。两者都自带本地服务。
 2. 在首页选择本机服务，或输入团队的服务地址。首次使用该服务时先注册，再登录。
-3. 创建房间或加入同伴的房间。按 <kbd>N</kbd> 新建节点，按 <kbd>E</kbd> 连接两张卡片。也可以通过浏览器打开团队部署的 Web 站点。
-
-使用智能助手时，将客户端和服务端升级到 1.5.0，在「设置 → AI 供应商」填入自己的连接和 API Key，启用文字模型并点星标。客户端把指令、引用的文字和关系、同一对话的前文直发给所选供应商。测试和日常生成都可能计费。可在同一页关闭助手，停止生成并隐藏入口。
+3. 创建房间或加入同伴的房间。按 <kbd>N</kbd> 新建节点，按 <kbd>E</kbd> 连接两个节点。也可以通过浏览器打开团队部署的 Web 站点。
 
 <details>
 <summary><strong>核对下载文件的 SHA-256</strong></summary>
@@ -57,20 +45,41 @@ Get-FileHash -LiteralPath .\Constella_1.5.0_x64.zip -Algorithm SHA256
 
 ## 核心功能
 
-| 在房间里 | 可以做什么 |
+| 功能 | 说明 |
 | --- | --- |
-| 整理资料 | 拖入图片，导入文本和 Markdown，在编辑器中写作并导出 PDF。 |
-| 连接想法 | 用直线、曲线或圆角折线连接卡片，写上关系标签，在图谱中搜索和追踪关联。 |
-| 和同伴共创 | 按角色管理权限，通过 Yjs 同步编辑，用聊天讨论细节。断线后可继续编辑已缓存的房间，重连时同步。 |
-| 保留进度 | 创建和恢复快照。客户端用 IndexedDB 缓存协作文档，内嵌服务使用 SQLite 和 LevelDB。 |
-| 扩展工作区 | 切换中英文和浅色、深色主题，安装自定义节点插件。 |
+| 无限画布 | 排列节点，用直线、曲线或圆角折线连接节点并添加关系标签 |
+| Graph 图谱 | 搜索节点、高亮关联、调整本机布局 |
+| 悬浮预览 | 在低缩放的画布或任意缩放的图谱中悬停查看节点摘要 |
+| 实时协作 | 基于 Yjs 同步编辑，支持房间聊天、协作者光标和图谱节点标记 |
+| 文档与资源 | 导入和编辑文本与 Markdown，拖入图片，导出 PDF |
+| [智能助手](#智能助手) | 引用节点或选中文本，审阅回答并创建节点或子节点 |
+| 历史与恢复 | 创建和恢复房间快照，离线编辑已缓存的房间，重连后同步 |
+| 插件化节点 | 内置 Text、Markdown、Image、Hyperlink 等节点，支持导入节点插件 |
+| 房间权限 | 按成员角色管理编辑和查看权限 |
+| 国际化与主题 | 支持中英文切换、浅色与深色主题 |
+| 数据持久化 | 客户端使用 localStorage 和 IndexedDB，桌面内嵌服务使用 SQLite 和 LevelDB |
+
+## 智能助手
+
+在画布中选中节点，或在编辑器中选中文字后打开智能助手。回答草稿只保留在当前客户端的内存中。确认创建节点或子节点后，房间成员可以查看内容和引用来源。
+
+[![引用画布节点、审阅回答并选择父节点](IMG/ai-workflow.jpg)](IMG/ai_assistant.jpg)
+
+*演示使用本地模拟服务生成回复。* [查看完整界面](IMG/ai_assistant.jpg) · [配置 AI 供应商](docs/USER_GUIDE.md#ai)
+
+使用智能助手时，将客户端和服务端升级到 1.5.0，在「设置 → AI 供应商」填入自己的连接和 API Key，启用文字模型并点星标。客户端把指令、引用的文字和关系、同一对话的前文直发给所选供应商。测试和日常生成都可能计费。可在同一页关闭助手，停止生成并隐藏入口。
 
 ## 界面展示
 
-<details>
-<summary><strong>Markdown 编辑器 · 提纲、引用与插图</strong></summary>
+<p align="center">
+  <a href="IMG/canvas_preview.jpg"><img width="49%" alt="画布缩小后的节点悬浮预览" src="IMG/canvas_preview.jpg" /></a>
+  <a href="IMG/graph_preview.jpg"><img width="49%" alt="图谱中的节点预览和关联高亮" src="IMG/graph_preview.jpg" /></a>
+</p>
 
-![编辑回程笔记，在正文里插入湖边的插图](IMG/editorwindow.jpg)
+<details>
+<summary><strong>Markdown 编辑器 · 大纲、表格与列表</strong></summary>
+
+![Markdown 编辑器与文档大纲](IMG/editorwindow.jpg)
 
 </details>
 
@@ -87,7 +96,7 @@ Get-FileHash -LiteralPath .\Constella_1.5.0_x64.zip -Algorithm SHA256
 <details>
 <summary><strong>协作 · 登录、加入与创建房间</strong></summary>
 
-<a href="IMG/roompage.jpg"><img width="100%" alt="浏览房间和成员" src="IMG/roompage.jpg" /></a>
+<a href="IMG/roompage.jpg"><img width="100%" alt="房间列表" src="IMG/roompage.jpg" /></a>
 
 <p align="center">
   <a href="IMG/login.jpg"><img width="49%" alt="登录" src="IMG/login.jpg" /></a>
@@ -114,8 +123,6 @@ Get-FileHash -LiteralPath .\Constella_1.5.0_x64.zip -Algorithm SHA256
 </details>
 
 ## 快速开始
-
-本仓库包含基于 Vue 3、TypeScript 和 Vite 的 Web 客户端与 Electron 桌面端。
 
 - 从源码开发推荐 Node.js **22.20.0** 和 npm
 - 后端服务：[Constella_CORE](https://github.com/TiiJeiJ8/Constella_CORE)
@@ -206,8 +213,8 @@ VITE_WS_URL=localhost:3000
 
 | 使用场景                    | 配置方式                                                                                                                       |
 | --------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| 打包分发版（Electron 应用） | 无需手动配置；首次启动时，后端自动生成随机密钥并保存到本地配置目录                                                             |
-| 自建部署                    | 通过 `JWT_SECRET` 环境变量或配置文件指定密钥，详见[后端文档](https://github.com/TiiJeiJ8/Constella_CORE/blob/master/README.md) |
+| 打包分发版（Electron 应用） | 无需手动配置；Windows 桌面端通过系统凭据服务加密保存 `jwt-key-v1.json`，旧版 `config.local.yaml` 中的明文密钥会在升级后自动迁移并清除 |
+| 自建部署                    | 生产环境通过 `JWT_SECRET_FILE`（支持 Docker Secret）或 `JWT_SECRET` 提供至少 32 位密钥，详见[后端文档](https://github.com/TiiJeiJ8/Constella_CORE/blob/master/README.md) |
 
 </details>
 

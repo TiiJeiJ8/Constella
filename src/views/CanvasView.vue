@@ -30,6 +30,7 @@
         <CanvasTopBar
             v-if="isRoomReady"
             :room-id="props.roomId"
+            :tutorial="isTutorial"
             :room-name="roomName"
             :room-role="roomRole"
             :is-syncing="isSyncing"
@@ -54,6 +55,7 @@
         <Toolbox
             v-if="isRoomReady"
             :mode="workspaceMode"
+            :suggested-tool="tutorialHint?.tool"
             :active-tool="workspaceMode === 'canvas' ? activeTool : mindmapTool"
             :relation-kind="mindmapRelationKind"
             :can-edit="canEditCanvas"
@@ -66,6 +68,12 @@
             @redo="handleRedo"
             style="user-select: none"
         />
+
+        <div v-if="isRoomReady && tutorialHint && !editingNode && !editingCustomNode" class="tutorial-hint">
+            <AssistantFace />
+            <span role="status">{{ tutorialHint.text }}</span>
+            <button type="button" @click="handleExit">{{ t('canvas.tutorial.exit') }}</button>
+        </div>
 
         <div
             v-if="isRoomReady"
@@ -86,6 +94,7 @@
                                 scale: stageScale
                             }"
                             :active-tool="activeTool"
+                            :show-ai-actions="!isTutorial"
                             :grid-size="20"
                             :grid-color="isDark ? '#333333' : '#e0e0e0'"
                             :background-color="isDark ? '#1a1a1a' : '#ffffff'"
@@ -178,6 +187,7 @@
                         :nodes="mindmapGraphNodes"
                         :links="mindmapGraphLinks"
                         :active-tool="mindmapTool"
+                        :show-ai-actions="!isTutorial"
                         :relation-kind="mindmapRelationKind"
                         :view-settings="mindmapSettings"
                         :remote-users="appPreferences.showCursors ? remoteCursors : []"
@@ -274,7 +284,7 @@
         />
 
         <MembersPanel
-            v-if="isRoomReady"
+            v-if="isRoomReady && !isTutorial"
             v-model="isMembersPanelOpen"
             @update:modelValue="handleHoverBlockingPanelChange"
             :room-id="roomId"
@@ -287,7 +297,7 @@
         />
 
         <RoomSettingsPanel
-            v-if="isRoomReady"
+            v-if="isRoomReady && !isTutorial"
             v-model="isRoomSettingsPanelOpen"
             @update:modelValue="handleHoverBlockingPanelChange"
             :room-id="roomId"
@@ -351,7 +361,7 @@
 
         <Transition name="assistant-enabled" appear>
         <div
-            v-if="isRoomReady && assistantEnabled"
+            v-if="isRoomReady && assistantEnabled && !isTutorial"
             class="assistant-enabled-layer"
             :class="{ 'is-editor-layer': editingNode && !editorAiSuspended }"
         >
@@ -406,6 +416,7 @@
 
         <StatusBar
             v-if="isRoomReady"
+            :show-chat="!isTutorial"
             :zoom="workspaceMode === 'canvas' ? zoom : mindmapZoom"
             :position="workspaceMode === 'canvas' ? position : mindmapPosition"
             :selected-count="selectedCount"
@@ -418,13 +429,13 @@
         />
 
         <ChatPanel
-            v-if="isRoomReady"
+            v-if="isRoomReady && !isTutorial"
             v-model="isChatPanelOpen"
             :messages="chatMessages"
             @send="handleSendMessage"
         />
 
-        <ChatBubbleContainer v-if="isRoomReady" ref="bubbleContainerRef" />
+        <ChatBubbleContainer v-if="isRoomReady && !isTutorial" ref="bubbleContainerRef" />
         <ImageViewer
             v-if="activeImage"
             :room-id="roomId"
@@ -455,6 +466,7 @@ import { useCanvasPerformance } from '@/composables/useCanvasPerformance'
 import { useCanvasRoom } from '@/composables/useCanvasRoom'
 import { useCanvasSelection } from '@/composables/useCanvasSelection'
 import { useCanvasShortcuts } from '@/composables/useCanvasShortcuts'
+import { createTutorialNode, getTutorialStep } from '@/components/canvas/tutorial'
 import { useToast } from '@/utils/useToast'
 import CanvasTopBar from '@/components/canvas/CanvasTopBar.vue'
 import Toolbox from '@/components/canvas/Toolbox.vue'
@@ -518,6 +530,7 @@ import { aiRoomTasks } from '@/features/ai/roomTasksRuntime'
 import { assistantEnabled } from '@/features/ai/preferences'
 
 const props = defineProps({
+    subview: String,
     roomId: {
         type: String,
         required: true
@@ -526,6 +539,8 @@ const props = defineProps({
 
 const emit = defineEmits(['navigate'])
 const { t, locale } = useI18n()
+const isTutorial = props.subview === 'tutorial'
+const initialNodeText = computed(() => isTutorial ? '' : t('canvas.node.defaultContent'))
 const toast = useToast()
 import LazyNodeEditor from '@/components/canvas/LazyNodeEditor.vue'
 const MindmapCanvas = defineAsyncComponent(() => import('@/features/mindmap/MindmapCanvas.vue'))
@@ -550,7 +565,7 @@ function readWorkspaceMode(roomId: string): WorkspaceMode {
     }
 }
 
-const workspaceMode = ref<WorkspaceMode>(readWorkspaceMode(props.roomId))
+const workspaceMode = ref<WorkspaceMode>(isTutorial ? 'canvas' : readWorkspaceMode(props.roomId))
 const activePanel = ref('properties')
 const mindmapTool = ref<MindmapTool>('pointer')
 const mindmapRelationKind = ref<CanvasRelationKind>('parent-child')
@@ -642,6 +657,7 @@ const {
     exportLocalConflict
 } = useCanvasRoom({
     roomId: props.roomId,
+    tutorialNode: isTutorial ? createTutorialNode(t('canvas.tutorial.topic')) : undefined,
     t,
     toast,
     bubbleContainerRef,
@@ -785,6 +801,21 @@ const { activeTool, userShortcuts, handleToolChange } = useCanvasShortcuts({
     mindmapTool
 })
 
+const tutorialHint = computed(() => {
+    if (!isTutorial) return null
+    const step = getTutorialStep(canvasNodes.value, canvasEdges.value)
+    if (workspaceMode.value === 'mindmap') {
+        return { text: t(step === 'done' ? 'canvas.tutorial.graph' : 'canvas.tutorial.resume') }
+    }
+    if (step === 'edit' || step === 'done') return { text: t(`canvas.tutorial.${step}`) }
+    const tool = step === 'create' ? 'node' : 'edge'
+    if (activeTool.value === tool) {
+        return { text: t(tool === 'node' ? 'canvas.tutorial.place' : 'canvas.tutorial.link') }
+    }
+    const shortcut = userShortcuts.value[tool]?.toUpperCase()
+    return { tool, text: t(`canvas.tutorial.${step}`, { key: shortcut ? ` (${shortcut})` : '' }) }
+})
+
 const {
     roomAssets,
     handleAssetUpload,
@@ -872,6 +903,7 @@ const editorAiSuspended = ref(false)
 const editorAiOpen = ref(false)
 const aiSessionValid = ref(true)
 const injectedAiTransport = inject<AiChatTransport | undefined>('ai-chat-transport', undefined)
+const useRoomAi = !isTutorial && !injectedAiTransport
 const aiIdentityScope = ref(currentAiIdentity.value?.scope || '')
 let aiViewDisposed = false
 const assistantOpen = ref(false)
@@ -880,6 +912,7 @@ const editorAiVisible = computed(
 )
 const canUseAi = computed(
     () =>
+        !isTutorial &&
         assistantEnabled.value &&
         aiSessionValid.value &&
         isRoomReady.value &&
@@ -957,7 +990,7 @@ const aiAdoption = createAiAdoption({
     transact: (action) => yjsNodes.transactIsolated(action, 'ai-adoption'),
     readback: (generation, signal) => readServerAiResult(props.roomId, generation, signal)
 })
-const aiWorkspace = injectedAiTransport
+const aiWorkspace = !useRoomAi
     ? createAiWorkspace({
           roomId: props.roomId,
           readGraph: readAiGraph,
@@ -971,7 +1004,7 @@ const aiWorkspace = injectedAiTransport
                   (!injectedAiTransport || originalAiScope === aiSessionScope())
               )
           },
-          templateLibrary: getAiSessionTemplates(originalAiScope),
+          templateLibrary: isTutorial ? undefined : getAiSessionTemplates(originalAiScope),
           transport: injectedAiTransport
       })
     : aiRoomTasks.attach(props.roomId, {
@@ -1016,7 +1049,7 @@ const aiWorkspace = injectedAiTransport
 watch(
     currentAiIdentity,
     (identity) => {
-        if (injectedAiTransport) return
+        if (!useRoomAi) return
         if (!identity) return
         if (aiIdentityScope.value && aiIdentityScope.value !== identity.scope) clearAiSession()
         aiIdentityScope.value = identity.scope
@@ -1028,7 +1061,7 @@ watch(
 watch(
     aiIdentityStatus,
     (status) => {
-        if (injectedAiTransport) return
+        if (!useRoomAi) return
         if (status !== 'ready') aiWorkspace.stopAndLock()
     },
     { flush: 'sync' }
@@ -1036,14 +1069,14 @@ watch(
 watch(
     isRoomReady,
     (ready) => {
-        if (!injectedAiTransport && ready && currentAiIdentity.value) void verifyAiRoomAccess()
+        if (useRoomAi && ready && currentAiIdentity.value) void verifyAiRoomAccess()
     },
     { flush: 'sync' }
 )
 watch(
     () => roomCapabilities.value.can_edit,
     (canEdit) => {
-        if (injectedAiTransport) return
+        if (!useRoomAi) return
         if (!canEdit && isRoomReady.value) aiWorkspace.stopAndLock()
         if (isRoomReady.value && currentAiIdentity.value) void verifyAiRoomAccess()
     },
@@ -1088,7 +1121,7 @@ watch(
     },
     { flush: 'sync' }
 )
-if (!injectedAiTransport) void ensureAiRuntime()
+if (useRoomAi) void ensureAiRuntime()
 async function verifyAiRoomAccess(): Promise<boolean> {
     if (aiViewDisposed) return false
     return aiRoomTasks.verify(props.roomId)
@@ -1220,7 +1253,7 @@ watch(
 watch(
     [canUseAi, () => roomCapabilities.value.can_view],
     ([canGenerate, canView]) => {
-        if (!injectedAiTransport) {
+        if (useRoomAi) {
             if (canGenerate) aiWorkspace.unlock()
             else if (
                 isRoomReady.value &&
@@ -1262,16 +1295,18 @@ watch(
     { immediate: true, flush: 'sync' }
 )
 onBeforeUnmount(() => {
-    if (!injectedAiTransport) aiRoomTasks.detach(props.roomId)
+    if (useRoomAi) aiRoomTasks.detach(props.roomId)
     aiAdoption.cancel()
     releaseAiMaintenance?.()
 })
 
 watch(workspaceMode, (mode) => {
     clearWorkspaceHoverPreview({ forgetPointer: true })
-    try {
-        localStorage.setItem(workspaceModeStorageKey(props.roomId), mode)
-    } catch {}
+    if (!isTutorial) {
+        try {
+            localStorage.setItem(workspaceModeStorageKey(props.roomId), mode)
+        } catch {}
+    }
 
     if (mode === 'canvas') {
         mindmapTool.value = 'pointer'
@@ -1580,7 +1615,7 @@ function createMindmapNode(
             height: 120,
             fill: color.fill,
             stroke: color.stroke,
-            content: { kind: contentKind, data: t('canvas.node.defaultContent') }
+            content: { kind: contentKind, data: initialNodeText.value }
         })
 
         if (parentId && relationId) {
@@ -1816,7 +1851,7 @@ function handleNodeCreate(createData: { x: number; y: number }) {
         height: 120,
         fill: color.fill,
         stroke: color.stroke,
-        content: { kind: appPreferences.value.defaultFormat, data: t('canvas.node.defaultContent') }
+        content: { kind: appPreferences.value.defaultFormat, data: initialNodeText.value }
     })
 }
 
@@ -2258,7 +2293,7 @@ function closeChatOnOutsidePointer(event: PointerEvent): void {
 let cancelEditorWarmup: (() => void) | undefined
 let cancelStartupReveal: (() => void) | undefined
 onMounted(() => {
-    if (!injectedAiTransport && aiRoomTasks.requestedRoom.value === props.roomId) {
+    if (useRoomAi && aiRoomTasks.requestedRoom.value === props.roomId) {
         showAiPanel()
         aiRoomTasks.acknowledgeOpen()
     }
@@ -2291,7 +2326,7 @@ onMounted(() => {
 onUnmounted(() => {
     aiViewDisposed = true
     aiObservedDoc?.off('update', aiWorkspace.checkSources)
-    if (injectedAiTransport) aiWorkspace.dispose()
+    if (!useRoomAi) aiWorkspace.dispose()
     window.removeEventListener('auth-cleared', clearAiSession)
     window.removeEventListener('constella-open-ai-task', openAiRoomTask)
     document.removeEventListener('pointerdown', closeChatOnOutsidePointer, true)
@@ -2315,6 +2350,42 @@ onUnmounted(() => {
     position: relative;
     overflow: hidden;
     transition: background-color 0.3s ease;
+}
+
+.tutorial-hint {
+    position: absolute;
+    z-index: 80;
+    bottom: 22px;
+    left: 50%;
+    transform: translateX(-50%);
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: max-content;
+    max-width: calc(100% - 32px);
+    padding: 9px 15px;
+    background: var(--canvas-toolbar-bg);
+    color: var(--text-primary);
+    border: 1px solid var(--border-color);
+    border-radius: 18px;
+    box-shadow: var(--shadow-md);
+    font-size: 14px;
+    line-height: 1.5;
+}
+.tutorial-hint button {
+    flex-shrink: 0;
+    background: transparent;
+    color: var(--color-primary);
+    font-size: 13px;
+    padding: 6px 0;
+}
+.tutorial-hint button:hover {
+    text-decoration: underline;
+}
+@media (max-width: 1120px) {
+    .tutorial-hint {
+        bottom: 78px;
+    }
 }
 
 .assistant-enabled-layer {

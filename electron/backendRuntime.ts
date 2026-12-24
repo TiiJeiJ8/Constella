@@ -12,8 +12,9 @@ export interface BackendEvents {
 }
 
 type Options = {
-    launch(generation: string, events: BackendEvents): BackendProcess
+    launch(generation: string, events: BackendEvents, jwtSecret: string): BackendProcess
     changed(status: BackendStatus): void
+    prepareSecret?: () => Promise<string>
     disabled?: boolean
     startupMs?: number
     shutdownMs?: number
@@ -29,7 +30,7 @@ export function createBackendRuntime(options: Options) {
         if (active || options.disabled) return
         const generation = String(++serial)
         const started = performance.now()
-        let child: BackendProcess
+        let child: BackendProcess | undefined
         let stopping = false
         let acknowledged = false
         let forced = false
@@ -52,10 +53,18 @@ export function createBackendRuntime(options: Options) {
             if (stopping || active !== run) return exited
             stopping = true
             clearTimeout(startup)
+            if (!child) {
+                if (active === run) {
+                    if (status.phase !== 'failed') publish('stopped')
+                    active = undefined
+                }
+                finish()
+                return exited
+            }
             deadline = setTimeout(() => {
                 forced = true
                 fail('SHUTDOWN_TIMEOUT')
-                console.error('[BackendRuntime] forced', generation, child.kill())
+                console.error('[BackendRuntime] forced', generation, child?.kill())
                 finish()
             }, options.shutdownMs ?? 12000)
             try { child.shutdown() } catch { fail('SHUTDOWN_SEND_FAILED') }
@@ -106,8 +115,11 @@ export function createBackendRuntime(options: Options) {
         const startup = setTimeout(() => error('STARTUP_TIMEOUT'), options.startupMs ?? 60000)
         publish('starting')
         try {
-            child = options.launch(generation, { message, error, exit })
+            const jwtSecret = options.prepareSecret ? await options.prepareSecret() : ''
+            if (active !== run || stopping) return
+            child = options.launch(generation, { message, error, exit }, jwtSecret)
         } catch (cause) {
+            if (active !== run) return
             fail((cause as NodeJS.ErrnoException).code || 'SPAWN_FAILED')
             exit(null)
         }

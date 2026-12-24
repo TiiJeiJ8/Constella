@@ -21,6 +21,12 @@
         "unknown": "连接失败，请稍后重试"
       }
     },
+    "localBackend": {
+      "failed": "无法读取或保存本地服务密钥",
+      "detail": "请检查当前 Windows 用户的系统凭据服务，或重试读取密钥。重置密钥会要求所有设备重新登录，账号、房间和画布数据会保留。",
+      "retry": "重试",
+      "reset": "重置密钥"
+    },
     "footer": {
       "github": "GitHub",
       "info": "关于"
@@ -260,6 +266,24 @@
     }
   },
   "canvas": {
+    "tutorial": {
+      "promptTitle": "要先试试画布教程吗？",
+      "promptMessage": "在本机练习创建、编辑和连接节点。你也可以稍后从「设置 → 通用 → 画布教程」进入。",
+      "skip": "跳过",
+      "start": "进入教程",
+      "title": "小组讨论",
+      "topic": "周五活动策划\n\n大家想做什么？",
+      "temporary": "本地练习，退出后清空",
+      "exit": "退出练习",
+      "create": "选择左侧的「创建节点」{key}。",
+      "place": "在画布空白处点一下。",
+      "edit": "双击新节点，写个提议，比如「去公园野餐」。",
+      "connect": "选择左侧的「创建连线」{key}。",
+      "link": "依次点击议题和你的提议。",
+      "resume": "点上方的「画布」，继续练习。",
+      "done": "连好了！点「图谱」看看。",
+      "graph": "练习完成！你可以随时在「设置 → 通用 → 画布教程」中重温。"
+    },
     "loading": "加载画布中...",
     "loadError": "加载画布失败",
     "roomUnavailable": "房间不存在或已无法访问。若这是本地开发环境，请确认服务端使用持久化 SQLite 数据库，然后返回房间列表。",
@@ -789,11 +813,16 @@
     },
     "general": {
       "title": "通用设置",
+      "tutorial": "画布教程",
       "language": "语言"
     },
     "appearance": {
       "title": "外观设置",
       "theme": "主题",
+      "startupAnimation": "启动动画",
+      "stars": "星点成 C",
+      "cards": "卡片相连",
+      "startupAnimationHint": "选择后自动保存，下次启动时播放。",
       "performancePanel": "显示性能面板（开发模式）",
       "markdownLodThreshold": "Markdown LOD 阈值",
       "markdownLodThresholdHint": "缩放比例低于该值时，Markdown 使用纯文本预览以减少渲染开销。"

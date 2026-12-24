@@ -56,7 +56,11 @@ async function installed(work, current, check, choices = 'none') {
 }
 function copyProfile(source, destination) {
     fs.mkdirSync(destination)
-    for (const name of ['backend', 'config.local.yaml']) fs.cpSync(path.join(source, name), path.join(destination, name), { recursive: true })
+    fs.cpSync(path.join(source, 'backend'), path.join(destination, 'backend'), { recursive: true })
+    for (const name of ['jwt-key-v1.json', 'config.local.yaml']) {
+        const entry = path.join(source, name)
+        if (fs.existsSync(entry)) fs.cpSync(entry, path.join(destination, name))
+    }
 }
 async function defaultRoundtrip(work, previous, current) {
     const data = dataset()

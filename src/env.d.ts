@@ -28,6 +28,7 @@ interface ElectronBridgeApi {
     getBackendStatus: () => Promise<BackendStatus>
     onBackendStatus: (listener: (status: BackendStatus) => void) => () => void
     retryBackend: () => Promise<BackendStatus>
+    resetBackendSecret: (locale: 'zh-CN' | 'en-US') => Promise<BackendStatus>
     minimize: () => void
     toggleMaximize: () => void
     close: () => void

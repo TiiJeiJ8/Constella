@@ -5,8 +5,8 @@ import App from './App.vue'
 import { initializePreferences } from './utils/initialPreferences'
 
 // 创建应用实例
-initializePreferences()
-const app = createApp(App)
+const firstLaunch = initializePreferences()
+const app = createApp(App, { firstLaunch })
 
 app.use(i18n)
 app.config.errorHandler = error => {

@@ -32,6 +32,21 @@
                         <p class="subtitle" style="user-select: none;">{{ t('home.subtitle') }}</p>
                     </div>
 
+                    <div v-if="localBackendError" class="error-message local-backend-error" role="alert">
+                        <div>
+                            <strong>{{ t('home.localBackend.failed') }}</strong>
+                            <p>{{ t('home.localBackend.detail') }}</p>
+                        </div>
+                        <div class="local-backend-actions">
+                            <button type="button" :disabled="localBackendBusy" @click="retryLocalBackend">
+                                {{ t('home.localBackend.retry') }}
+                            </button>
+                            <button type="button" :disabled="localBackendBusy" @click="resetLocalBackendSecret">
+                                {{ t('home.localBackend.reset') }}
+                            </button>
+                        </div>
+                    </div>
+
                     <div class="server-shell">
                         <div class="server-card">
                             <label class="input-label" for="home-server-url">{{ t('home.serverInput.label') }}</label>
@@ -197,6 +212,10 @@ interface DiscoveryText {
 }
 
 interface ElectronApi {
+    getBackendStatus: () => Promise<BackendStatus>
+    retryBackend: () => Promise<BackendStatus>
+    resetBackendSecret: (locale: 'zh-CN' | 'en-US') => Promise<BackendStatus>
+    onBackendStatus: (listener: (status: BackendStatus) => void) => () => void
     minimize: () => void
     toggleMaximize: () => void
     close: () => void
@@ -249,6 +268,8 @@ let localBackend: DiscoveredServer | null = null
 let lanServers: DiscoveredServer[] = []
 const serverUrl = ref('')
 const isDark = ref(false)
+const localBackendError = ref(false)
+const localBackendBusy = ref(false)
 const retrySettings = consumeLazySettingsRetry()
 const showSettings = ref(false)
 const settingsButtonRef = ref<HTMLButtonElement | null>(null)
@@ -333,6 +354,7 @@ onUnmounted(() => {
 
 function mergeBackend(status: BackendStatus) {
     if (disposed) return
+    localBackendError.value = status.phase === 'failed' && Boolean(status.code?.startsWith('JWT_'))
     if (status.phase !== 'ready' || !status.port) {
         localBackend = null
         updateDiscoveredServers()
@@ -345,6 +367,20 @@ function mergeBackend(status: BackendStatus) {
         instanceId, version: status.version || __APP_VERSION__.replace(/^v/, ''), addresses: ['127.0.0.1'], discoveredAt: new Date().toISOString()
     }
     updateDiscoveredServers()
+}
+
+async function retryLocalBackend() {
+    if (!electronApi?.retryBackend || localBackendBusy.value) return
+    localBackendBusy.value = true
+    try { mergeBackend(await electronApi.retryBackend()) }
+    finally { localBackendBusy.value = false }
+}
+
+async function resetLocalBackendSecret() {
+    if (!electronApi?.resetBackendSecret || localBackendBusy.value) return
+    localBackendBusy.value = true
+    try { mergeBackend(await electronApi.resetBackendSecret(locale.value === 'en-US' ? 'en-US' : 'zh-CN')) }
+    finally { localBackendBusy.value = false }
 }
 
 function updateDiscoveredServers() {

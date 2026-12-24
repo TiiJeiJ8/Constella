@@ -1,6 +1,6 @@
 # 独立 Node 替代实验
 
-仅用于 P5 研究；生产仍使用随包独立 Node。先在 `web` 完成后端构建与运行时准备，然后执行 `node scripts/utility-runtime-research/prepare.cjs`，取得新的实验目录。下列 `<实验目录>` 均替换为该输出路径，所有命令的 cwd 保持 `web`。
+已归档的历史实验（原位于 `web/scripts/utility-runtime-research/`），仅用于 P5 研究记录，不再参与当前构建与验收。如需复跑，先在 `web` 完成后端构建与运行时准备，然后执行 `node scripts/archive/utility-runtime-research/prepare.cjs`，取得新的实验目录。下列 `<实验目录>` 均替换为该输出路径，所有命令的 cwd 保持 `web`。
 
 1. `node <实验目录>/run-probe.cjs`：复制稳定后端运行时到隔离副本，验证未重编原生能力。当前 SQLite 应明确报告 ABI 不匹配，不能把其他模块通过称为整体通过。
 2. `node <实验目录>/rebuild.mjs`：只重编实验副本的 SQLite。需要与当前 Electron 一致的 headers、Python、MSVC 与 Windows SDK；本轮版本为 Electron 39.8.10、better-sqlite3 12.11.1。修改 Electron 版本时同步该脚本。

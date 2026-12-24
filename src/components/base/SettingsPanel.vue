@@ -51,7 +51,7 @@
                                 <label class="setting-label">{{ t('settings.account.avatar') }}</label>
                                 <div class="avatar-controls">
                                     <div class="avatar-preview">
-                                        <img :src="settingsData.avatar" :alt="settingsData.userId" />
+                                        <img v-if="activeCategory === 'account'" :src="settingsData.avatar" :alt="settingsData.userId" />
                                     </div>
                                     <button class="change-avatar-btn" @click="changeAvatar">
                                         {{ t('settings.account.changeAvatar') }}
@@ -133,6 +133,16 @@
                                     <option value="en-US">English</option>
                                 </select>
                             </div>
+
+                            <div v-if="startCanvasTutorial" class="setting-item">
+                                <div class="setting-label">
+                                    <span>{{ t('settings.general.tutorial') }}</span>
+                                    <span class="setting-subtext">{{ t('canvas.tutorial.temporary') }}</span>
+                                </div>
+                                <button type="button" class="secondary-btn" @click="openTutorial">
+                                    {{ t('canvas.tutorial.start') }}
+                                </button>
+                            </div>
                         </div>
 
                         <!-- 外观设置 -->
@@ -145,6 +155,21 @@
                                     <option value="light">{{ t('theme.light') }}</option>
                                     <option value="dark">{{ t('theme.dark') }}</option>
                                 </select>
+                            </div>
+
+                            <div v-if="activeCategory === 'appearance'" class="setting-item startup-setting">
+                                <div class="setting-label">
+                                    <span id="startup-animation-label">{{ t('settings.appearance.startupAnimation') }}</span>
+                                    <span id="startup-animation-hint" class="setting-subtext">{{ t('settings.appearance.startupAnimationHint') }}</span>
+                                </div>
+                                <div class="startup-options" role="radiogroup" aria-labelledby="startup-animation-label" aria-describedby="startup-animation-hint">
+                                    <StartupAnimationOption
+                                        v-for="variant in ['stars', 'cards']"
+                                        :key="variant + settingsData.theme"
+                                        v-model="settingsData.startupAnimation"
+                                        :variant="variant"
+                                    >{{ t(`settings.appearance.${variant}`) }}</StartupAnimationOption>
+                                </div>
                             </div>
 
                             <div class="setting-item setting-item-column">
@@ -448,7 +473,7 @@
 </template>
 
 <script setup>
-import { ref, reactive, watch, computed, nextTick, onMounted, onUnmounted, defineAsyncComponent } from 'vue'
+import { ref, reactive, watch, computed, nextTick, onMounted, onUnmounted, defineAsyncComponent, inject } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ABOUT_FEATURES } from '@/utils/aboutFeatures'
 import {
@@ -481,10 +506,12 @@ import {
 } from '@/plugins/installed'
 const reloadPlugins = () => import('@/plugins/register').then(module => module.reloadPlugins())
 import { getStoredTheme, setTheme } from '@/utils/theme'
+import StartupAnimationOption from './StartupAnimationOption.vue'
 import { imageCacheService, IMAGE_CACHE_LIMIT_BYTES } from '@/services/imageCache'
 import { getUserId } from '@/utils/storage'
 
 const { t, locale } = useI18n()
+const startCanvasTutorial = inject('startCanvasTutorial', null)
 
 const props = defineProps({
     initialCategory: { type: String, default: '' },
@@ -681,8 +708,9 @@ const settingsData = reactive({
     // 通用设置
     language: 'zh-CN',
     developerMode: false,
-    // 外观设置（仅保留主题）
+    // 外观设置
     theme: getStoredTheme(),
+    startupAnimation: 'stars',
     uiScale: 100,
     windowSize: {
         width: DEFAULT_WINDOW_WIDTH,
@@ -952,6 +980,7 @@ const loadSettings = () => {
     if (settingsData.defaultFormat !== 'text' && settingsData.defaultFormat !== 'markdown') {
         settingsData.defaultFormat = 'markdown'
     }
+    settingsData.startupAnimation = parsed.startupAnimation === 'cards' ? 'cards' : 'stars'
     settingsData.spellCheck = parsed.spellCheck !== false
     settingsData.showCursors = parsed.showCursors !== false
     settingsData.showPresence = parsed.showPresence !== false
@@ -1063,6 +1092,12 @@ const applySettings = ({ syncWindowSize = true } = {}) => {
 const closePanel = () => {
     isOpen.value = false
 }
+
+function openTutorial() {
+    closePanel()
+    startCanvasTutorial()
+}
+
 const refreshPluginCatalog = async () => {
     if (!supportsPluginManagement.value) {
         installedPlugins.value = []
