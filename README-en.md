@@ -11,12 +11,10 @@ Vue 3 · TypeScript · Vite · Electron · Yjs
 
 [![Downloads](https://img.shields.io/github/downloads/TiiJeiJ8/Constella/total?style=flat&label=downloads&labelColor=293351&color=637ed9)](https://github.com/TiiJeiJ8/Constella/releases)
 [![Stars](https://img.shields.io/github/stars/TiiJeiJ8/Constella?style=flat&label=stars&labelColor=293351&color=9075ce)](https://github.com/TiiJeiJ8/Constella/stargazers)
+[![GitHub Forks](https://img.shields.io/github/forks/TiiJeiJ8/constella?style=flat&label=stars&labelColor=293351&color=9075ce)](https://github.com/TiiJeiJ8/constella/forks)
 [![License](https://img.shields.io/github/license/TiiJeiJ8/Constella?style=flat&label=license&labelColor=293351&color=368e93)](./LICENSE)
 
-[Full canvas](IMG/en/canvas_demo.jpg) · [Full graph](IMG/en/graph_demo.jpg)
-
-[Download](https://github.com/TiiJeiJ8/Constella/releases) · [User Guide](docs/USER_GUIDE-en.md) · [简体中文](README.md)<br />
-[Core Features](#core-features) · [Screenshots](#screenshots) · [Quick Start](#quick-start)
+[简体中文](README.md) · [Download](https://github.com/TiiJeiJ8/Constella/releases) · [User Guide](docs/USER_GUIDE-en.md) · [Core Features](#core-features) · [Screenshots](#screenshots) · [Quick Start](#quick-start)
 
 </div>
 
