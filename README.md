@@ -11,7 +11,7 @@ Vue 3 · TypeScript · Vite · Electron · Yjs
 
 [![Downloads](https://img.shields.io/github/downloads/TiiJeiJ8/Constella/total?style=flat&label=downloads&labelColor=293351&color=637ed9)](https://github.com/TiiJeiJ8/Constella/releases)
 [![Stars](https://img.shields.io/github/stars/TiiJeiJ8/Constella?style=flat&label=stars&labelColor=293351&color=9075ce)](https://github.com/TiiJeiJ8/Constella/stargazers)
-[![GitHub Forks](https://img.shields.io/github/forks/TiiJeiJ8/constella?style=flat&label=stars&labelColor=293351&color=9075ce)](https://github.com/TiiJeiJ8/constella/forks)
+[![GitHub Forks](https://img.shields.io/github/forks/TiiJeiJ8/constella?style=flat&label=forks&labelColor=293351&color=9075ce)](https://github.com/TiiJeiJ8/constella/forks)
 [![License](https://img.shields.io/github/license/TiiJeiJ8/Constella?style=flat&label=license&labelColor=293351&color=368e93)](./LICENSE)
 
 [English](README-en.md) · [下载桌面版](https://github.com/TiiJeiJ8/Constella/releases) · [用户指南](docs/USER_GUIDE.md) · [核心功能](#核心功能) · [界面展示](#界面展示) · [快速开始](#快速开始)
