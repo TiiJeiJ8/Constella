@@ -49,6 +49,7 @@
             v-if="showChat"
             type="button"
             class="canvas-room-chat"
+            :aria-label="chatLabel"
             :aria-expanded="chatOpen"
             :data-surface-open="chatOpen ? '' : undefined"
             aria-controls="canvas-room-chat-panel"
@@ -60,10 +61,22 @@
                 />
                 <path d="M7 9h10M7 13h7" />
             </svg>
-            <span>{{ t('canvas.chat.title') }}</span>
-            <span v-if="unreadCount" class="chat-unread">{{
-                unreadCount > 99 ? '99+' : unreadCount
-            }}</span>
+            <span class="chat-label">{{ t('canvas.chat.title') }}</span>
+            <span
+                class="chat-unread-slot"
+                :class="{ 'has-unread': unreadLabel, 'is-capped': unreadCount > 99 }"
+                aria-hidden="true"
+            >
+                <Transition name="chat-badge" type="animation">
+                    <span
+                        v-if="unreadLabel"
+                        class="chat-unread"
+                        :class="{ 'is-capped': unreadCount > 99 }"
+                    >
+                        <span :key="unreadLabel">{{ unreadLabel }}</span>
+                    </span>
+                </Transition>
+            </span>
         </button>
     </div>
 </template>
@@ -83,6 +96,11 @@ const props = defineProps({
     showChat: { type: Boolean, default: true },
 });
 defineEmits(['toggleChat', 'zoom-in', 'zoom-out', 'fit-view']);
+const unreadLabel = computed(() => {
+    if (props.unreadCount <= 0) return '';
+    return props.unreadCount > 99 ? '99+' : String(props.unreadCount);
+});
+const chatLabel = computed(() => [t('canvas.chat.title'), unreadLabel.value].join(' ').trim());
 const positionLabel = computed(
     () => `${t('canvas.statusBar.position')}: (${props.position.x}, ${props.position.y})`,
 );
@@ -218,7 +236,7 @@ const positionLabel = computed(
     left: 50%;
     transform: translateX(-50%);
     padding: 0 13px;
-    gap: 7px;
+    gap: 0;
     cursor: pointer;
     transition:
         border-color 150ms ease,
@@ -237,15 +255,75 @@ const positionLabel = computed(
     border-color: var(--color-primary);
     color: var(--text-primary);
 }
+.chat-label {
+    margin-inline-start: 7px;
+}
+.chat-unread-slot {
+    position: relative;
+    width: 0;
+    height: 17px;
+    transition: width 200ms ease-in-out 100ms;
+}
+.chat-unread-slot.has-unread {
+    width: 24px;
+    transition-delay: 0ms;
+}
+.chat-unread-slot.is-capped {
+    width: 32px;
+}
 .chat-unread {
+    position: absolute;
+    right: 0;
+    top: 0;
     display: grid;
     place-items: center;
-    min-width: 17px;
+    width: 17px;
     height: 17px;
     border-radius: 9px;
     background: var(--color-primary);
     color: #fff;
     font-size: 10px;
+    font-variant-numeric: tabular-nums;
+    transition: width 200ms ease-in-out;
+}
+.chat-unread.is-capped {
+    width: 25px;
+}
+.chat-badge-enter-active {
+    animation: chat-badge-in 300ms ease-out both;
+}
+.chat-badge-leave-active {
+    animation: chat-badge-out 100ms ease-in both;
+}
+.chat-unread > span {
+    animation: chat-count-in 140ms ease-out;
+}
+@keyframes chat-badge-in {
+    0%,
+    50% {
+        opacity: 0;
+        transform: scale(0.7);
+    }
+    83% {
+        opacity: 1;
+        transform: scale(1.05);
+    }
+    100% {
+        opacity: 1;
+        transform: scale(1);
+    }
+}
+@keyframes chat-badge-out {
+    to {
+        opacity: 0;
+        transform: scale(0.7);
+    }
+}
+@keyframes chat-count-in {
+    from {
+        opacity: 0;
+        transform: translateY(3px);
+    }
 }
 .status-bar :focus-visible,
 .canvas-room-chat:focus-visible {
@@ -286,7 +364,7 @@ const positionLabel = computed(
         margin-top: 3px;
         font-size: 11px;
     }
-    .canvas-room-chat > span:not(.chat-unread) {
+    .chat-label {
         display: none;
     }
     .canvas-room-chat {
@@ -296,10 +374,13 @@ const positionLabel = computed(
         width: 42px;
         justify-content: center;
     }
-    .chat-unread {
+    .chat-unread-slot {
         position: absolute;
         right: -5px;
         top: -5px;
+    }
+    .chat-badge-enter-active {
+        animation-delay: -150ms;
     }
 }
 @media (max-width: 370px) {
@@ -319,11 +400,19 @@ const positionLabel = computed(
     }
 }
 @media (prefers-reduced-motion: reduce) {
-    .position-tooltip {
+    .position-tooltip,
+    .chat-unread-slot,
+    .chat-unread {
         transition: none;
     }
-    .position-expanded-details {
+    .position-expanded-details,
+    .chat-badge-enter-active,
+    .chat-badge-leave-active,
+    .chat-unread > span {
         animation: none;
+    }
+    .chat-badge-leave-active {
+        opacity: 0;
     }
 }
 </style>
