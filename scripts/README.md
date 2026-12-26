@@ -43,7 +43,7 @@
 
 - [test-support](test-support/README.md)：共享运行上下文、真实应用控制、源码来源与隔离数据生命周期。
 - [interaction-review](interaction-review/README.md)：本次版本的交互录制、媒体、资料组装、离线审阅和校验流程。
-- [archive/utility-runtime-research](archive/utility-runtime-research/README.md)：早期独立 Node 替代实验归档，不再参与当前构建与验收。
+- 早期独立 Node 替代实验已迁入同级 docs 仓库的 [归档记录](https://github.com/TiiJeiJ8/Constella_DOC/tree/master/archive/utility-runtime-research)。
 - 其余现有 `validate-*` 和业务脚本保留原入口；完整命令以 [package.json](../package.json) 为准。
 
 项目没有新引入测试框架。版本录制流程不是长期回归的依赖；报告和媒体是证据，不能以文件存在代替行为断言。
